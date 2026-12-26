@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["crates/nucleo", "crates/escritorio"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+# Versión final: más pequeña y rápida, aunque tarde más en compilar.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

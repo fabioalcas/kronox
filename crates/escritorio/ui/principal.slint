@@ -1,0 +1,190 @@
+import { AboutSlint, ScrollView } from "std-widgets.slint";
+import { Tema } from "tema.slint";
+import { Boton, Campo, Dato, Equipo, Tarjeta, TarjetaEquipo, Titulo } from "piezas.slint";
+
+export { Equipo }
+
+export component VentanaPrincipal inherits Window {
+    in property <string> version;
+    in property <string> numero;
+    in property <string> clave;
+    in property <[Equipo]> equipos;
+    pure callback copiar-numero() -> bool;
+    pure callback copiar-clave() -> bool;
+    pure callback conectar(string) -> string;
+
+    property <bool> en-acerca-de;
+    property <string> destino;
+    property <string> mensaje;
+
+    title: "Mi Remoto";
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    default-font-size: 14px;
+    preferred-width: 880px;
+    preferred-height: 680px;
+    min-width: 720px;
+    min-height: 480px;
+
+    if !en-acerca-de: ScrollView {
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        VerticalLayout {
+            alignment: start;
+            padding: 24px;
+            spacing: 24px;
+
+            HorizontalLayout {
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: "Mi Remoto";
+                    color: Tema.texto;
+                    font-size: 24px;
+                    font-weight: 600;
+                }
+                Boton {
+                    text: "Acerca de";
+                    clicked => { root.en-acerca-de = true; }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Tu equipo"; }
+                HorizontalLayout {
+                    spacing: 16px;
+                    Dato {
+                        width: (root.width - 64px) / 2;
+                        nombre: "Número";
+                        valor: root.numero;
+                        copiar => { root.copiar-numero() }
+                    }
+                    Dato {
+                        width: (root.width - 64px) / 2;
+                        nombre: "Clave temporal";
+                        valor: root.clave;
+                        copiar => { root.copiar-clave() }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Conectar a"; }
+                HorizontalLayout {
+                    spacing: 16px;
+                    campo := Campo {
+                        placeholder: "Número del otro equipo";
+                        text <=> root.destino;
+                        edited => { root.mensaje = ""; }
+                        accepted => { root.mensaje = root.conectar(root.destino); }
+                        init => { self.focus(); }
+                    }
+                    Boton {
+                        height: 48px;
+                        min-width: 128px;
+                        principal: true;
+                        text: "Conectar";
+                        clicked => { root.mensaje = root.conectar(root.destino); }
+                    }
+                }
+                Text {
+                    height: 24px;
+                    vertical-alignment: center;
+                    text: root.mensaje;
+                    color: Tema.texto;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Mis equipos"; }
+                HorizontalLayout {
+                    spacing: 16px;
+                    for equipo in root.equipos: TarjetaEquipo {
+                        equipo: equipo;
+                        // Todas del mismo ancho.
+                        width: (root.width - 48px - (root.equipos.length - 1) * 16px) / root.equipos.length;
+                        clicked => {
+                            root.destino = equipo.numero;
+                            root.mensaje = root.conectar(equipo.numero);
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "En esta red"; }
+                Tarjeta {
+                    VerticalLayout {
+                        padding: 16px;
+                        Text {
+                            text: "Todavía no hay equipos por aquí. Cuando otro abra Mi Remoto, lo verás en este lugar.";
+                            color: Tema.texto-suave;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if en-acerca-de: FocusScope {
+        key-pressed(evento) => {
+            if (evento.text == Key.Escape) {
+                root.en-acerca-de = false;
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 24px;
+            HorizontalLayout {
+                alignment: start;
+                Boton {
+                    text: "Volver";
+                    clicked => { root.en-acerca-de = false; }
+                    init => { self.focus(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 16px;
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        source: @image-url("../recursos/icono.png");
+                        width: 80px;
+                        height: 80px;
+                        accessible-role: none;
+                    }
+                }
+                Text {
+                    horizontal-alignment: center;
+                    text: "Mi Remoto";
+                    color: Tema.texto;
+                    font-size: 24px;
+                    font-weight: 600;
+                }
+                Text {
+                    horizontal-alignment: center;
+                    text: "Versión " + root.version;
+                    color: Tema.texto-suave;
+                }
+                Text {
+                    horizontal-alignment: center;
+                    text: "La ventana de esta app está hecha con Slint.";
+                    color: Tema.texto;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    AboutSlint { width: 240px; }
+                }
+            }
+        }
+    }
+}

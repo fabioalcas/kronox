@@ -1,0 +1,9 @@
+[package]
+name = "nucleo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+getrandom = { version = "0.4.4", features = ["std"] }

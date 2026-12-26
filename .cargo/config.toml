@@ -1,0 +1,4 @@
+# Mete dentro del .exe la librería de C++ de Microsoft,
+# para que abra en cualquier Windows sin instalar nada más.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

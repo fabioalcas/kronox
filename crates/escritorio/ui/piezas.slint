@@ -1,0 +1,217 @@
+import { Tema } from "tema.slint";
+
+// Aro que se ve al llegar con la tecla Tab.
+component AroFoco inherits Rectangle {
+    border-radius: Tema.radio + 4px;
+    border-width: 2px;
+    border-color: Tema.texto;
+}
+
+// Base de todo lo que se puede pulsar con ratón, Enter o espacio.
+component Pulsable inherits Rectangle {
+    in property <string> etiqueta;
+    out property <bool> encima: toque.has-hover;
+    callback clicked;
+    forward-focus: foco;
+    border-radius: Tema.radio;
+    accessible-role: button;
+    accessible-label: etiqueta;
+    accessible-action-default => { root.clicked(); }
+
+    foco := FocusScope {
+        focus-on-click: false;
+        key-pressed(evento) => {
+            if (evento.text == Key.Return || evento.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    @children
+    if foco.has-focus: AroFoco {
+        x: -4px;
+        y: -4px;
+        width: root.width + 8px;
+        height: root.height + 8px;
+    }
+}
+
+export component Boton inherits Pulsable {
+    in property <string> text;
+    in property <bool> principal;
+    etiqueta: text;
+    height: 40px;
+    min-width: max(96px, letrero.preferred-width + 32px);
+    horizontal-stretch: 0;
+    background: principal ? (self.encima ? Tema.acento-encima : Tema.acento) : (self.encima ? Tema.encima : Tema.tarjeta);
+    border-width: principal ? 0px : 1px;
+    border-color: Tema.borde-campo;
+
+    letrero := Text {
+        text: root.text;
+        color: root.principal ? Tema.sobre-acento : Tema.texto;
+        font-size: 14px;
+        font-weight: 600;
+    }
+}
+
+export component Titulo inherits Text {
+    color: Tema.texto;
+    font-size: 16px;
+    font-weight: 600;
+    accessible-role: text;
+}
+
+export component Tarjeta inherits Rectangle {
+    background: Tema.tarjeta;
+    border-radius: Tema.radio;
+    border-width: 1px;
+    border-color: Tema.borde;
+}
+
+// Un dato grande con su botón Copiar.
+export component Dato inherits Tarjeta {
+    in property <string> nombre;
+    in property <string> valor;
+    pure callback copiar() -> bool;
+    property <string> aviso;
+    horizontal-stretch: 1;
+
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+            Text {
+                text: root.nombre;
+                color: Tema.texto-suave;
+                font-size: 14px;
+            }
+            Text {
+                text: root.valor;
+                color: Tema.texto;
+                font-size: 24px;
+                font-weight: 600;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Boton {
+                text: root.aviso == "" ? "Copiar" : root.aviso;
+                etiqueta: root.aviso == "" ? "Copiar " + root.nombre : root.aviso;
+                clicked => {
+                    root.aviso = root.copiar() ? "Copiado" : "No se pudo";
+                }
+            }
+        }
+    }
+    Timer {
+        interval: 2s;
+        running: root.aviso != "";
+        triggered => { root.aviso = ""; }
+    }
+}
+
+export component Campo inherits Rectangle {
+    in-out property <string> text <=> entrada.text;
+    in property <string> placeholder;
+    callback accepted;
+    callback edited;
+    forward-focus: entrada;
+    height: 48px;
+    horizontal-stretch: 1;
+    background: Tema.tarjeta;
+    border-radius: Tema.radio;
+    border-width: entrada.has-focus ? 2px : 1px;
+    border-color: entrada.has-focus ? Tema.acento : Tema.borde-campo;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Rectangle {
+            clip: true;
+            if entrada.text == "": Text {
+                x: 0;
+                text: root.placeholder;
+                color: Tema.texto-suave;
+                font-size: 20px;
+            }
+            entrada := TextInput {
+                width: 100%;
+                height: 100%;
+                vertical-alignment: center;
+                single-line: true;
+                color: Tema.texto;
+                selection-background-color: Tema.acento;
+                selection-foreground-color: Tema.sobre-acento;
+                font-size: 20px;
+                accessible-role: text-input;
+                accessible-label: "Conectar a";
+                accessible-placeholder-text: root.placeholder;
+                accepted => { root.accepted(); }
+                edited => { root.edited(); }
+            }
+        }
+    }
+}
+
+export struct Equipo {
+    nombre: string,
+    numero: string,
+    en-linea: bool,
+    ultima: string,
+}
+
+export component TarjetaEquipo inherits Pulsable {
+    in property <Equipo> equipo;
+    etiqueta: equipo.nombre + ", " + (equipo.en-linea ? "en línea" : "desconectado") + ", última conexión: " + equipo.ultima;
+    horizontal-stretch: 1;
+    background: self.encima ? Tema.encima : Tema.tarjeta;
+    border-width: 1px;
+    border-color: Tema.borde;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+        Text {
+            text: root.equipo.nombre;
+            color: Tema.texto;
+            font-size: 16px;
+            font-weight: 600;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: root.equipo.en-linea ? Tema.en-linea : transparent;
+                    border-width: root.equipo.en-linea ? 0px : 1px;
+                    border-color: Tema.texto-suave;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.equipo.en-linea ? "En línea" : "Desconectado";
+                color: Tema.texto;
+                font-size: 14px;
+            }
+        }
+        Text {
+            text: "Última conexión: " + root.equipo.ultima;
+            color: Tema.texto-suave;
+            font-size: 14px;
+            overflow: elide;
+        }
+    }
+}
