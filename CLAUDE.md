@@ -22,7 +22,7 @@ App propia de escritorio remoto de Fabio. Un solo programa para Windows que sirv
 7. La app no abre puertos de entrada en internet: solo hace conexiones de salida.
 8. Para entrar hace falta la clave correcta o que la persona frente al PC acepte. Nunca se entra sin una de las dos. Entrar sin barra visible solo es posible con el acceso desatendido que un administrador active a propósito (ver «Acceso desatendido»).
 9. Commits pequeños con mensajes en español que digan qué cambió. Sube los cambios al repositorio `mi-remoto` de Fabio.
-10. Usa solo dependencias con licencia compatible (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, BSL-1.0) y la licencia gratuita de Slint. Nada de código AGPL o GPL, como el de RustDesk, salvo que Fabio lo apruebe.
+10. Usa solo dependencias con licencia compatible (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, BSL-1.0, CDLA-Permissive-2.0) y la licencia gratuita de Slint. Nada de código AGPL o GPL, como el de RustDesk, salvo que Fabio lo apruebe.
 
 ## Contraseñas y acceso (fase 1)
 
@@ -42,6 +42,8 @@ Fabio quiere, como el acceso desatendido de TightVNC, poder conectarse para audi
 - **Siempre deja registro.** Cada conexión (quién, cuándo, desde qué dirección, si fue con aviso o sin aviso, cuánto duró) se escribe en el Visor de eventos de Windows, en un registro propio que un usuario normal no puede borrar. El registro no es opcional: es lo que hace que esto sea auditoría y no espionaje oculto.
 - **No se esconde del sistema.** El programa aparece en Procesos y en los programas instalados. No se oculta del Administrador de tareas, no registra teclas ni enciende cámara o micrófono, y no copia archivos a escondidas.
 - **La clave sigue siendo obligatoria.** «Sin aviso» quita el aviso al usuario, no la contraseña.
+
+**Versión sin instalar (se hace en la fase 2):** no pide permiso de administrador. Como no puede crear el registro propio, anota las conexiones en el registro general de Windows («Aplicación»), que un usuario normal tampoco puede borrar. Sigue sin ser opcional: si no se puede anotar, no hay sesión. El acceso desatendido no está disponible sin un administrador.
 
 No programes nada que vaya más allá de esto (ocultarse del Administrador de tareas, registrar teclas, cámara o micrófono a escondidas, borrar su propio rastro). Si una tarea parece pedir eso, para y pregúntale a Fabio.
 

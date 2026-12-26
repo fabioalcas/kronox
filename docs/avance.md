@@ -48,13 +48,17 @@
 
 ### Primera prueba entre dos equipos (2026-12-26)
 - Falló: `pc-pruebas` no pudo enviar su pantalla porque la app exigía una tarjeta gráfica. Corregido.
-- Segundo intento: falló otra vez, sin decir la causa. Se halló un error: si la tarjeta arrancaba pero no comprimía, nunca se pasaba al procesador. Corregido, y ahora el mensaje dice qué paso falló. Falta repetir la prueba.
+- Segundo intento: falló otra vez, sin decir la causa. Se halló un error: si la tarjeta arrancaba pero no comprimía, nunca se pasaba al procesador. Corregido, y ahora el mensaje dice qué paso falló.
+- Tercer intento, con `MiRemoto-3.exe`: Fabio ve `pc-pruebas` desde su PC y no nota retrasos.
 
 ### Pendiente
-- Probarla entre dos equipos de verdad: imagen, posición del ratón, escribir, aceptar, rechazar y registro.
+- Que Fabio confirme en `pc-pruebas`: posición del ratón, escribir con ñ y tildes, clave guardada, y aceptar o rechazar al pedir autorización.
 - GitHub Actions sigue desactivado en la cuenta.
 
 ### Por saber
 - La app debe estar abierta para recibir. No ve la pantalla de bloqueo ni los avisos de administrador; se resuelve con el servicio de la fase 3.
 - Un usuario normal no ve en la app si el acceso desatendido está activo, pero alguien con conocimientos podría averiguarlo. También se resuelve con el servicio.
-- iroh trae una lista de certificados con licencia CDLA-Permissive-2.0. Falta que Fabio la acepte.
+- iroh trae una lista de certificados con licencia CDLA-Permissive-2.0. Fabio la aceptó el 2026-12-26.
+
+### Decidido para la fase 2
+- La versión sin instalar no pedirá administrador: solo conexiones de salida y anotaciones en el registro general de Windows. Fabio lo aceptó el 2026-12-26.
