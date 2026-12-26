@@ -22,7 +22,7 @@ App propia de escritorio remoto de Fabio. Un solo programa para Windows que sirv
 7. La app no abre puertos de entrada en internet: solo hace conexiones de salida.
 8. Toda conexión entrante la acepta la persona frente al PC, salvo el acceso desatendido que se configure a propósito (fase 7).
 9. Commits pequeños con mensajes en español que digan qué cambió. Sube los cambios al repositorio `mi-remoto` de Fabio.
-10. Usa solo dependencias con licencia compatible (MIT, Apache-2.0, BSD, ISC, Zlib) y la licencia gratuita de Slint. Nada de código AGPL o GPL, como el de RustDesk, salvo que Fabio lo apruebe.
+10. Usa solo dependencias con licencia compatible (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, BSL-1.0) y la licencia gratuita de Slint. Nada de código AGPL o GPL, como el de RustDesk, salvo que Fabio lo apruebe.
 
 ## Interfaz: fácil, rápida, bonita y sobria
 

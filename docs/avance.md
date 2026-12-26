@@ -1,7 +1,7 @@
 # Avance
 
 ## Fase 0: base del proyecto
-**Estado:** casi lista. Falta que GitHub compile y publique la versión v0.0.1.
+**Estado:** cerrada por decisión de Fabio el 2026-12-26. La versión v0.0.1 se compiló en su PC y se subió a mano.
 
 ### Hecho
 - Núcleo: versión, número de equipo y clave temporal, con pruebas.
@@ -15,10 +15,15 @@
 - En reposo: 0 % del procesador y unos 80 MB de memoria.
 
 ### Pendiente
-- GitHub tiene desactivado Actions en la cuenta de Fabio («Actions has been disabled for this user»). Solo el soporte de GitHub puede reactivarlo.
-- Después: ver la compilación en verde, crear la etiqueta v0.0.1 y que Fabio pruebe el .exe del Release.
-- Fabio decide si acepta las licencias Unicode-3.0 y BSL-1.0. Son permisivas y vienen con Slint, pero no están en la lista de `CLAUDE.md`.
+- GitHub tiene desactivado Actions en la cuenta de Fabio («Actions has been disabled for this user»). Fabio ya envió el ticket a soporte.
+- Cuando lo reactiven: ver la compilación en verde y probar la publicación automática con la próxima etiqueta.
+- Fabio baja el .exe del Release y confirma que abre.
 - El .exe no tiene firma digital, así que Windows puede mostrar un aviso.
+
+### Seguridad y licencias (2026-12-26)
+- Las 548 librerías de `Cargo.lock` se compararon con la base pública OSV: ningún fallo conocido. Hay 7 avisos de librerías sin mantenimiento, que conviene vigilar: bincode, chrono, pin-utils, ttf-parser, zbus_names, zvariant y zvariant_derive.
+- `cargo audit` todavía no se ha ejecutado; lo hará GitHub.
+- Fabio aceptó las licencias Unicode-3.0 y BSL-1.0, que vienen con Slint.
 
 ### Es solo muestra
 - El número y la clave cambian cada vez que se abre la app.
