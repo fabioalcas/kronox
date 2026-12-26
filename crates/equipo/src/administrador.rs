@@ -1,0 +1,288 @@
+//! Lo que solo puede hacer un administrador. El programa se abre a sí mismo
+//! con permiso (UAC), hace una sola cosa y se cierra.
+
+use crate::{
+    Resultado,
+    registro::{self, Anotacion},
+};
+use std::{os::windows::process::CommandExt, path::PathBuf, process::Command};
+use windows::{
+    Win32::{
+        Foundation::{CloseHandle, E_ACCESSDENIED, E_FAIL, E_INVALIDARG, ERROR_SUCCESS},
+        System::{
+            Registry::*,
+            Threading::{CREATE_NO_WINDOW, GetExitCodeProcess, INFINITE, WaitForSingleObject},
+        },
+        UI::{
+            Shell::{
+                IsUserAnAdmin, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+                ShellExecuteExW,
+            },
+            WindowsAndMessaging::SW_HIDE,
+        },
+    },
+    core::{HSTRING, PCWSTR, w},
+};
+
+const AJUSTES: &str = r"SOFTWARE\MiRemoto";
+const REGISTRO: &str = r"SYSTEM\CurrentControlSet\Services\EventLog\MiRemoto";
+/// Textos genéricos de .NET, incluidos en Windows 10 y 11.
+const TEXTOS: &str = r"%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll";
+/// Sistema y administradores: todo. Usuarios: solo añadir, ni leer ni borrar.
+const PERMISOS: &str = "O:BAG:SYD:(A;;0xf0007;;;SY)(A;;0x7;;;BA)(A;;0x2;;;IU)";
+/// Red local y Tailscale. Nada de internet.
+const ORIGENES: &str =
+    "LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7,fe80::/10";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tarea {
+    /// Crea el registro y permite a la app recibir de la red local y Tailscale.
+    Preparar,
+    ActivarDesatendido,
+    DesactivarDesatendido,
+}
+
+impl Tarea {
+    const TODAS: [(Self, &str); 3] = [
+        (Self::Preparar, "preparar"),
+        (Self::ActivarDesatendido, "activar-desatendido"),
+        (Self::DesactivarDesatendido, "desactivar-desatendido"),
+    ];
+
+    /// Lee `--administrador <tarea>`.
+    pub fn de_argumentos(mut argumentos: impl Iterator<Item = String>) -> Option<Option<Self>> {
+        argumentos.next();
+        (argumentos.next()? == "--administrador").then(|| {
+            let cual = argumentos.next()?;
+            Self::TODAS
+                .iter()
+                .find(|(_, n)| *n == cual)
+                .map(|(t, _)| *t)
+        })
+    }
+
+    fn nombre(self) -> &'static str {
+        Self::TODAS
+            .iter()
+            .find(|(t, _)| *t == self)
+            .map_or("", |(_, n)| n)
+    }
+}
+
+/// Pide el permiso de administrador y espera a que la tarea termine.
+/// Bloquea el hilo mientras Windows pregunta.
+pub fn pedir(tarea: Tarea) -> Resultado<()> {
+    let programa = HSTRING::from(ruta()?.as_os_str());
+    let argumentos = HSTRING::from(format!("--administrador {}", tarea.nombre()));
+    let mut datos = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
+        lpVerb: w!("runas"),
+        lpFile: PCWSTR(programa.as_ptr()),
+        lpParameters: PCWSTR(argumentos.as_ptr()),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+    // SAFETY: los textos viven toda la llamada y el proceso se cierra una vez.
+    unsafe {
+        ShellExecuteExW(&mut datos)?;
+        if datos.hProcess.is_invalid() {
+            return Err(E_FAIL.into());
+        }
+        WaitForSingleObject(datos.hProcess, INFINITE);
+        let mut codigo = 1;
+        let leido = GetExitCodeProcess(datos.hProcess, &mut codigo);
+        let _ = CloseHandle(datos.hProcess);
+        leido?;
+        if codigo == 0 {
+            Ok(())
+        } else {
+            Err(E_FAIL.into())
+        }
+    }
+}
+
+/// Hace la tarea. Solo funciona dentro del proceso con permiso.
+pub fn hacer(tarea: Tarea) -> Resultado<()> {
+    // SAFETY: consulta sin argumentos.
+    if !unsafe { IsUserAnAdmin() }.as_bool() {
+        return Err(E_ACCESSDENIED.into());
+    }
+    match tarea {
+        Tarea::Preparar => preparar(),
+        Tarea::ActivarDesatendido => desatendido(true),
+        Tarea::DesactivarDesatendido => desatendido(false),
+    }
+}
+
+/// ¿Puede este mismo programa recibir conexiones y dejar registro?
+pub fn preparado() -> bool {
+    registro::disponible()
+        && ruta().is_ok_and(|ruta| {
+            leer_texto("Programa").is_some_and(|p| p.eq_ignore_ascii_case(&ruta.to_string_lossy()))
+        })
+}
+
+/// ¿Lo activó un administrador?
+pub fn desatendido_activo() -> bool {
+    leer_numero("Desatendido") == Some(1)
+}
+
+fn ruta() -> Resultado<PathBuf> {
+    std::env::current_exe().map_err(|_| E_FAIL.into())
+}
+
+fn preparar() -> Resultado<()> {
+    escribir_numero(REGISTRO, "MaxSize", 20 * 1024 * 1024)?;
+    escribir_numero(REGISTRO, "Retention", 0)?;
+    escribir_texto(REGISTRO, "CustomSD", PERMISOS, REG_SZ)?;
+    let origen = format!(r"{REGISTRO}\MiRemoto");
+    escribir_numero(&origen, "TypesSupported", 7)?;
+    escribir_texto(&origen, "EventMessageFile", TEXTOS, REG_EXPAND_SZ)?;
+
+    let programa = ruta()?.to_string_lossy().into_owned();
+    // Quita solo reglas de este programa: si alguien pulsó «Cancelar» en el
+    // aviso de Windows, quedó un bloqueo que ganaría al permiso.
+    let _ = netsh(&[
+        "delete",
+        "rule",
+        "name=all",
+        "dir=in",
+        &format!("program={programa}"),
+    ]);
+    let _ = netsh(&["delete", "rule", "name=Mi Remoto"]);
+    netsh(&[
+        "add",
+        "rule",
+        "name=Mi Remoto",
+        "description=Conexiones de Mi Remoto desde la red local y Tailscale",
+        "dir=in",
+        "action=allow",
+        "profile=any",
+        "edge=no",
+        &format!("remoteip={ORIGENES}"),
+        &format!("program={programa}"),
+    ])?;
+    escribir_texto(AJUSTES, "Programa", &programa, REG_SZ)
+}
+
+fn desatendido(activo: bool) -> Resultado<()> {
+    let quien = std::env::var("USERNAME").unwrap_or_default();
+    let que = if activo { "activó" } else { "desactivó" };
+    // Primero se anota: si no hay registro, no se activa.
+    registro::anotar(
+        Anotacion::CambiaDesatendido,
+        &format!("Un administrador ({quien}) {que} el acceso desatendido sin aviso."),
+    )?;
+    escribir_numero(AJUSTES, "Desatendido", activo.into())
+}
+
+fn netsh(argumentos: &[&str]) -> Resultado<()> {
+    let sistema = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let estado = Command::new(format!(r"{sistema}\System32\netsh.exe"))
+        .args(["advfirewall", "firewall"])
+        .args(argumentos)
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .output()
+        .map_err(|_| E_FAIL)?
+        .status;
+    if estado.success() {
+        Ok(())
+    } else {
+        Err(E_FAIL.into())
+    }
+}
+
+fn escribir_numero(clave: &str, nombre: &str, valor: u32) -> Resultado<()> {
+    escribir(clave, nombre, REG_DWORD, &valor.to_ne_bytes())
+}
+
+fn escribir_texto(clave: &str, nombre: &str, valor: &str, tipo: REG_VALUE_TYPE) -> Resultado<()> {
+    let bytes: Vec<u8> = valor
+        .encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_ne_bytes)
+        .collect();
+    escribir(clave, nombre, tipo, &bytes)
+}
+
+fn escribir(clave: &str, nombre: &str, tipo: REG_VALUE_TYPE, bytes: &[u8]) -> Resultado<()> {
+    let largo = u32::try_from(bytes.len()).map_err(|_| E_INVALIDARG)?;
+    // SAFETY: los textos y los bytes viven toda la llamada, con su largo real.
+    unsafe {
+        RegSetKeyValueW(
+            HKEY_LOCAL_MACHINE,
+            &HSTRING::from(clave),
+            &HSTRING::from(nombre),
+            tipo.0,
+            Some(bytes.as_ptr().cast()),
+            largo,
+        )
+        .ok()
+    }
+}
+
+fn leer_numero(nombre: &str) -> Option<u32> {
+    let (mut valor, mut largo) = (0u32, 4u32);
+    // SAFETY: `valor` tiene los 4 bytes que se anuncian en `largo`.
+    let estado = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            &HSTRING::from(AJUSTES),
+            &HSTRING::from(nombre),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(std::ptr::from_mut(&mut valor).cast()),
+            Some(&mut largo),
+        )
+    };
+    (estado == ERROR_SUCCESS).then_some(valor)
+}
+
+fn leer_texto(nombre: &str) -> Option<String> {
+    let mut texto = [0u16; 1024];
+    let mut largo = size_of_val(&texto) as u32;
+    // SAFETY: `largo` es el tamaño real de `texto` en bytes.
+    let estado = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            &HSTRING::from(AJUSTES),
+            &HSTRING::from(nombre),
+            RRF_RT_REG_SZ,
+            None,
+            Some(texto.as_mut_ptr().cast()),
+            Some(&mut largo),
+        )
+    };
+    let fin = texto.iter().position(|c| *c == 0)?;
+    (estado == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&texto[..fin]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lee_los_argumentos() {
+        let leer = |texto: &str| Tarea::de_argumentos(texto.split(' ').map(String::from));
+        assert_eq!(leer("app"), None);
+        assert_eq!(leer("app otra"), None);
+        assert_eq!(leer("app --administrador borrar"), Some(None));
+        for (tarea, nombre) in Tarea::TODAS {
+            assert_eq!(
+                leer(&format!("app --administrador {nombre}")),
+                Some(Some(tarea))
+            );
+        }
+    }
+
+    #[test]
+    fn sin_permiso_no_hace_nada() {
+        // SAFETY: consulta sin argumentos.
+        if !unsafe { IsUserAnAdmin() }.as_bool() {
+            for (tarea, _) in Tarea::TODAS {
+                assert!(hacer(tarea).is_err());
+            }
+        }
+    }
+}

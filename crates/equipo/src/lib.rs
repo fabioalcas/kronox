@@ -1,0 +1,27 @@
+//! Todo lo que habla directamente con Windows: pantalla, video, ratón,
+//! teclado, registro y permisos.
+//!
+//! Es la única parte del proyecto con `unsafe`, porque las funciones de
+//! Windows lo exigen. Cada bloque explica por qué es seguro.
+#![cfg(windows)]
+#![deny(unsafe_op_in_unsafe_fn)]
+#![warn(clippy::undocumented_unsafe_blocks)]
+
+pub mod administrador;
+pub mod mando;
+pub mod registro;
+pub mod secreto;
+pub mod ventana;
+pub mod video;
+
+pub use windows::core::Error as ErrorWindows;
+pub type Resultado<T> = windows::core::Result<T>;
+
+/// Tamaño de la pantalla principal.
+pub fn pantalla() -> (u16, u16) {
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+    // SAFETY: consultas sin punteros.
+    let (ancho, alto) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    let corto = |n: i32| u16::try_from(n).unwrap_or(1);
+    (corto(ancho), corto(alto))
+}
