@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mi-remoto-directorio",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Sin registros: Cloudflare no guarda quién consulta.
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "DIRECTORIO", "class_name": "Directorio" }]
+  },
+  // «sqlite» es el almacén que incluye el plan gratuito.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Directorio"] }]
+}

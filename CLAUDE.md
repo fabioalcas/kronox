@@ -47,6 +47,24 @@ Fabio quiere, como el acceso desatendido de TightVNC, poder conectarse para audi
 
 No programes nada que vaya más allá de esto (ocultarse del Administrador de tareas, registrar teclas, cámara o micrófono a escondidas, borrar su propio rastro). Si una tarea parece pedir eso, para y pregúntale a Fabio.
 
+## Permisos de Windows: pedir lo mínimo
+
+La versión sin instalar no debe pedir permiso de administrador para el uso normal. Solo la versión instalada pide una vez, en la fase 3.
+
+- **No necesita administrador:** controlar otro PC; ser controlado con aviso; poner clave temporal o permanente; usar los modos «Preguntar» o «Sin preguntar».
+- **Firewall:** desde la fase 2 los dos equipos hacen solo conexiones de salida, que normalmente no piden permiso. No crees regla de entrada en el firewall salvo para el uso en red local, y si hace falta, que sea en la versión instalada (fase 3), no en la portable.
+- **Registro sin administrador:** la versión sin instalar escribe en el registro general de Windows (registro de Aplicación), que no pide permiso y que un usuario normal tampoco puede borrar. El registro propio con su fuente registrada (que sí pide administrador) queda para la versión instalada.
+- **Sí necesita administrador, siempre:** activar el acceso desatendido (sin aviso ni barra); manejar ventanas de administrador (UAC) o la pantalla de bloqueo del otro PC; e instalar la app para que arranque con Windows (una sola vez, fase 3).
+
+## Directorio y Mis equipos (fase 2)
+
+- **El directorio es un Cloudflare Worker** (plan gratuito) que solo traduce el número de 9 cifras a la llave pública (NodeId) de iroh del equipo. Guarda únicamente: número, llave pública y última hora visto. **Nunca** guarda la IP pública ni la privada.
+- **Dueño del número:** al registrar un número, queda amarrado a la llave pública que lo registró. Solo esa llave, firmando, puede actualizar o borrar ese número. Nadie puede sobrescribir el número de otro PC.
+- **Expiración (TTL):** cada PC manda un latido; si no llega en 2 o 3 minutos, el número aparece como desconectado.
+- **Límite de peticiones (rate limiting)** en el Worker, para que nadie recorra los 900 millones de números probando cuáles existen.
+- **Mis equipos en la app:** cada equipo guardado se puede renombrar, agrupar (Casa, Oficina, Usuarios) y borrar desde su propia tarjeta. La tarjeta muestra el nombre, el grupo, el punto verde si está en línea y la última conexión.
+- **Relé configurable:** la URL del relé de iroh se puede cambiar en Ajustes, para pasar de los relés públicos a uno propio sin recompilar la app.
+
 ## Interfaz: fácil, rápida, bonita y sobria
 
 - **Una pantalla principal:** arriba «Tu equipo» con el número y la clave temporal, cada uno con botón Copiar. Al centro, un campo grande «Conectar a» con su botón. Abajo, «Mis equipos» (tarjetas con nombre, punto verde si está en línea, última conexión) y «En esta red».
@@ -61,7 +79,7 @@ No programes nada que vaya más allá de esto (ocultarse del Administrador de ta
 | --- | --- | --- |
 | 0 | Base del proyecto, ventana principal de muestra, compilación automática en GitHub | Fabio baja el .exe desde Releases y la ventana abre |
 | 1 | Ver y controlar otro PC por red local o Tailscale; el otro lado acepta | Fabio controla su PC de la oficina desde la suya |
-| 2 | Por internet sin Tailscale: directorio de números, relés de iroh, Mis equipos con nombres | Fabio entra a un PC en otra casa sin Tailscale |
+| 2 | Por internet sin Tailscale: directorio en Cloudflare (número ligado a la llave, TTL, rate limiting, sin IPs), relés de iroh configurables, Mis equipos con renombrar/agrupar/borrar; permisos al mínimo (salida sin firewall, registro general de Windows) | Fabio entra a un PC en otra casa sin Tailscale |
 | 3 | Instalador Siguiente-Siguiente, arranque con Windows, versión Soporte rápido | Un usuario lo instala sin ayuda |
 | 4 | App Android: modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos | Fabio usa el Explorador del PC solo con el dedo |
 | 5 | Recordar la clave emparejando equipos; resolución automática (2K, celular) | Entra sin clave a un equipo emparejado y la resolución se ajusta sola |

@@ -2,11 +2,11 @@
 
 Aquí se describe todo mensaje que viaja entre equipos **antes** de programarlo.
 
-Versión del protocolo: **3** (fase 1). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
+Versión del protocolo: **3** (la misma en las fases 1 y 2: entre equipos no cambia ningún mensaje). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
 
 ## 1. Objetivos y límites
-- Ver y controlar otro Windows por la red local o por Tailscale.
-- Nada pasa por servidores ajenos: en la fase 1 los relés y los directorios de iroh están apagados.
+- Ver y controlar otro Windows por internet, por la red local o por Tailscale.
+- Por internet intervienen dos servicios, y ninguno ve la pantalla ni la clave: el **directorio** (punto 3.1) y el **relé** (punto 3.2).
 - No se pide al router que abra puertos: la función `portmapper` de iroh no se incluye.
 - No viajan archivos, portapapeles, sonido, cámara ni micrófono.
 
@@ -15,6 +15,38 @@ Versión del protocolo: **3** (fase 1). Los dos equipos deben usar la misma. «A
 - El número de 9 cifras también se crea una sola vez y se conserva. Es un nombre cómodo, **no** una prueba de identidad: eso lo hacen la llave y la clave.
 
 ## 3. Cómo se encuentran
+
+### 3.1 Directorio (por internet)
+Un Cloudflare Worker que traduce el número a la llave pública. Guarda **solo** tres datos por equipo: número, llave pública y última hora visto. Nunca guarda ni devuelve direcciones IP.
+
+Todo va por HTTPS, con `POST` y JSON de hasta 4 KiB:
+
+| Ruta | Envía | Responde |
+| --- | --- | --- |
+| `/v1/registrar` | `numero, llave, momento, firma` | 200, o 409 `ocupado` si el número es de otra llave |
+| `/v1/latido` | lo mismo | 200, 404 `desconocido` si no está registrado, 409 `ocupado` |
+| `/v1/borrar` | lo mismo | 200, 404 `desconocido`, 409 `ocupado` |
+| `/v1/buscar` | `numeros` (de 1 a 20) | 200 `{ equipos: [{ numero, llave, en_linea }] }`, solo los que existen |
+
+- `numero` es un entero de 9 cifras. `llave` (32 bytes) y `firma` (64 bytes) van en hexadecimal en minúsculas. `momento` son milisegundos desde 1970.
+- **Firma:** Ed25519 con la llave de iroh del equipo, sobre este texto con saltos de línea `\n`: `miremoto-directorio-1`, la operación (`registrar`, `latido` o `borrar`), el servidor al que se envía, el número, la llave y el momento. Así no sirve para otra operación, otro número ni otro directorio.
+- **Dueño:** el primero que registra un número libre se lo queda. Solo su llave puede refrescarlo o borrarlo. Una llave tiene un solo número: si registra otro, suelta el anterior.
+- **Repeticiones:** `momento` no puede alejarse más de 60 segundos del reloj del directorio y tiene que ser mayor que el último. Si no, responde 400 (`hora` o `repetido`) con su propia `hora`, y la app corrige y reintenta una vez. La «última hora visto» que se guarda es ese `momento`.
+- **Latido:** cada 60 segundos. Sin latido en 150 segundos, `en_linea` es falso. El número no se libera.
+- **Límites por fuente** (IPv4, o los primeros 48 bits de una IPv6), en cada minuto: 20 números inexistentes, 200 números buscados y 120 operaciones firmadas; y 10 números nuevos por hora. Al pasarse, responde 429 `espera` con `segundos` a todo lo de esa clase, exista o no el número. La fuente solo se usa para contar en memoria, mezclada con un dato al azar, y no se guarda.
+- Si el número propio está `ocupado`, la app crea otro y lo registra.
+
+### 3.2 Relé (por internet)
+El directorio da la llave, no el lugar. El visor llama a esa llave por los relés configurados: los públicos de iroh, o el que se ponga en Ajustes. **Los dos equipos deben usar el mismo.** El anfitrión mantiene una conexión de salida con su relé, y por ahí le llega la llamada.
+
+Con el canal ya cifrado, iroh prueba a abrir un camino directo entre los dos equipos; si no puede, sigue por el relé. El relé ve las direcciones IP y cuántos datos pasan, pero no su contenido.
+
+### 3.3 Llave recordada
+Al entrar a un equipo, el visor guarda su llave en «Mis equipos». Desde entonces usa esa y no la del directorio: así un directorio engañado no puede cambiarle el equipo, y se puede conectar aunque el directorio no responda.
+
+### 3.4 Red local y Tailscale
+**Solo** si un administrador permitió antes a este programa recibir de la red local. La versión sin instalar no lo pide: usa puertos libres, no espera conexiones y no se anuncia, para que Windows no pregunte por el firewall. Dentro de la misma red también se entra por número, y iroh encuentra el camino corto.
+
 Puerto fijo **47820**, UDP para iroh y TCP para la presentación. Solo se atienden direcciones privadas (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10), de Tailscale (100.64/10) y del propio equipo.
 
 - **Por número (red local):** el anfitrión se anuncia por mDNS con el servicio `miremoto` y el dato `número;nombre del equipo`. El nombre solo ayuda a reconocerlo. El visor busca ese número.
@@ -71,7 +103,7 @@ En los dos casos:
 - Anfitrión → `Esperando` mientras la persona decide.
 - Anfitrión → `Resultado::Aceptado { ancho, alto }` o `Resultado::Rechazado { motivo }`.
 - El desatendido solo vale con la clave **permanente**. Con la temporal se aplica el modo normal.
-- Si el registro de Windows no está disponible, no se acepta ninguna conexión.
+- Si no se puede escribir en el registro de Windows, no se acepta ninguna conexión.
 - Una sola sesión a la vez.
 
 ## 7. Video
@@ -102,12 +134,12 @@ Las teclas se aplican y se olvidan. No se guardan ni se registran.
 - Al visor no se le dice cuál de las dos claves falló.
 
 ## 10. Registro
-Registro propio `MiRemoto` en el Visor de eventos. No viaja por la red. Nunca lleva claves ni teclas.
+En el Visor de eventos de Windows, con el origen `MiRemoto`: en el registro general («Aplicación») o, si un administrador activó el acceso desatendido, en uno propio. Un usuario normal no puede borrar ninguno de los dos. No viaja por la red. Nunca lleva claves ni teclas.
 
 | Id | Cuándo |
 | --- | --- |
-| 1 | empieza una sesión: quién, dirección, con o sin aviso, y si entró con la clave temporal, la permanente o autorización |
-| 2 | termina: lo anterior, cuánto duró y, si no hubo video, por qué |
+| 1 | empieza una sesión: quién, dirección (o por qué relé llegó), con o sin aviso, y si entró con la clave temporal, la permanente o autorización |
+| 2 | termina: lo anterior, por qué camino fue, cuánto duró y, si no hubo video, por qué |
 | 3 | conexión rechazada o sin respuesta |
 | 4 | clave incorrecta |
 | 5 | se activó o desactivó el acceso desatendido |
@@ -116,13 +148,16 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 
 `nombre_equipo` y `usuario` los declara el visor y no están comprobados. Por eso se anota también su llave pública, que sí lo está.
 
-## 11. Límites conocidos de la fase 1
+## 11. Límites conocidos
+- Quien sepa el número puede llamar y ver, sin la clave, las direcciones del equipo: iroh las intercambia para buscar un camino directo. No le sirve para entrar.
+- El plan gratuito del directorio admite 100 000 peticiones al día: unos 60 equipos abiertos todo el día. Si alguien lo satura, deja de responder hasta el día siguiente; los equipos guardados siguen funcionando.
+- Los relés públicos de iroh son gratuitos y sin garantía. Para uso serio conviene uno propio.
 - La app corre como el usuario, no como servicio: no ve la pantalla de bloqueo ni los avisos de UAC, y no controla ventanas de administrador. Se resuelve en la fase 3.
 - Tiene que estar abierta para recibir conexiones.
 - Se ve la pantalla principal; varias pantallas quedan para después.
 
 ## 12. Pendiente
-- Directorio de números y relés (fase 2). Emparejamiento y resolución (fase 5). Archivos y portapapeles (fase 6).
+- Emparejamiento y resolución (fase 5). Archivos y portapapeles (fase 6).
 
 ## 13. Historial de cambios
 | Fecha | Cambio |
@@ -131,3 +166,4 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 | 2026-12-26 | Versión 1: fase 1 completa |
 | 2026-12-26 | Versión 2: `PedirPermiso`; con la clave se entra sin preguntar; video sin tarjeta gráfica |
 | 2026-12-26 | Versión 3: `FalloVideo`; si la tarjeta falla después de arrancar, sigue el procesador |
+| 2026-12-26 | Fase 2: directorio, relés, llave recordada y registro general de Windows |
