@@ -25,7 +25,7 @@ Se hace una sola vez. Necesitas un correo; no hace falta tarjeta de crédito.
    La primera vez te pide elegir un nombre para tu dirección `workers.dev`. Escribe uno corto, sin datos personales.
 6. **Copia la dirección** que sale al final. Se parece a `https://mi-remoto-directorio.TU-NOMBRE.workers.dev`.
 7. **Compruébala** en el navegador. Debe decir «Directorio de Mi Remoto: funcionando».
-8. **Ponla en la app,** en cada equipo: **Ajustes → Por internet → Directorio → Guardar**. Debajo de «Tu equipo» debe salir «Listo: te pueden llamar por internet con tu número».
+8. La app ya trae la dirección del directorio de Fabio. **Si publicas otro, ponla en la app,** en cada equipo: **Ajustes → Por internet → Directorio → Guardar**. Debajo de «Tu equipo» debe salir «Listo: te pueden llamar por internet con tu número».
 
 Para publicar un cambio más adelante, repite solo el paso 5.
 

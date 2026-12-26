@@ -34,7 +34,7 @@ pub struct Datos {
 }
 
 /// Directorio con el que viene la app. Se cambia en Ajustes.
-const DIRECTORIO: &str = "";
+const DIRECTORIO: &str = "https://mi-remoto-directorio.fabioalcas.workers.dev/";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Grupo {

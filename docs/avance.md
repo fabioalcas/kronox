@@ -64,7 +64,7 @@
 - La versión sin instalar no pedirá administrador: solo conexiones de salida y anotaciones en el registro general de Windows. Fabio lo aceptó el 2026-12-26.
 
 ## Fase 2: por internet
-**Estado:** programada y probada en el PC de Fabio. Falta publicar el directorio y probar entre dos redes.
+**Estado:** programada y probada en el PC de Fabio. Directorio publicado. Falta probar entre dos redes.
 
 ### Hecho
 - Directorio en `directorio/`: registrar, latido, buscar y borrar, con firma y límites. No guarda ninguna IP.
@@ -79,11 +79,11 @@
 - Otra llave no pudo registrar, refrescar ni borrar un número ajeno.
 - Con un programa nuevo, Windows no preguntó por el firewall. Con un puerto fijo sí preguntaba.
 - Un usuario normal puede anotar en el registro general.
+- Con el directorio publicado por Fabio: conexión por número en 1 segundo, número ajeno protegido y freno activo. La app ya trae su dirección.
+- `cargo audit`: 759 librerías, sin fallos conocidos; 7 avisos de librerías sin mantenimiento.
 - El directorio, en el motor real de Cloudflare pero dentro de este PC: conexión completa por número, freno tras 20 números inexistentes y una tabla con solo `numero`, `llave` y `visto`.
 
 ### Pendiente
-- Publicar el directorio en Cloudflare (lo publica Fabio).
-- Poner su dirección dentro de la app, para no escribirla en cada equipo.
 - Probar entre dos redes distintas, por ejemplo con datos móviles.
 
 ### Cambió respecto a la fase 1

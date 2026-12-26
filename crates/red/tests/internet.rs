@@ -1,6 +1,8 @@
 //! Pruebas que salen a internet: se lanzan a mano.
 //! 1. En `directorio/`: `node pruebas/local.ts 8787`
 //! 2. `cargo test -p red --test internet -- --ignored --nocapture`
+//!
+//! Con `MIREMOTO_DIRECTORIO=https://…` usa ese directorio en vez del local.
 
 use nucleo::{NumeroEquipo, acceso::Verificador, mensajes::Motivo};
 use red::{
@@ -48,8 +50,9 @@ async fn equipo(numero: NumeroEquipo) -> Arc<Red> {
     })
     .await
     .unwrap();
-    red.poner_directorio(Some(leer_url("http://127.0.0.1:8787").unwrap()))
-        .unwrap();
+    let url = std::env::var("MIREMOTO_DIRECTORIO");
+    let url = url.as_deref().unwrap_or("http://127.0.0.1:8787");
+    red.poner_directorio(Some(leer_url(url).unwrap())).unwrap();
     Arc::new(red)
 }
 
