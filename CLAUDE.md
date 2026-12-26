@@ -1,0 +1,53 @@
+# Mi Remoto: reglas del proyecto
+
+App propia de escritorio remoto de Fabio. Un solo programa para Windows que sirve para controlar otro PC y para ser controlado; después, una app para Android. Fabio no programa: explícale todo en español simple, sin tecnicismos, en frases cortas.
+
+## Decisiones tomadas (no cambiarlas sin preguntar a Fabio)
+
+- **Lenguaje:** Rust, en un workspace de Cargo con varias crates.
+- **Interfaz de Windows:** Slint, con su licencia gratuita (Royalty-free). Esa licencia exige dar crédito a Slint: muéstralo en la pantalla «Acerca de».
+- **Red (desde la fase 1):** iroh, que une equipos por su llave con QUIC, abre paso en los routers y usa relés de reserva. Si los equipos se ven por la red local o por Tailscale, iroh usa ese camino. Nada de BitTorrent.
+- **Directorio de números (fase 2):** Cloudflare Workers, plan gratuito. Solo traduce el número de 9 cifras a la llave del equipo.
+- **Video (fase 1):** captura con DXGI Desktop Duplication y H.264 por la tarjeta gráfica (Media Foundation: NVENC, AMF o Quick Sync) en modo de baja latencia: cada cuadro sale apenas se captura.
+- **Android (fase 4):** pantalla en Kotlin y el mismo núcleo de Rust para red y cifrado.
+
+## Reglas de trabajo
+
+1. Nada de criptografía propia. Solo librerías revisadas y conocidas (iroh, rustls, getrandom, etc.).
+2. Todo mensaje que viaje entre equipos se describe en `docs/protocolo.md` antes de programarlo.
+3. Nada de `unsafe`, salvo llamadas a Windows; esas van en un módulo aparte y con un comentario que explique por qué son seguras.
+4. Antes de cada commit deben pasar: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` y `cargo test`.
+5. Nunca guardes contraseñas, llaves, tokens ni correos personales en el repositorio.
+6. No instales nada en la PC de Fabio sin decirle antes qué es, para qué sirve y el comando, y esperar su sí.
+7. La app no abre puertos de entrada en internet: solo hace conexiones de salida.
+8. Toda conexión entrante la acepta la persona frente al PC, salvo el acceso desatendido que se configure a propósito (fase 7).
+9. Commits pequeños con mensajes en español que digan qué cambió. Sube los cambios al repositorio `mi-remoto` de Fabio.
+10. Usa solo dependencias con licencia compatible (MIT, Apache-2.0, BSD, ISC, Zlib) y la licencia gratuita de Slint. Nada de código AGPL o GPL, como el de RustDesk, salvo que Fabio lo apruebe.
+
+## Interfaz: fácil, rápida, bonita y sobria
+
+- **Una pantalla principal:** arriba «Tu equipo» con el número y la clave temporal, cada uno con botón Copiar. Al centro, un campo grande «Conectar a» con su botón. Abajo, «Mis equipos» (tarjetas con nombre, punto verde si está en línea, última conexión) y «En esta red».
+- **Estilo:** sigue el tema claro u oscuro de Windows. Un solo color de acento, un azul sobrio. Fuente Segoe UI Variable. Espaciado en múltiplos de 8 px, esquinas redondeadas de 8 px. Sin sombras fuertes, sin degradados, sin animaciones exageradas.
+- **Uso:** textos en español, cortos y claros. Cualquier acción en dos clics o menos. Se puede usar entera con el teclado. Contraste suficiente para leer bien (nivel AA).
+- **Rendimiento:** la ventana abre en menos de 1 segundo y en reposo usa menos del 1 % del procesador.
+- Antes de dar una pantalla por terminada, ábrela, toma una captura y revísala contra esta lista.
+
+## Fases
+
+| Fase | Qué incluye | Lista cuando |
+| --- | --- | --- |
+| 0 | Base del proyecto, ventana principal de muestra, compilación automática en GitHub | Fabio baja el .exe desde Releases y la ventana abre |
+| 1 | Ver y controlar otro PC por red local o Tailscale; el otro lado acepta | Fabio controla su PC de la oficina desde la suya |
+| 2 | Por internet sin Tailscale: directorio de números, relés de iroh, Mis equipos con nombres | Fabio entra a un PC en otra casa sin Tailscale |
+| 3 | Instalador Siguiente-Siguiente, arranque con Windows, versión Soporte rápido | Un usuario lo instala sin ayuda |
+| 4 | App Android: modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos | Fabio usa el Explorador del PC solo con el dedo |
+| 5 | Recordar la clave emparejando equipos; resolución automática (2K, celular) | Entra sin clave a un equipo emparejado y la resolución se ajusta sola |
+| 6 | Archivos y portapapeles en los dos sentidos, también desde el celular | Envía una foto del celular al PC y la recibe |
+| 7 | Seguridad y empresa: código de 6 dígitos, registro de conexiones, relé propio, .msi, ficha del equipo, terminal, GLPI | Lista definida con Fabio al llegar |
+
+## Al terminar cada fase
+
+1. Comprueba tú mismo el «Lista cuando» de la fase, hasta donde se pueda en esta PC.
+2. Actualiza `docs/avance.md` con lo hecho y lo pendiente.
+3. Escríbele a Fabio así: «✅ Fase N lista», qué se hizo en 3 a 5 líneas simples, cómo probarlo en 3 pasos, y «¿Pasamos a la fase N+1?».
+4. No empieces la fase siguiente hasta que Fabio diga que sí.
