@@ -6,10 +6,15 @@ Fácil, rápida, bonita y sobria. Los valores viven en `crates/escritorio/ui/tem
 De arriba abajo:
 1. **Tu equipo:** número y clave temporal, cada uno con su botón Copiar.
 2. **Conectar a:** campo grande y botón Conectar, el único botón de color.
-3. **Mis equipos:** tarjetas con nombre, estado y última conexión. Un clic en la tarjeta conecta: pide la clave o usa la guardada.
-4. **En esta red:** si está vacío, un texto amable.
+3. **Mis equipos:** tarjetas con nombre, estado y última conexión. Agrupadas en Casa, Oficina, Usuarios y Sin grupo. Un clic en la tarjeta conecta: pide la clave o usa la guardada. El botón de tres puntos abre la edición: nombre, grupo y borrar, que pide confirmación.
+4. **En esta red:** solo si un administrador permitió recibir de la red local.
 
 «Acerca de» muestra la versión y el crédito a Slint, que su licencia exige.
+
+Bajo «Tu equipo», una línea dice si te pueden llamar por internet o qué falta.
+
+## Ajustes
+Acceso a este equipo (claves, aprobación, desatendido) y **Por internet**: directorio y relé, cada uno con su botón Guardar.
 
 ## Ventana de la clave
 Sale al conectar si no hay clave guardada: campo, casilla «Guardar la clave», Cancelar y **Entrar**. Debajo, separado por una línea, «Pedir autorización».

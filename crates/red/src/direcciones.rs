@@ -2,7 +2,7 @@ use nucleo::NumeroEquipo;
 use std::net::{IpAddr, Ipv4Addr};
 
 /// ¿Es una dirección de la red local, de Tailscale o de este mismo equipo?
-/// Todo lo demás se ignora: en esta fase no se atiende internet.
+/// Lo demás solo se atiende si llega por un relé.
 pub fn permitida(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(ip) => {
@@ -44,7 +44,7 @@ impl Destino {
             return if permitida(ip) {
                 Ok(Self::Direccion(texto.into()))
             } else {
-                Err("Esa dirección es de internet. Usa la red local o Tailscale.".into())
+                Err("Esa dirección es de internet. Usa mejor el número del equipo.".into())
             };
         }
         let valido = texto.len() <= 253

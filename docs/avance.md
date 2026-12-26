@@ -62,3 +62,28 @@
 
 ### Decidido para la fase 2
 - La versión sin instalar no pedirá administrador: solo conexiones de salida y anotaciones en el registro general de Windows. Fabio lo aceptó el 2026-12-26.
+
+## Fase 2: por internet
+**Estado:** programada y probada en el PC de Fabio. Falta publicar el directorio y probar entre dos redes.
+
+### Hecho
+- Directorio en `directorio/`: registrar, latido, buscar y borrar, con firma y límites. No guarda ninguna IP.
+- La app se registra al abrir, manda un latido por minuto y conecta por número a través de los relés; pasa a camino directo si puede.
+- «Mis equipos» con nombre, grupo, punto verde y borrar. Conserva los datos de la versión 0.1.
+- Ajustes → Por internet: directorio y relé.
+- Sin permiso de administrador: sin regla de firewall, puertos libres y registro general de Windows. Solo lo pide el acceso desatendido.
+- La app ya no se puede abrir dos veces a la vez.
+
+### Comprobado (2026-12-26, dos copias en el mismo PC)
+- Conexión solo con el número, con el directorio de prueba y los relés públicos: entró en 0,8 segundos y pasó a camino directo.
+- Otra llave no pudo registrar, refrescar ni borrar un número ajeno.
+- Con un programa nuevo, Windows no preguntó por el firewall. Con un puerto fijo sí preguntaba.
+- Un usuario normal puede anotar en el registro general.
+
+### Pendiente
+- Probar el directorio en el motor real de Cloudflare y publicarlo (lo publica Fabio).
+- Poner su dirección dentro de la app, para no escribirla en cada equipo.
+- Probar entre dos redes distintas, por ejemplo con datos móviles.
+
+### Cambió respecto a la fase 1
+- Sin instalar ya no se entra escribiendo la dirección de Tailscale o de la red local: se usa el número. Un programa que ya se «preparó» con la versión 0.1 conserva esa entrada.

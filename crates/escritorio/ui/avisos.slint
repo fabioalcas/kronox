@@ -1,5 +1,5 @@
 import { Tema } from "tema.slint";
-import { Boton, Campo, Casilla, Parrafo } from "piezas.slint";
+import { Boton, Campo, Casilla, Opcion, Parrafo } from "piezas.slint";
 
 // Pregunta a la persona frente al PC si deja entrar a alguien.
 export component AvisoEntrada inherits Window {
@@ -182,6 +182,98 @@ export component VentanaClave inherits Window {
             Boton {
                 text: "Pedir autorización";
                 clicked => { root.pedir-permiso(root.destino); }
+            }
+        }
+    }
+}
+
+// Cambia el nombre o el grupo de un equipo guardado, o lo borra.
+export component VentanaEquipo inherits Window {
+    in property <string> destino;
+    in-out property <string> nombre <=> campo.text;
+    in-out property <int> grupo;
+    in-out property <bool> seguro;
+    callback guardar(string, string, int);
+    callback borrar(string);
+    callback cancelar();
+    public function enfocar() { campo.focus(); }
+
+    title: "Mi Remoto: editar equipo";
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    width: 480px;
+
+    FocusScope {
+        key-pressed(evento) => {
+            if (evento.text == Key.Escape) {
+                root.cancelar();
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Text {
+                text: "Editar " + root.destino;
+                color: Tema.texto;
+                font-size: 20px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            campo := Campo {
+                placeholder: "Nombre del equipo";
+                accepted => { root.guardar(root.destino, campo.text, root.grupo); }
+            }
+            Text {
+                text: "Grupo";
+                color: Tema.texto;
+                font-size: 14px;
+                font-weight: 600;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                for nombre[i] in ["Casa", "Oficina", "Usuarios", "Sin grupo"]: Boton {
+                    horizontal-stretch: 1;
+                    text: nombre;
+                    principal: root.grupo == i;
+                    etiqueta: nombre + (root.grupo == i ? ", elegido" : "");
+                    clicked => { root.grupo = i; }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Tema.borde;
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                Boton {
+                    horizontal-stretch: 1;
+                    text: root.seguro ? "Sí, borrar" : "Borrar";
+                    clicked => {
+                        if (root.seguro) {
+                            root.borrar(root.destino);
+                        } else {
+                            root.seguro = true;
+                        }
+                    }
+                }
+                Boton {
+                    horizontal-stretch: 1;
+                    text: "Cancelar";
+                    clicked => { root.cancelar(); }
+                }
+                Boton {
+                    horizontal-stretch: 1;
+                    principal: true;
+                    text: "Guardar";
+                    clicked => { root.guardar(root.destino, campo.text, root.grupo); }
+                }
+            }
+            if root.seguro: Parrafo {
+                text: "Se borrarán la tarjeta y su clave guardada. Al otro equipo no le pasa nada.";
+                color: Tema.texto;
             }
         }
     }

@@ -1,16 +1,12 @@
-//! Registro «MiRemoto» del Visor de eventos. Nunca lleva claves ni teclas.
+//! Anotaciones en el Visor de eventos, con el origen «MiRemoto». Nunca llevan
+//! claves ni teclas. Van al registro general («Aplicación»), que un usuario
+//! normal no puede borrar, o al propio si un administrador lo creó.
 
 use crate::Resultado;
 use windows::{
-    Win32::{
-        Foundation::ERROR_SUCCESS,
-        System::{
-            EventLog::{
-                DeregisterEventSource, EVENTLOG_INFORMATION_TYPE, EVENTLOG_WARNING_TYPE,
-                RegisterEventSourceW, ReportEventW,
-            },
-            Registry::{HKEY_LOCAL_MACHINE, RRF_RT_ANY, RegGetValueW},
-        },
+    Win32::System::EventLog::{
+        DeregisterEventSource, EVENTLOG_INFORMATION_TYPE, EVENTLOG_WARNING_TYPE,
+        RegisterEventSourceW, ReportEventW,
     },
     core::{HSTRING, PCWSTR, w},
 };
@@ -24,36 +20,21 @@ pub enum Anotacion {
     CambiaDesatendido = 5,
 }
 
-/// ¿Está creado el registro propio? Sin él, Windows mandaría las anotaciones
-/// al registro general, que no es lo acordado.
-pub fn disponible() -> bool {
-    // SAFETY: textos constantes; sin punteros de salida solo comprueba.
-    unsafe {
-        RegGetValueW(
-            HKEY_LOCAL_MACHINE,
-            w!(r"SYSTEM\CurrentControlSet\Services\EventLog\MiRemoto\MiRemoto"),
-            w!("EventMessageFile"),
-            RRF_RT_ANY,
-            None,
-            None,
-            None,
-        ) == ERROR_SUCCESS
-    }
+/// Si falla, no debe empezar ninguna sesión.
+pub fn anotar(cual: Anotacion, texto: &str) -> Resultado<()> {
+    anotar_como(w!("MiRemoto"), cual, texto)
 }
 
-pub fn anotar(cual: Anotacion, texto: &str) -> Resultado<()> {
-    if !disponible() {
-        return Err(windows::Win32::Foundation::ERROR_FILE_NOT_FOUND.into());
-    }
+fn anotar_como(origen: PCWSTR, cual: Anotacion, texto: &str) -> Resultado<()> {
     let tipo = match cual {
         Anotacion::Rechazada | Anotacion::ClaveIncorrecta => EVENTLOG_WARNING_TYPE,
         _ => EVENTLOG_INFORMATION_TYPE,
     };
     let texto = HSTRING::from(texto);
-    // SAFETY: `texto` vive durante la llamada, y el registro abierto se
+    // SAFETY: `origen` es un texto constante, `texto` vive durante la llamada, y el registro abierto se
     // cierra siempre.
     unsafe {
-        let origen = RegisterEventSourceW(None, w!("MiRemoto"))?;
+        let origen = RegisterEventSourceW(None, origen)?;
         let resultado = ReportEventW(
             origen,
             tipo,
@@ -66,5 +47,21 @@ pub fn anotar(cual: Anotacion, texto: &str) -> Resultado<()> {
         );
         let _ = DeregisterEventSource(origen);
         resultado
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "deja una anotación de prueba en el registro general de Windows"]
+    fn anota_sin_ser_administrador() {
+        anotar_como(
+            w!("MiRemotoPrueba"),
+            Anotacion::Empieza,
+            "Prueba de Mi Remoto.",
+        )
+        .unwrap();
     }
 }

@@ -5,13 +5,13 @@ use crate::{
     Resultado,
     registro::{self, Anotacion},
 };
-use std::{os::windows::process::CommandExt, path::PathBuf, process::Command};
+use std::path::PathBuf;
 use windows::{
     Win32::{
         Foundation::{CloseHandle, E_ACCESSDENIED, E_FAIL, E_INVALIDARG, ERROR_SUCCESS},
         System::{
             Registry::*,
-            Threading::{CREATE_NO_WINDOW, GetExitCodeProcess, INFINITE, WaitForSingleObject},
+            Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
         },
         UI::{
             Shell::{
@@ -30,21 +30,15 @@ const REGISTRO: &str = r"SYSTEM\CurrentControlSet\Services\EventLog\MiRemoto";
 const TEXTOS: &str = r"%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll";
 /// Sistema y administradores: todo. Usuarios: solo añadir, ni leer ni borrar.
 const PERMISOS: &str = "O:BAG:SYD:(A;;0xf0007;;;SY)(A;;0x7;;;BA)(A;;0x2;;;IU)";
-/// Red local y Tailscale. Nada de internet.
-const ORIGENES: &str =
-    "LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7,fe80::/10";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tarea {
-    /// Crea el registro y permite a la app recibir de la red local y Tailscale.
-    Preparar,
     ActivarDesatendido,
     DesactivarDesatendido,
 }
 
 impl Tarea {
-    const TODAS: [(Self, &str); 3] = [
-        (Self::Preparar, "preparar"),
+    const TODAS: [(Self, &str); 2] = [
         (Self::ActivarDesatendido, "activar-desatendido"),
         (Self::DesactivarDesatendido, "desactivar-desatendido"),
     ];
@@ -109,18 +103,17 @@ pub fn hacer(tarea: Tarea) -> Resultado<()> {
         return Err(E_ACCESSDENIED.into());
     }
     match tarea {
-        Tarea::Preparar => preparar(),
-        Tarea::ActivarDesatendido => desatendido(true),
+        Tarea::ActivarDesatendido => crear_registro().and_then(|()| desatendido(true)),
         Tarea::DesactivarDesatendido => desatendido(false),
     }
 }
 
-/// ¿Puede este mismo programa recibir conexiones y dejar registro?
-pub fn preparado() -> bool {
-    registro::disponible()
-        && ruta().is_ok_and(|ruta| {
-            leer_texto("Programa").is_some_and(|p| p.eq_ignore_ascii_case(&ruta.to_string_lossy()))
-        })
+/// ¿Permitió un administrador que este mismo programa reciba de la red local?
+/// Lo hacía la versión 0.1; desde la 0.2 queda para el instalador.
+pub fn red_local_permitida() -> bool {
+    ruta().is_ok_and(|ruta| {
+        leer_texto("Programa").is_some_and(|p| p.eq_ignore_ascii_case(&ruta.to_string_lossy()))
+    })
 }
 
 /// ¿Lo activó un administrador?
@@ -132,38 +125,14 @@ fn ruta() -> Resultado<PathBuf> {
     std::env::current_exe().map_err(|_| E_FAIL.into())
 }
 
-fn preparar() -> Resultado<()> {
+/// Registro propio, que los usuarios normales no pueden ni leer.
+fn crear_registro() -> Resultado<()> {
     escribir_numero(REGISTRO, "MaxSize", 20 * 1024 * 1024)?;
     escribir_numero(REGISTRO, "Retention", 0)?;
     escribir_texto(REGISTRO, "CustomSD", PERMISOS, REG_SZ)?;
     let origen = format!(r"{REGISTRO}\MiRemoto");
     escribir_numero(&origen, "TypesSupported", 7)?;
-    escribir_texto(&origen, "EventMessageFile", TEXTOS, REG_EXPAND_SZ)?;
-
-    let programa = ruta()?.to_string_lossy().into_owned();
-    // Quita solo reglas de este programa: si alguien pulsó «Cancelar» en el
-    // aviso de Windows, quedó un bloqueo que ganaría al permiso.
-    let _ = netsh(&[
-        "delete",
-        "rule",
-        "name=all",
-        "dir=in",
-        &format!("program={programa}"),
-    ]);
-    let _ = netsh(&["delete", "rule", "name=Mi Remoto"]);
-    netsh(&[
-        "add",
-        "rule",
-        "name=Mi Remoto",
-        "description=Conexiones de Mi Remoto desde la red local y Tailscale",
-        "dir=in",
-        "action=allow",
-        "profile=any",
-        "edge=no",
-        &format!("remoteip={ORIGENES}"),
-        &format!("program={programa}"),
-    ])?;
-    escribir_texto(AJUSTES, "Programa", &programa, REG_SZ)
+    escribir_texto(&origen, "EventMessageFile", TEXTOS, REG_EXPAND_SZ)
 }
 
 fn desatendido(activo: bool) -> Resultado<()> {
@@ -175,22 +144,6 @@ fn desatendido(activo: bool) -> Resultado<()> {
         &format!("Un administrador ({quien}) {que} el acceso desatendido sin aviso."),
     )?;
     escribir_numero(AJUSTES, "Desatendido", activo.into())
-}
-
-fn netsh(argumentos: &[&str]) -> Resultado<()> {
-    let sistema = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    let estado = Command::new(format!(r"{sistema}\System32\netsh.exe"))
-        .args(["advfirewall", "firewall"])
-        .args(argumentos)
-        .creation_flags(CREATE_NO_WINDOW.0)
-        .output()
-        .map_err(|_| E_FAIL)?
-        .status;
-    if estado.success() {
-        Ok(())
-    } else {
-        Err(E_FAIL.into())
-    }
 }
 
 fn escribir_numero(clave: &str, nombre: &str, valor: u32) -> Resultado<()> {

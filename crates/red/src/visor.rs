@@ -6,10 +6,11 @@ use crate::{
     presentacion,
 };
 use iroh::{
-    EndpointAddr, TransportAddr,
+    EndpointAddr, EndpointId, TransportAddr,
     endpoint::{Connection, RecvStream, SendStream, VarInt},
 };
 use nucleo::{
+    NumeroEquipo,
     acceso::Aspirante,
     mensajes::{
         ALPN, CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, PUERTO, VERSION_PROTOCOLO,
@@ -47,34 +48,78 @@ pub struct SesionVisor {
 
 impl Red {
     /// Abre una sesión. `esperando` se llama cuando la clave ya es buena y
-    /// falta que la otra persona acepte.
+    /// falta que la otra persona acepte. `conocida` es la llave guardada de
+    /// una conexión anterior: solo se entra a ese equipo.
     pub async fn conectar(
         &self,
         destino: &Destino,
+        conocida: Option<EndpointId>,
         credencial: Credencial<'_>,
         quien: &Quien,
         esperando: impl FnOnce(),
     ) -> Result<SesionVisor, ErrorRed> {
         let direccion = match destino {
-            Destino::Numero(numero) => {
-                let mut vecinos = self.vecinos();
-                let hallado = timeout(
-                    Duration::from_secs(6),
-                    vecinos.wait_for(|todos| todos.iter().any(|v| v.numero == *numero)),
-                )
-                .await;
-                let Ok(Ok(todos)) = hallado else {
-                    return Err(ErrorRed::NoEncontrado);
-                };
-                todos
-                    .iter()
-                    .find(|v| v.numero == *numero)
-                    .map(|v| v.direccion())
-                    .ok_or(ErrorRed::NoEncontrado)?
+            Destino::Numero(numero) => self.localizar(*numero, conocida).await?,
+            Destino::Direccion(equipo) => {
+                let hallado = self.preguntar(equipo, puerto_destino()).await;
+                match (hallado, conocida) {
+                    (Ok(hallado), Some(llave)) if hallado.id != llave => {
+                        return Err(ErrorRed::OtroEquipo);
+                    }
+                    (Ok(hallado), _) => self.con_reles(hallado),
+                    // Allí nadie espera en la red local, pero sabemos su llave.
+                    (Err(_), Some(llave)) => self.con_reles(llave.into()),
+                    (Err(error), None) => return Err(error),
+                }
             }
-            Destino::Direccion(equipo) => self.preguntar(equipo, puerto_destino()).await?,
         };
         self.abrir(direccion, credencial, quien, esperando).await
+    }
+
+    /// Primero la red local, luego la llave guardada y al final el directorio.
+    async fn localizar(
+        &self,
+        numero: NumeroEquipo,
+        conocida: Option<EndpointId>,
+    ) -> Result<EndpointAddr, ErrorRed> {
+        let vecino = |red: &Self| {
+            let vecinos = red.vecinos.borrow();
+            vecinos
+                .iter()
+                .find(|v| v.numero == numero && conocida.is_none_or(|llave| llave == v.id))
+                .map(|v| red.con_reles(v.direccion()))
+        };
+        if let Some(cerca) = vecino(self) {
+            return Ok(cerca);
+        }
+        if let Some(llave) = conocida {
+            return Ok(self.con_reles(llave.into()));
+        }
+        let Some(directorio) = self.directorio() else {
+            // Recién abierta, la app tarda un poco en ver la red local.
+            let mut vecinos = self.vecinos();
+            let _ = timeout(
+                Duration::from_secs(6),
+                vecinos.wait_for(|todos| todos.iter().any(|v| v.numero == numero)),
+            )
+            .await;
+            return vecino(self).ok_or(ErrorRed::NoEncontrado);
+        };
+        let fichas = directorio
+            .buscar(&[numero])
+            .await
+            .map_err(ErrorRed::Directorio)?;
+        match fichas.first() {
+            Some(ficha) if ficha.en_linea => Ok(self.con_reles(ficha.llave.into())),
+            Some(_) => Err(ErrorRed::Desconectado),
+            None => Err(ErrorRed::NoEncontrado),
+        }
+    }
+
+    /// Añade los relés por los que se puede llamar a ese equipo.
+    fn con_reles(&self, direccion: EndpointAddr) -> EndpointAddr {
+        let reles = crate::abrir(&self.reles).clone();
+        direccion.with_addrs(reles.into_iter().map(TransportAddr::Relay))
     }
 
     /// Igual que `conectar`, pero a un puerto concreto. Solo para pruebas.

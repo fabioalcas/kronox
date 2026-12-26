@@ -49,7 +49,7 @@ fn quien(v: &Visitante) -> String {
 fn ficha(v: &Visitante) -> String {
     format!(
         "Usuario: {}\nEquipo: {}\nDirección: {}\nLlave del equipo: {}",
-        v.usuario, v.equipo, v.direccion, v.llave
+        v.usuario, v.equipo, v.origen, v.llave
     )
 }
 
@@ -82,7 +82,7 @@ impl Recepcion {
             *pendiente = Some(responde);
         }
         let _pregunta = Pregunta(self);
-        let (nombre, direccion) = (quien(visitante), visitante.direccion.to_string());
+        let (nombre, direccion) = (quien(visitante), visitante.origen.to_string());
         let mostrado = self.aviso.upgrade_in_event_loop(move |aviso| {
             aviso.set_quien(nombre.into());
             aviso.set_direccion(direccion.into());
@@ -106,16 +106,12 @@ impl Portero for Recepcion {
     fn registrar(&self, visitante: &Visitante, suceso: Suceso) {
         let (cual, que) = match suceso {
             Suceso::ClaveIncorrecta => (Anotacion::ClaveIncorrecta, "Clave incorrecta."),
-            Suceso::Rechazada(Motivo::SinRegistro) => return,
             Suceso::Rechazada(_) => (Anotacion::Rechazada, "Conexión no aceptada."),
         };
         let _ = registro::anotar(cual, &format!("{que}\n{}", ficha(visitante)));
     }
 
     async fn decidir(&self, visitante: &Visitante, entrada: Entrada) -> Decision {
-        if !registro::disponible() {
-            return Decision::Rechazar(Motivo::SinRegistro);
-        }
         let desatendido =
             entrada == Entrada::Clave(CualClave::Permanente) && administrador::desatendido_activo();
         // Sin clave se pregunta siempre, sin excepción.
@@ -155,7 +151,7 @@ impl Portero for Recepcion {
                 crate::centrar_arriba(&barra);
             });
         }
-        let (motivo, fallo) = atender(sesion, &self.desconectar).await;
+        let (motivo, fallo, camino) = atender(sesion, &self.desconectar).await;
         if con_aviso {
             let _ = self.barra.upgrade_in_event_loop(|barra| {
                 let _ = barra.hide();
@@ -165,7 +161,7 @@ impl Portero for Recepcion {
         let _ = registro::anotar(
             Anotacion::Termina,
             &format!(
-                "Termina una sesión.\n{}\n{}\nDuración: {} min {} s{}",
+                "Termina una sesión.\n{}\n{}\nCamino: {camino}\nDuración: {} min {} s{}",
                 ficha(&visitante),
                 modo(con_aviso),
                 segundos / 60,
@@ -186,7 +182,10 @@ struct Flujo {
     sin_video: Mutex<Option<String>>,
 }
 
-async fn atender(mut sesion: SesionAnfitrion, desconectar: &Notify) -> (Motivo, Option<String>) {
+async fn atender(
+    mut sesion: SesionAnfitrion,
+    desconectar: &Notify,
+) -> (Motivo, Option<String>, String) {
     let flujo = Arc::new(Flujo {
         caudal: Caudal::nuevo(Instant::now()).into(),
         completo: true.into(),
@@ -194,7 +193,7 @@ async fn atender(mut sesion: SesionAnfitrion, desconectar: &Notify) -> (Motivo, 
         sin_video: Mutex::default(),
     });
     let Ok(mut canal) = sesion.conexion.open_uni().await else {
-        return (Motivo::Normal, None);
+        return (Motivo::Normal, None, String::new());
     };
     let (cuadros, mut salen) = mpsc::channel::<Cuadro>(crate::caudal::SIN_CONFIRMAR);
     let del_video = flujo.clone();
@@ -222,7 +221,19 @@ async fn atender(mut sesion: SesionAnfitrion, desconectar: &Notify) -> (Motivo, 
             }
         }
     };
+    let conexion = sesion.conexion.clone();
+    let mut camino = String::from("muy breve para saberlo");
+    let seguir_camino = async {
+        // Suele empezar por el relé y pasar a directo en un instante.
+        loop {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            if let Some(actual) = red::camino(&conexion) {
+                camino = actual.to_string();
+            }
+        }
+    };
     tokio::select! {
+        () = seguir_camino => {}
         () = mandar => {}
         () = obedecer => {}
         () = desconectar.notified() => {}
@@ -248,7 +259,7 @@ async fn atender(mut sesion: SesionAnfitrion, desconectar: &Notify) -> (Motivo, 
     flujo.fin.store(true, Relaxed);
     drop(salen);
     let _ = tokio::task::spawn_blocking(move || video.join()).await;
-    (motivo, fallo)
+    (motivo, fallo, camino)
 }
 
 /// Rondas sin ninguna imagen antes de rendirse.

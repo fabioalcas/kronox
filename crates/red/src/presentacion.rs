@@ -3,8 +3,15 @@
 
 use crate::{ErrorRed, permitida};
 use iroh::EndpointId;
-use nucleo::{NumeroEquipo, mensajes::VERSION_PROTOCOLO};
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use nucleo::mensajes::VERSION_PROTOCOLO;
+use std::{
+    net::SocketAddr,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering::Relaxed},
+    },
+    time::Duration,
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -16,12 +23,12 @@ const MARCA: &[u8; 8] = b"MIREMOTO";
 const LARGO: usize = 45;
 const PACIENCIA: Duration = Duration::from_secs(4);
 
-fn escribir(id: EndpointId, numero: NumeroEquipo) -> [u8; LARGO] {
+fn escribir(id: EndpointId, numero: u32) -> [u8; LARGO] {
     let mut bytes = [0; LARGO];
     bytes[..8].copy_from_slice(MARCA);
     bytes[8] = VERSION_PROTOCOLO;
     bytes[9..41].copy_from_slice(id.as_bytes());
-    bytes[41..].copy_from_slice(&numero.valor().to_be_bytes());
+    bytes[41..].copy_from_slice(&numero.to_be_bytes());
     bytes
 }
 
@@ -36,8 +43,7 @@ fn leer(bytes: &[u8; LARGO]) -> Result<EndpointId, ErrorRed> {
     EndpointId::from_bytes(&llave).map_err(|_| ErrorRed::MensajeInvalido)
 }
 
-pub async fn servir(oyente: TcpListener, id: EndpointId, numero: NumeroEquipo) {
-    let tarjeta = escribir(id, numero);
+pub async fn servir(oyente: TcpListener, id: EndpointId, numero: Arc<AtomicU32>) {
     let turnos = Arc::new(Semaphore::new(16));
     loop {
         let Ok((mut cliente, origen)) = oyente.accept().await else {
@@ -50,6 +56,7 @@ pub async fn servir(oyente: TcpListener, id: EndpointId, numero: NumeroEquipo) {
         if !permitida(origen.ip()) {
             continue;
         }
+        let tarjeta = escribir(id, numero.load(Relaxed));
         tokio::spawn(async move {
             let _ = timeout(PACIENCIA, async {
                 cliente.write_all(&tarjeta).await?;

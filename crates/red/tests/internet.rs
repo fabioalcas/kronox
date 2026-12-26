@@ -1,0 +1,112 @@
+//! Pruebas que salen a internet: se lanzan a mano.
+//! 1. En `directorio/`: `node pruebas/local.ts 8787`
+//! 2. `cargo test -p red --test internet -- --ignored --nocapture`
+
+use nucleo::{NumeroEquipo, acceso::Verificador, mensajes::Motivo};
+use red::{
+    AjustesRed, Credencial, Decision, Destino, Entrada, ErrorDirectorio, ErrorRed, Origen, Portero,
+    Quien, Red, Rele, SesionAnfitrion, Suceso, Visitante, camino, leer_url,
+};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+const CLAVE: &str = "vpPQFix2Xv";
+
+struct Prueba(Verificador, Mutex<Vec<Origen>>);
+
+impl Portero for Prueba {
+    fn verificadores(&self) -> [Verificador; 2] {
+        [self.0.clone(), Verificador::imposible().unwrap()]
+    }
+    fn cambiar_clave(&self) {}
+    fn registrar(&self, _: &Visitante, _: Suceso) {}
+    async fn decidir(&self, visitante: &Visitante, _: Entrada) -> Decision {
+        self.1.lock().unwrap().push(visitante.origen.clone());
+        Decision::Aceptar { ancho: 1, alto: 1 }
+    }
+    async fn sesion(&self, sesion: SesionAnfitrion) -> Motivo {
+        sesion.conexion.closed().await;
+        Motivo::Normal
+    }
+}
+
+/// Como la versión sin instalar: puertos libres y sin red local.
+async fn equipo(numero: NumeroEquipo) -> Arc<Red> {
+    let mut llave = [0; 32];
+    for parte in llave.chunks_mut(4) {
+        let azar = NumeroEquipo::aleatorio().unwrap().valor();
+        parte.copy_from_slice(&azar.to_le_bytes());
+    }
+    let red = Red::iniciar(AjustesRed {
+        llave,
+        numero,
+        nombre: "Equipo de prueba".into(),
+        red_local: None,
+        rele: Rele::Publicos,
+    })
+    .await
+    .unwrap();
+    red.poner_directorio(Some(leer_url("http://127.0.0.1:8787").unwrap()))
+        .unwrap();
+    Arc::new(red)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "necesita internet y el directorio de prueba"]
+async fn por_numero_y_por_rele() {
+    let numero = NumeroEquipo::aleatorio().unwrap();
+    let portero = Arc::new(Prueba(Verificador::nuevo(CLAVE).unwrap(), Mutex::default()));
+    let red_a = equipo(numero).await;
+    let (copia, p) = (red_a.clone(), portero.clone());
+    tokio::spawn(async move { copia.atender(p).await });
+    let inicio = Instant::now();
+    red_a.en_internet().await;
+    println!("con relé a los {:?}", inicio.elapsed());
+
+    let red_v = equipo(NumeroEquipo::aleatorio().unwrap()).await;
+    let quien = Quien {
+        equipo: "prueba".into(),
+        usuario: "prueba".into(),
+    };
+    let destino = Destino::Numero(numero);
+    let entrar = async |llave| {
+        red_v
+            .conectar(&destino, llave, Credencial::Clave(CLAVE), &quien, || {})
+            .await
+    };
+    assert_eq!(entrar(None).await.err(), Some(ErrorRed::NoEncontrado));
+
+    let directorio = red_a.directorio().unwrap();
+    directorio.registrar(numero).await.unwrap();
+    directorio.latido(numero).await.unwrap();
+    // Otra llave no puede quedarse el número, ni refrescarlo, ni borrarlo.
+    let ladron = red_v.directorio().unwrap();
+    assert_eq!(
+        ladron.registrar(numero).await,
+        Err(ErrorDirectorio::Ocupado)
+    );
+    assert_eq!(ladron.latido(numero).await, Err(ErrorDirectorio::Ocupado));
+    assert_eq!(ladron.borrar(numero).await, Err(ErrorDirectorio::Ocupado));
+
+    let inicio = Instant::now();
+    let sesion = entrar(None).await.unwrap();
+    println!(
+        "entra a los {:?}: {:?}",
+        inicio.elapsed(),
+        camino(&sesion.conexion)
+    );
+    assert!(matches!(portero.1.lock().unwrap()[0], Origen::Rele(_)));
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    println!("tras 4 s: {:?}", camino(&sesion.conexion));
+    let llave = sesion.conexion.remote_id();
+    sesion.conexion.close(0u32.into(), b"");
+    drop(sesion);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    // Con la llave guardada no hace falta el directorio.
+    directorio.borrar(numero).await.unwrap();
+    red_v.poner_directorio(None).unwrap();
+    entrar(Some(llave)).await.unwrap();
+}

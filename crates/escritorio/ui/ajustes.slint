@@ -1,11 +1,52 @@
 import { Tema } from "tema.slint";
 import { Boton, Campo, Opcion, Pagina, Parrafo, Tarjeta, Titulo } from "piezas.slint";
 
+// Dirección de un servidor, con su botón Guardar.
+component Servidor inherits VerticalLayout {
+    in property <string> nombre;
+    in property <string> detalle;
+    in property <string> ejemplo;
+    in property <string> valor;
+    callback guardar(string) -> string;
+    property <string> mensaje;
+    spacing: 8px;
+    Text {
+        text: root.nombre;
+        color: Tema.texto;
+        font-size: 14px;
+        font-weight: 600;
+    }
+    Parrafo { text: root.detalle; }
+    HorizontalLayout {
+        spacing: 16px;
+        campo := Campo {
+            placeholder: root.ejemplo;
+            etiqueta: root.nombre;
+            accepted => { boton.clicked(); }
+            edited => { root.mensaje = ""; }
+            init => { self.text = root.valor; }
+        }
+        boton := Boton {
+            height: 48px;
+            text: "Guardar";
+            etiqueta: "Guardar " + root.nombre;
+            clicked => { root.mensaje = root.guardar(campo.text); }
+        }
+    }
+    if root.mensaje != "": Parrafo {
+        text: root.mensaje;
+        color: Tema.texto;
+    }
+}
+
 export component PantallaAjustes inherits FocusScope {
     in property <string> clave;
     in property <bool> hay-permanente;
     in-out property <bool> preguntar-siempre;
-    in property <bool> preparado;
+    in property <string> rele;
+    in property <string> directorio;
+    callback guardar-rele(string) -> string;
+    callback guardar-directorio(string) -> string;
     in property <string> mensaje-admin;
     callback volver();
     callback regenerar();
@@ -39,30 +80,15 @@ export component PantallaAjustes inherits FocusScope {
                 Text {
                     horizontal-stretch: 1;
                     vertical-alignment: center;
-                    text: "Acceso a este equipo";
+                    text: "Ajustes";
                     color: Tema.texto;
                     font-size: 24px;
                     font-weight: 600;
                 }
             }
-            VerticalLayout {
-                spacing: 8px;
-                Titulo { text: "Este equipo"; }
-                Tarjeta {
-                    HorizontalLayout {
-                        padding: 16px;
-                        spacing: 16px;
-                        Parrafo {
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                            text: root.preparado ? "Listo para recibir conexiones de la red local y de Tailscale." : "Falta prepararlo. Crea el registro de conexiones y permite la entrada desde la red local y Tailscale.";
-                        }
-                        Boton {
-                            text: root.preparado ? "Preparar otra vez" : "Preparar";
-                            clicked => { root.administrar("preparar"); }
-                        }
-                    }
-                }
+            Titulo {
+                text: "Acceso a este equipo";
+                font-size: 20px;
             }
             VerticalLayout {
                 spacing: 8px;
@@ -198,6 +224,33 @@ export component PantallaAjustes inherits FocusScope {
                     vertical-alignment: center;
                     text: root.mensaje-admin;
                     color: Tema.texto;
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo {
+                    text: "Por internet";
+                    font-size: 20px;
+                }
+                Tarjeta {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 24px;
+                        Servidor {
+                            nombre: "Directorio";
+                            detalle: "Traduce los números de 9 cifras. Usa el mismo en todos tus equipos.";
+                            ejemplo: "https://tu-directorio.workers.dev";
+                            valor: root.directorio;
+                            guardar(url) => { root.guardar-directorio(url) }
+                        }
+                        Servidor {
+                            nombre: "Relé";
+                            detalle: "Ayuda a unir dos equipos. Vacío: los públicos de iroh. Usa el mismo en todos tus equipos.";
+                            ejemplo: "Relés públicos";
+                            valor: root.rele;
+                            guardar(url) => { root.guardar-rele(url) }
+                        }
+                    }
                 }
             }
         }

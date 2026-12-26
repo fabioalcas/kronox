@@ -1,17 +1,19 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Tema } from "tema.slint";
-import { Boton, Campo, Dato, Equipo, Pagina, Parrafo, Tarjeta, TarjetaEquipo, Titulo } from "piezas.slint";
+import { Boton, Campo, Dato, Equipo, GrupoEquipos, Pagina, Parrafo, Tarjeta, TarjetaEquipo, Titulo } from "piezas.slint";
 import { PantallaAjustes } from "ajustes.slint";
-import { AvisoEntrada, BarraSesion, VentanaClave, VentanaFallo } from "avisos.slint";
+import { AvisoEntrada, BarraSesion, VentanaClave, VentanaEquipo, VentanaFallo } from "avisos.slint";
 
-export { Equipo, AvisoEntrada, BarraSesion, VentanaClave, VentanaFallo }
+export { Equipo, GrupoEquipos, AvisoEntrada, BarraSesion, VentanaClave, VentanaEquipo, VentanaFallo }
 
 enum Pantalla { principal, ajustes, acerca-de }
 
 // Tarjetas de tres en tres, todas del mismo ancho.
 component Tarjetas inherits Rectangle {
     in property <[Equipo]> equipos;
+    in property <bool> editables;
     callback elegir(Equipo);
+    callback editar(Equipo);
     property <length> ancho: (self.width - 32px) / 3;
     height: ceil(equipos.length / 3) * 124px - 16px;
     for equipo[i] in root.equipos: TarjetaEquipo {
@@ -20,7 +22,9 @@ component Tarjetas inherits Rectangle {
         width: root.ancho;
         height: 108px;
         equipo: equipo;
+        editable: root.editables;
         clicked => { root.elegir(equipo); }
+        editar => { root.editar(equipo); }
     }
 }
 
@@ -28,9 +32,12 @@ export component VentanaPrincipal inherits Window {
     in property <string> version;
     in property <string> numero;
     in property <string> clave;
-    in property <[Equipo]> equipos;
+    in property <[GrupoEquipos]> grupos;
     in property <[Equipo]> vecinos;
-    in property <bool> preparado;
+    in property <bool> con-red-local;
+    in property <string> estado-red;
+    in property <string> rele;
+    in property <string> directorio;
     in-out property <string> mensaje;
     in property <bool> ocupado;
     in property <bool> hay-permanente;
@@ -42,6 +49,9 @@ export component VentanaPrincipal inherits Window {
     callback conectar(string);
     callback olvidar-claves() -> string;
     callback cancelar();
+    callback editar(string);
+    callback guardar-rele(string) -> string;
+    callback guardar-directorio(string) -> string;
     callback guardar-permanente(string) -> string;
     callback quitar-permanente() -> string;
     callback elegir-preguntar-siempre(bool) -> bool;
@@ -87,23 +97,6 @@ export component VentanaPrincipal inherits Window {
                 }
             }
 
-            if !root.preparado: Tarjeta {
-                HorizontalLayout {
-                    padding: 16px;
-                    spacing: 16px;
-                    Parrafo {
-                        horizontal-stretch: 1;
-                        vertical-alignment: center;
-                        color: Tema.texto;
-                        text: root.mensaje-admin != "" ? root.mensaje-admin : "Para que otros entren a este equipo, prepáralo una vez. Windows pedirá permiso de administrador.";
-                    }
-                    Boton {
-                        text: "Preparar";
-                        clicked => { root.administrar("preparar"); }
-                    }
-                }
-            }
-
             VerticalLayout {
                 spacing: 8px;
                 Titulo { text: "Tu equipo"; }
@@ -123,6 +116,10 @@ export component VentanaPrincipal inherits Window {
                         copiar => { root.copiar-clave() }
                         regenerar => { root.regenerar(); }
                     }
+                }
+                Parrafo {
+                    text: root.estado-red;
+                    accessible-role: text;
                 }
             }
 
@@ -166,16 +163,22 @@ export component VentanaPrincipal inherits Window {
             VerticalLayout {
                 spacing: 8px;
                 Titulo { text: "Mis equipos"; }
-                if root.equipos.length > 0: Tarjetas {
-                    equipos: root.equipos;
-                    elegir(equipo) => {
-                        root.destino = equipo.numero;
-                        if (!root.ocupado) {
-                            root.conectar(equipo.numero);
+                for grupo in root.grupos: VerticalLayout {
+                    spacing: 8px;
+                    Parrafo { text: grupo.nombre; }
+                    Tarjetas {
+                        equipos: grupo.equipos;
+                        editables: true;
+                        elegir(equipo) => {
+                            root.destino = equipo.numero;
+                            if (!root.ocupado) {
+                                root.conectar(equipo.numero);
+                            }
                         }
+                        editar(equipo) => { root.editar(equipo.numero); }
                     }
                 }
-                if root.equipos.length == 0: Tarjeta {
+                if root.grupos.length == 0: Tarjeta {
                     VerticalLayout {
                         padding: 16px;
                         Parrafo { text: "Aquí verás los equipos a los que te conectes."; }
@@ -183,7 +186,7 @@ export component VentanaPrincipal inherits Window {
                 }
             }
 
-            VerticalLayout {
+            if root.con-red-local: VerticalLayout {
                 spacing: 8px;
                 Titulo { text: "En esta red"; }
                 if root.vecinos.length > 0: Tarjetas {
@@ -209,7 +212,10 @@ export component VentanaPrincipal inherits Window {
         clave: root.clave;
         hay-permanente: root.hay-permanente;
         preguntar-siempre <=> root.preguntar-siempre;
-        preparado: root.preparado;
+        rele: root.rele;
+        directorio: root.directorio;
+        guardar-rele(url) => { root.guardar-rele(url) }
+        guardar-directorio(url) => { root.guardar-directorio(url) }
         mensaje-admin: root.mensaje-admin;
         volver => { root.pantalla = Pantalla.principal; }
         regenerar => { root.regenerar(); }

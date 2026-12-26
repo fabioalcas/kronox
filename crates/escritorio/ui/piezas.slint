@@ -195,8 +195,15 @@ export struct Equipo {
     detalle: string,
 }
 
+export struct GrupoEquipos {
+    nombre: string,
+    equipos: [Equipo],
+}
+
 export component TarjetaEquipo inherits Pulsable {
     in property <Equipo> equipo;
+    in property <bool> editable;
+    callback editar();
     etiqueta: equipo.nombre + ", " + equipo.estado + ", " + equipo.detalle;
     horizontal-stretch: 1;
     background: self.encima ? Tema.encima : Tema.tarjeta;
@@ -206,12 +213,15 @@ export component TarjetaEquipo inherits Pulsable {
     VerticalLayout {
         padding: 16px;
         spacing: 8px;
-        Text {
-            text: root.equipo.nombre;
-            color: Tema.texto;
-            font-size: 16px;
-            font-weight: 600;
-            overflow: elide;
+        HorizontalLayout {
+            padding-right: root.editable ? 32px : 0px;
+            Text {
+                text: root.equipo.nombre;
+                color: Tema.texto;
+                font-size: 16px;
+                font-weight: 600;
+                overflow: elide;
+            }
         }
         HorizontalLayout {
             spacing: 8px;
@@ -238,6 +248,23 @@ export component TarjetaEquipo inherits Pulsable {
             color: Tema.texto-suave;
             font-size: 14px;
             overflow: elide;
+        }
+    }
+    if root.editable: Pulsable {
+        x: root.width - 40px;
+        y: 8px;
+        width: 32px;
+        height: 32px;
+        etiqueta: "Editar " + root.equipo.nombre;
+        background: self.encima ? Tema.borde : transparent;
+        clicked => { root.editar(); }
+        for i in 3: Rectangle {
+            x: 8px + i * 6px;
+            y: 14px;
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: Tema.texto;
         }
     }
 }

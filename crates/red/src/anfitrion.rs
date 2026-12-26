@@ -6,7 +6,7 @@ use crate::{
     permitida,
 };
 use iroh::{
-    Endpoint, EndpointId,
+    Endpoint, EndpointId, TransportAddr,
     endpoint::{Connection, Incoming, IncomingAddr, RecvStream, SendStream, VarInt},
 };
 use nucleo::{
@@ -15,6 +15,7 @@ use nucleo::{
     mensajes::{CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, VERSION_PROTOCOLO, limpiar},
 };
 use std::{
+    fmt,
     future::Future,
     net::IpAddr,
     sync::{Arc, Mutex},
@@ -24,12 +25,45 @@ use tokio::time::timeout;
 
 const PLAZO_CLAVE: Duration = Duration::from_secs(15);
 
+/// Por dónde llegó la llamada.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Origen {
+    Directo(IpAddr),
+    /// Por internet, a través de este relé.
+    Rele(String),
+}
+
+impl fmt::Display for Origen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Directo(ip) => ip.fmt(f),
+            Self::Rele(rele) => write!(f, "internet, por el relé {rele}"),
+        }
+    }
+}
+
+/// Por dónde van los datos ahora mismo: directo o por un relé.
+pub fn camino(conexion: &Connection) -> Option<Origen> {
+    let caminos = conexion.paths();
+    let elegido = caminos.iter().find(|c| c.is_selected())?;
+    match elegido.remote_addr() {
+        TransportAddr::Ip(direccion) => Some(Origen::Directo(direccion.ip().to_canonical())),
+        TransportAddr::Relay(url) => Some(Origen::Rele(nombre(url))),
+        _ => None,
+    }
+}
+
+fn nombre(rele: &iroh::RelayUrl) -> String {
+    let nombre = rele.host_str().unwrap_or("desconocido");
+    nombre.trim_end_matches('.').to_owned()
+}
+
 /// Quién quiere entrar. El equipo y el usuario los dice él; la llave está comprobada.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Visitante {
     pub equipo: String,
     pub usuario: String,
-    pub direccion: IpAddr,
+    pub origen: Origen,
     pub llave: EndpointId,
 }
 
@@ -83,18 +117,21 @@ pub async fn atender(punto: &Endpoint, portero: Arc<impl Portero>) {
     let turno = Arc::new(tokio::sync::Mutex::new(()));
     let llamadas = Arc::new(tokio::sync::Semaphore::new(8));
     while let Some(llamada) = punto.accept().await {
-        let IncomingAddr::Ip(origen) = llamada.remote_addr() else {
-            llamada.ignore();
-            continue;
+        let origen = match llamada.remote_addr() {
+            IncomingAddr::Ip(d) if permitida(d.ip()) => Origen::Directo(d.ip().to_canonical()),
+            IncomingAddr::Relay { url, .. } => Origen::Rele(nombre(&url)),
+            _ => {
+                llamada.ignore();
+                continue;
+            }
         };
-        let (Ok(cupo), true) = (llamadas.clone().try_acquire_owned(), permitida(origen.ip()))
-        else {
+        let Ok(cupo) = llamadas.clone().try_acquire_owned() else {
             llamada.ignore();
             continue;
         };
         let (portero, frenos, turno) = (portero.clone(), frenos.clone(), turno.clone());
         tokio::spawn(async move {
-            let _ = recibir_llamada(llamada, origen.ip(), &*portero, &frenos, &turno).await;
+            let _ = recibir_llamada(llamada, origen, &*portero, &frenos, &turno).await;
             drop(cupo);
         });
     }
@@ -102,7 +139,7 @@ pub async fn atender(punto: &Endpoint, portero: Arc<impl Portero>) {
 
 async fn recibir_llamada(
     llamada: Incoming,
-    origen: IpAddr,
+    origen: Origen,
     portero: &impl Portero,
     frenos: &Frenos,
     turno: &tokio::sync::Mutex<()>,
@@ -178,7 +215,7 @@ async fn negociar<'t>(
     conexion: &Connection,
     control: &mut SendStream,
     llega: &mut RecvStream,
-    origen: IpAddr,
+    origen: Origen,
     portero: &impl Portero,
     frenos: &Frenos,
     turno: &'t tokio::sync::Mutex<()>,
@@ -208,7 +245,7 @@ async fn negociar<'t>(
     let visitante = Visitante {
         equipo: limpiar(&nombre_equipo),
         usuario: limpiar(&usuario),
-        direccion: origen.to_canonical(),
+        origen,
         llave: conexion.remote_id(),
     };
     let turno = turno.try_lock().map_err(|_| Motivo::Ocupado)?;

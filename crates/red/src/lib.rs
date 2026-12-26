@@ -5,17 +5,22 @@
 mod anfitrion;
 mod canal;
 mod direcciones;
+mod directorio;
 mod presentacion;
 mod visor;
 
-pub use anfitrion::{Decision, Entrada, Portero, SesionAnfitrion, Suceso, Visitante};
+pub use anfitrion::{
+    Decision, Entrada, Origen, Portero, SesionAnfitrion, Suceso, Visitante, camino,
+};
 pub use canal::{enviar, recibir};
 pub use direcciones::{Destino, permitida};
+pub use directorio::{Directorio, ErrorDirectorio, Ficha, leer_url};
+pub use iroh::EndpointId as Llave;
 pub use iroh::endpoint::{Connection, RecvStream, SendStream};
 pub use visor::{Credencial, Quien, SesionVisor};
 
 use iroh::{
-    Endpoint, EndpointAddr, EndpointId, SecretKey, TransportAddr,
+    Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayUrl, SecretKey, TransportAddr,
     address_lookup::{AddrFilter, UserData},
     endpoint::{IdleTimeout, QuicTransportConfig, RelayMode, VarInt, presets},
 };
@@ -27,10 +32,13 @@ use nucleo::{
 };
 use std::{
     borrow::Cow,
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt,
     net::{Ipv4Addr, SocketAddr},
-    sync::Arc,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU32, Ordering::Relaxed},
+    },
     time::Duration,
 };
 use tokio::{net::TcpListener, sync::watch};
@@ -40,6 +48,11 @@ pub enum ErrorRed {
     PuertoOcupado,
     SinRed(String),
     NoEncontrado,
+    /// Existe, pero no tiene Mi Remoto abierto.
+    Desconectado,
+    /// En esa dirección responde otro equipo, no el guardado.
+    OtroEquipo,
+    Directorio(ErrorDirectorio),
     NoResponde,
     Cortada,
     MensajeInvalido,
@@ -54,8 +67,13 @@ impl fmt::Display for ErrorRed {
             Self::PuertoOcupado => "Otro programa usa la conexión de Mi Remoto. Ciérralo y prueba.",
             Self::SinRed(detalle) => return write!(f, "No se pudo usar la red: {detalle}"),
             Self::NoEncontrado => {
-                "No encontramos ese equipo. Revisa que tenga Mi Remoto abierto y esté en tu red."
+                "No encontramos ese equipo. Revisa el número y que tenga Mi Remoto abierto."
             }
+            Self::Desconectado => "Ese equipo no está en línea. Pide que abran Mi Remoto allí.",
+            Self::OtroEquipo => {
+                "En esa dirección hay otro equipo. Si es correcto, borra la tarjeta y conéctate de nuevo."
+            }
+            Self::Directorio(error) => return error.fmt(f),
             Self::NoResponde => "El otro equipo no responde. Revisa que tenga Mi Remoto abierto.",
             Self::Cortada => "Se cortó la conexión.",
             Self::MensajeInvalido => "El otro equipo respondió algo que no se entiende.",
@@ -105,27 +123,61 @@ pub struct AjustesRed {
     /// Llave secreta de este equipo.
     pub llave: [u8; 32],
     pub numero: NumeroEquipo,
-    /// Normalmente `nucleo::mensajes::PUERTO`; 0 elige uno libre.
-    pub puerto: u16,
+    /// Puerto fijo para recibir de la red local y Tailscale; 0 elige uno
+    /// libre. Solo si un administrador lo permitió: si no, Windows preguntaría
+    /// por el firewall. Sin él, todo son conexiones de salida.
+    pub red_local: Option<u16>,
+    pub rele: Rele,
+}
+
+/// Servidores que ayudan a dos equipos a encontrarse por internet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Rele {
+    /// Los públicos de iroh.
+    #[default]
+    Publicos,
+    Propio(reqwest::Url),
+    /// Solo red local.
+    Ninguno,
+}
+
+impl Rele {
+    fn direcciones(&self) -> BTreeSet<RelayUrl> {
+        match self {
+            Self::Publicos => RelayMode::Default.relay_map().urls(),
+            Self::Propio(url) => BTreeSet::from([RelayUrl::from(url.clone())]),
+            Self::Ninguno => BTreeSet::new(),
+        }
+    }
 }
 
 pub struct Red {
     punto: Endpoint,
     puerto: u16,
+    llave: SecretKey,
     vecinos: watch::Receiver<Vec<Vecino>>,
     /// Se detienen solas al soltar `Red`.
     _tareas: Vec<n0_future::task::AbortOnDropHandle<()>>,
-    presentador: std::sync::Mutex<Option<TcpListener>>,
-    numero: NumeroEquipo,
+    presentador: Mutex<Option<TcpListener>>,
+    numero: Arc<AtomicU32>,
+    nombre: String,
+    reles: Mutex<BTreeSet<RelayUrl>>,
+    directorio: Mutex<Option<Arc<Directorio>>>,
 }
 
 impl Red {
     pub async fn iniciar(ajustes: AjustesRed) -> Result<Self, ErrorRed> {
         let sin_red = |e: &dyn fmt::Display| ErrorRed::SinRed(e.to_string());
-        let presentador = TcpListener::bind((Ipv4Addr::UNSPECIFIED, ajustes.puerto))
-            .await
-            .map_err(|_| ErrorRed::PuertoOcupado)?;
-        let puerto = presentador.local_addr().map_err(|e| sin_red(&e))?.port();
+        let (presentador, puerto) = match ajustes.red_local {
+            Some(puerto) => {
+                let oyente = TcpListener::bind((Ipv4Addr::UNSPECIFIED, puerto))
+                    .await
+                    .map_err(|_| ErrorRed::PuertoOcupado)?;
+                let puerto = oyente.local_addr().map_err(|e| sin_red(&e))?.port();
+                (Some(oyente), puerto)
+            }
+            None => (None, 0),
+        };
 
         let transporte = QuicTransportConfig::builder()
             .max_idle_timeout(Some(IdleTimeout::from(VarInt::from_u32(10_000))))
@@ -143,19 +195,23 @@ impl Red {
                     .collect(),
             )
         });
-        let dato: UserData = format!("{};{}", ajustes.numero.valor(), limpiar(&ajustes.nombre))
-            .parse()
-            .map_err(|_| ErrorRed::MensajeInvalido)?;
-        // `Minimal` no trae relés ni directorios de internet.
-        let punto = Endpoint::builder(presets::Minimal)
-            .relay_mode(RelayMode::Disabled)
-            .secret_key(SecretKey::from_bytes(&ajustes.llave))
+        let dato = anuncio(ajustes.numero, &ajustes.nombre)?;
+        let llave = SecretKey::from_bytes(&ajustes.llave);
+        let reles = ajustes.rele.direcciones();
+        // `Minimal` no trae los directorios de iroh: usamos el nuestro.
+        let mut constructor = Endpoint::builder(presets::Minimal)
+            .relay_mode(RelayMode::custom(reles.iter().cloned()))
+            .secret_key(llave.clone())
             .alpns(vec![ALPN.to_vec()])
             .transport_config(transporte)
             .addr_filter(filtro)
-            .user_data_for_address_lookup(dato)
-            .bind_addr((Ipv4Addr::UNSPECIFIED, puerto))
-            .map_err(|e| sin_red(&e))?
+            .user_data_for_address_lookup(dato);
+        if presentador.is_some() {
+            constructor = constructor
+                .bind_addr((Ipv4Addr::UNSPECIFIED, puerto))
+                .map_err(|e| sin_red(&e))?;
+        }
+        let punto = constructor
             .bind()
             .await
             .map_err(|_| ErrorRed::PuertoOcupado)?;
@@ -163,10 +219,13 @@ impl Red {
         let (avisar, vecinos) = watch::channel(vec![]);
         let mut tareas = vec![];
         // Sin mDNS todavía se puede entrar por dirección, así que no es fatal.
-        if let Ok(mdns) = MdnsAddressLookup::builder()
-            .service_name("miremoto")
-            .build(punto.id())
-        {
+        let mdns = presentador.as_ref().and_then(|_| {
+            MdnsAddressLookup::builder()
+                .service_name("miremoto")
+                .build(punto.id())
+                .ok()
+        });
+        if let Some(mdns) = mdns {
             if let Ok(busqueda) = punto.address_lookup() {
                 busqueda.add(mdns.clone());
             }
@@ -214,9 +273,57 @@ impl Red {
             puerto,
             vecinos,
             _tareas: tareas,
-            presentador: Some(presentador).into(),
-            numero: ajustes.numero,
+            presentador: presentador.into(),
+            numero: Arc::new(ajustes.numero.valor().into()),
+            nombre: ajustes.nombre,
+            reles: reles.into(),
+            directorio: Mutex::default(),
+            llave,
         })
+    }
+
+    /// Cambia el directorio sin cortar nada. `None` lo quita.
+    pub fn poner_directorio(&self, url: Option<reqwest::Url>) -> Result<(), ErrorDirectorio> {
+        let nuevo = match url {
+            Some(url) => Some(Arc::new(Directorio::nuevo(
+                url,
+                self.llave.clone(),
+                self.punto.tls_config().clone(),
+            )?)),
+            None => None,
+        };
+        *abrir(&self.directorio) = nuevo;
+        Ok(())
+    }
+
+    pub fn directorio(&self) -> Option<Arc<Directorio>> {
+        abrir(&self.directorio).clone()
+    }
+
+    /// Cambia de relés sin cerrar la app.
+    pub async fn poner_rele(&self, rele: &Rele) {
+        let nuevos = rele.direcciones();
+        let viejos = std::mem::replace(&mut *abrir(&self.reles), nuevos.clone());
+        for url in nuevos.difference(&viejos) {
+            let datos = Arc::new(RelayConfig::from(url.clone()));
+            self.punto.insert_relay(url.clone(), datos).await;
+        }
+        for url in viejos.difference(&nuevos) {
+            self.punto.remove_relay(url).await;
+        }
+    }
+
+    /// El número propio era de otro equipo y se eligió uno nuevo.
+    pub fn cambiar_numero(&self, numero: NumeroEquipo) {
+        self.numero.store(numero.valor(), Relaxed);
+        if let Ok(dato) = anuncio(numero, &self.nombre) {
+            self.punto.set_user_data_for_address_lookup(Some(dato));
+        }
+    }
+
+    /// Espera a tener un relé por el que puedan llamar a este equipo.
+    pub async fn en_internet(&self) {
+        self.punto.online().await;
     }
 
     pub fn puerto(&self) -> u16 {
@@ -233,7 +340,7 @@ impl Red {
         let presentador = self.presentador.lock().ok().and_then(|mut p| p.take());
         let presentar = async {
             if let Some(oyente) = presentador {
-                presentacion::servir(oyente, self.punto.id(), self.numero).await;
+                presentacion::servir(oyente, self.punto.id(), self.numero.clone()).await;
             }
         };
         tokio::join!(presentar, anfitrion::atender(&self.punto, portero));
@@ -242,6 +349,18 @@ impl Red {
     pub async fn cerrar(&self) {
         self.punto.close().await;
     }
+}
+
+fn abrir<T>(candado: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    candado
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn anuncio(numero: NumeroEquipo, nombre: &str) -> Result<UserData, ErrorRed> {
+    format!("{};{}", numero.valor(), limpiar(nombre))
+        .parse()
+        .map_err(|_| ErrorRed::MensajeInvalido)
 }
 
 /// «número;nombre», como se anuncia en la red local.

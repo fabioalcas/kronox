@@ -5,8 +5,7 @@ use nucleo::{NumeroEquipo, acceso::Verificador};
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fs, path::PathBuf};
 
-const VERSION: u8 = 2;
-const RECIENTES: usize = 6;
+const VERSION: u8 = 3;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Reciente {
@@ -26,9 +25,85 @@ pub struct Datos {
     pub hay_permanente: bool,
     /// Preguntar aunque traigan la clave.
     pub preguntar_siempre: bool,
-    pub recientes: Vec<Reciente>,
+    pub equipos: Vec<Guardado>,
     /// Claves permanentes de otros equipos: destino y clave.
     claves: Vec<(String, String)>,
+    /// Dirección del relé propio. Vacío: los públicos.
+    pub rele: String,
+    pub directorio: String,
+}
+
+/// Directorio con el que viene la app. Se cambia en Ajustes.
+const DIRECTORIO: &str = "";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Grupo {
+    Casa,
+    Oficina,
+    Usuarios,
+    #[default]
+    Ninguno,
+}
+
+impl Grupo {
+    pub const TODOS: [Self; 4] = [Self::Casa, Self::Oficina, Self::Usuarios, Self::Ninguno];
+
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Self::Casa => "Casa",
+            Self::Oficina => "Oficina",
+            Self::Usuarios => "Usuarios",
+            Self::Ninguno => "Sin grupo",
+        }
+    }
+}
+
+/// Tarjeta de «Mis equipos».
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Guardado {
+    /// Número o dirección, como se usa para conectar.
+    pub destino: String,
+    pub nombre: String,
+    pub grupo: Grupo,
+    /// Última conexión, en segundos desde 1970.
+    pub ultima: u64,
+    /// Llave comprobada en la última conexión.
+    pub llave: Option<[u8; 32]>,
+}
+
+/// Formato de la versión 0.1.
+#[derive(Deserialize)]
+struct DatosV2 {
+    llave: [u8; 32],
+    numero: u32,
+    permanente: Verificador,
+    hay_permanente: bool,
+    preguntar_siempre: bool,
+    recientes: Vec<Reciente>,
+    claves: Vec<(String, String)>,
+}
+
+impl From<DatosV2> for Datos {
+    fn from(v: DatosV2) -> Self {
+        let guardado = |r: Reciente| Guardado {
+            destino: r.destino,
+            nombre: r.nombre,
+            grupo: Grupo::Ninguno,
+            ultima: r.ultima,
+            llave: None,
+        };
+        Self {
+            llave: v.llave,
+            numero: v.numero,
+            permanente: v.permanente,
+            hay_permanente: v.hay_permanente,
+            preguntar_siempre: v.preguntar_siempre,
+            equipos: v.recientes.into_iter().map(guardado).collect(),
+            claves: v.claves,
+            rele: String::new(),
+            directorio: DIRECTORIO.into(),
+        }
+    }
 }
 
 /// Formato de las primeras pruebas, para no perder el número ni la llave.
@@ -42,7 +117,7 @@ struct DatosV1 {
     recientes: Vec<Reciente>,
 }
 
-impl From<DatosV1> for Datos {
+impl From<DatosV1> for DatosV2 {
     fn from(v: DatosV1) -> Self {
         Self {
             llave: v.llave,
@@ -76,7 +151,10 @@ impl Datos {
                 let claro = secreto::desproteger(&bytes)?;
                 match claro.split_first() {
                     Some((&VERSION, resto)) => Ok(postcard::from_bytes(resto)?),
-                    Some((&1, resto)) => Ok(postcard::from_bytes::<DatosV1>(resto)?.into()),
+                    Some((&2, resto)) => Ok(postcard::from_bytes::<DatosV2>(resto)?.into()),
+                    Some((&1, resto)) => {
+                        Ok(DatosV2::from(postcard::from_bytes::<DatosV1>(resto)?).into())
+                    }
                     _ => Err("Los datos son de otra versión de Mi Remoto".into()),
                 }
             }
@@ -90,7 +168,9 @@ impl Datos {
                     hay_permanente: false,
                     preguntar_siempre: false,
                     claves: vec![],
-                    recientes: vec![],
+                    equipos: vec![],
+                    rele: String::new(),
+                    directorio: DIRECTORIO.into(),
                 };
                 nuevos.guardar()?;
                 Ok(nuevos)
@@ -116,10 +196,42 @@ impl Datos {
         Ok(NumeroEquipo::try_from(self.numero)?)
     }
 
-    pub fn recordar(&mut self, reciente: Reciente) {
-        self.recientes.retain(|r| r.destino != reciente.destino);
-        self.recientes.insert(0, reciente);
-        self.recientes.truncate(RECIENTES);
+    pub fn cambiar_numero(&mut self, numero: NumeroEquipo) {
+        self.numero = numero.valor();
+    }
+
+    pub fn equipo(&self, destino: &str) -> Option<&Guardado> {
+        self.equipos.iter().find(|e| e.destino == destino)
+    }
+
+    /// Anota una conexión. Respeta el nombre y el grupo que puso la persona.
+    pub fn recordar(&mut self, destino: &str, nombre: &str, llave: [u8; 32], ultima: u64) {
+        match self.equipos.iter_mut().find(|e| e.destino == destino) {
+            Some(equipo) => {
+                equipo.ultima = ultima;
+                equipo.llave = Some(llave);
+            }
+            None => self.equipos.push(Guardado {
+                destino: destino.to_owned(),
+                nombre: nombre.to_owned(),
+                grupo: Grupo::Ninguno,
+                ultima,
+                llave: Some(llave),
+            }),
+        }
+    }
+
+    pub fn editar(&mut self, destino: &str, nombre: &str, grupo: Grupo) {
+        if let Some(equipo) = self.equipos.iter_mut().find(|e| e.destino == destino) {
+            equipo.nombre = nombre.to_owned();
+            equipo.grupo = grupo;
+        }
+    }
+
+    /// Borra la tarjeta y su clave guardada.
+    pub fn borrar(&mut self, destino: &str) {
+        self.equipos.retain(|e| e.destino != destino);
+        self.guardar_clave(destino, None);
     }
 
     pub fn clave_de(&self, destino: &str) -> Option<String> {
@@ -140,6 +252,20 @@ impl Datos {
     pub fn olvidar_claves(&mut self) {
         self.claves.clear();
     }
+}
+
+/// Impide abrir la app dos veces: dos copias se pelearían por el mismo número.
+/// Vale mientras exista el archivo que devuelve.
+pub fn unica() -> Resultado<fs::File> {
+    let ruta = archivo()?.with_extension("abierta");
+    if let Some(carpeta) = ruta.parent() {
+        fs::create_dir_all(carpeta)?;
+    }
+    let archivo = fs::File::create(ruta)?;
+    archivo
+        .try_lock()
+        .map_err(|_| "Mi Remoto ya está abierto. Búscalo en la barra de tareas.")?;
+    Ok(archivo)
 }
 
 fn azar() -> Resultado<[u8; 32]> {
@@ -182,32 +308,48 @@ mod tests {
         }
     }
 
-    #[test]
-    fn los_recientes_no_se_repiten_ni_crecen() {
-        let mut datos = Datos {
-            llave: [0; 32],
+    fn datos() -> Datos {
+        DatosV2 {
+            llave: [1; 32],
             numero: 123_456_789,
             permanente: Verificador::imposible().unwrap(),
             hay_permanente: false,
-            preguntar_siempre: false,
-            claves: vec![],
-            recientes: vec![],
-        };
-        for n in [1, 2, 1, 3, 4, 5, 6, 7, 8] {
-            datos.recordar(Reciente {
-                destino: n.to_string(),
-                nombre: String::new(),
-                ultima: 0,
-            });
+            preguntar_siempre: true,
+            recientes: vec![Reciente {
+                destino: "a".into(),
+                nombre: "PC".into(),
+                ultima: 5,
+            }],
+            claves: vec![("a".into(), "uno".into())],
         }
-        let orden: Vec<_> = datos.recientes.iter().map(|r| r.destino.as_str()).collect();
-        assert_eq!(orden, ["8", "7", "6", "5", "4", "3"]);
+        .into()
+    }
 
-        datos.guardar_clave("a", Some("uno"));
-        datos.guardar_clave("a", Some("dos"));
-        assert_eq!(datos.clave_de("a").as_deref(), Some("dos"));
-        assert_eq!(datos.clave_de("b"), None);
-        datos.guardar_clave("a", None);
-        assert_eq!(datos.clave_de("a"), None);
+    #[test]
+    fn conserva_lo_de_la_version_anterior() {
+        let datos = datos();
+        assert_eq!((datos.numero, datos.preguntar_siempre), (123_456_789, true));
+        assert_eq!(datos.equipo("a").unwrap().ultima, 5);
+        assert_eq!(datos.clave_de("a").as_deref(), Some("uno"));
+    }
+
+    #[test]
+    fn mis_equipos_se_editan_y_se_borran() {
+        let mut datos = datos();
+        datos.editar("a", "Recepción", Grupo::Oficina);
+        datos.recordar("a", "otro nombre", [3; 32], 9);
+        datos.recordar("b", "Nuevo", [4; 32], 9);
+        let esperado = Guardado {
+            destino: "a".into(),
+            nombre: "Recepción".into(),
+            grupo: Grupo::Oficina,
+            ultima: 9,
+            llave: Some([3; 32]),
+        };
+        assert_eq!(datos.equipo("a"), Some(&esperado));
+        datos.guardar_clave("b", Some("dos"));
+        datos.borrar("a");
+        assert_eq!((datos.equipos.len(), datos.clave_de("a")), (1, None));
+        assert_eq!(datos.clave_de("b").as_deref(), Some("dos"));
     }
 }

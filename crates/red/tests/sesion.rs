@@ -6,7 +6,7 @@ use nucleo::{
     mensajes::{Control, Cuadro, CualClave, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo},
 };
 use red::{
-    AjustesRed, Credencial, Decision, Destino, Entrada, ErrorRed, Portero, Quien, Red,
+    AjustesRed, Credencial, Decision, Destino, Entrada, ErrorRed, Portero, Quien, Red, Rele,
     SesionAnfitrion, Suceso, Visitante, enviar, recibir,
 };
 use std::sync::{Arc, Mutex};
@@ -33,7 +33,7 @@ impl Portero for Prueba {
         self.sucesos.lock().unwrap().push(suceso);
     }
     async fn decidir(&self, visitante: &Visitante, entrada: Entrada) -> Decision {
-        assert!(red::permitida(visitante.direccion));
+        assert!(matches!(visitante.origen, red::Origen::Directo(ip) if red::permitida(ip)));
         self.decididas
             .lock()
             .unwrap()
@@ -79,7 +79,8 @@ async fn equipo(semilla: u8) -> Arc<Red> {
         Red::iniciar(AjustesRed {
             llave: [semilla; 32],
             numero: NumeroEquipo::try_from(200_000_000 + u32::from(semilla)).unwrap(),
-            puerto: 0,
+            red_local: Some(0),
+            rele: Rele::Ninguno,
             nombre: "Equipo de prueba".into(),
         })
         .await
@@ -225,14 +226,14 @@ async fn se_encuentran_por_numero() {
     let red_v = equipo(8).await;
     let destino = Destino::leer("200 000 007").unwrap();
     red_v
-        .conectar(&destino, Credencial::Clave(TEMPORAL), &quien(), || {})
+        .conectar(&destino, None, Credencial::Clave(TEMPORAL), &quien(), || {})
         .await
         .map(|_| ())
         .unwrap();
     let nadie = Destino::leer("200 000 099").unwrap();
     assert_eq!(
         red_v
-            .conectar(&nadie, Credencial::Clave(TEMPORAL), &quien(), || {})
+            .conectar(&nadie, None, Credencial::Clave(TEMPORAL), &quien(), || {})
             .await
             .err(),
         Some(ErrorRed::NoEncontrado)
