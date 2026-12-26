@@ -1,0 +1,91 @@
+name: Compilar
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# Si llega un cambio nuevo a la misma rama, se cancela la revisión anterior.
+concurrency:
+  group: compilar-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+# Las tres primeras tareas corren a la vez para terminar antes.
+jobs:
+  revisar:
+    name: Formato, avisos y pruebas
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - run: cargo fmt --check
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  auditar:
+    name: Fallos de seguridad conocidos
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      VERSION: 0.23.0
+      SHA256: aafeb61206730029601a72e669a12231f8674427e6248d02f6cb382cb36d56b4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Bajar cargo-audit y comprobar su huella
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $nombre = "cargo-audit-x86_64-pc-windows-msvc-v$env:VERSION"
+          $zip = "$env:RUNNER_TEMP\audit.zip"
+          Invoke-WebRequest "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v$env:VERSION/$nombre.zip" -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:SHA256) { throw 'La huella de cargo-audit no coincide' }
+          Expand-Archive $zip "$env:RUNNER_TEMP\audit"
+          $exe = Get-ChildItem "$env:RUNNER_TEMP\audit" -Recurse -Filter cargo-audit.exe
+          $exe.DirectoryName | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+      - run: cargo audit
+
+  compilar:
+    name: Crear MiRemoto.exe
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --locked --release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MiRemoto
+          path: target/release/MiRemoto.exe
+          if-no-files-found: error
+
+  publicar:
+    name: Publicar Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [revisar, auditar, compilar]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: MiRemoto
+      - name: Crear el Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ETIQUETA: ${{ github.ref_name }}
+        run: gh release create "$ETIQUETA" MiRemoto.exe --verify-tag --generate-notes --title "Mi Remoto $ETIQUETA"
