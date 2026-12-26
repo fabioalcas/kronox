@@ -2,7 +2,7 @@
 
 Aquí se describe todo mensaje que viaja entre equipos **antes** de programarlo.
 
-Versión del protocolo: **1** (fase 1). «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
+Versión del protocolo: **2** (fase 1). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
 
 ## 1. Objetivos y límites
 - Ver y controlar otro Windows por la red local o por Tailscale.
@@ -29,7 +29,7 @@ QUIC con TLS 1.3 por iroh, ALPN `miremoto/1`. Todo va cifrado de punta a punta.
 
 | Canal | Dirección | Prioridad | Contenido |
 | --- | --- | --- | --- |
-| Control (bidireccional) | los dos | 10 | saludo, clave, aprobación, ratón, teclado, avisos |
+| Control (bidireccional) | los dos | 10 | saludo, clave o permiso, aprobación, ratón, teclado, avisos |
 | Video (unidireccional) | anfitrión → visor | 0 | cuadros H.264 |
 
 El video se abre solo después de `Resultado::Aceptado`. Así un clic nunca espera detrás de una imagen.
@@ -50,14 +50,23 @@ La clave nunca viaja. Grupo de 2048 bits de RFC 5054 y SHA-256, con la librería
 
 **Fallos:** se cuentan por todo el equipo, no por dirección. Del quinto en adelante hay espera de 5, 10, 20… hasta 300 segundos. Al décimo, la clave temporal cambia sola. Un acierto pone la cuenta a cero. Un saludo sin terminar cuenta como fallo y vence a los 15 segundos. Solo se atiende una negociación a la vez.
 
-## 6. Aprobación
-Tras la clave, el anfitrión decide según sus Ajustes:
+## 6. Quién puede entrar
+Hay dos caminos: demostrar la clave (punto 5) o pedir permiso.
+
+**Con clave**, el anfitrión decide según sus Ajustes:
 
 | Modo | Pregunta | Barra «Fulano está conectado» | Quién lo activa |
 | --- | --- | --- | --- |
-| Preguntar (por defecto) | sí, 30 s | sí | — |
-| Sin preguntar | no | sí | el usuario |
+| Entra directo (por defecto) | no | sí | — |
+| Preguntarme siempre | sí, 30 s | sí | el usuario |
 | Desatendido | no | no | un administrador, con UAC |
+
+**Sin clave**, el visor envía `PedirPermiso { version, nombre_equipo, usuario }` en lugar de `Saludo`. Siempre se pregunta a la persona (30 s) y siempre sale la barra, sin importar el modo.
+
+- El permiso tiene su propio freno: del quinto rechazo seguido en adelante hay espera de 5, 10, 20… hasta 300 segundos. No afecta a quien trae la clave.
+- Sin clave no hay SRP, así que nada demuestra al anfitrión quién llama, ni al visor que el equipo es el correcto. El canal va cifrado, pero el nombre es solo declarado: la persona debe aceptar solo si espera esa conexión.
+
+En los dos casos:
 
 - Anfitrión → `Esperando` mientras la persona decide.
 - Anfitrión → `Resultado::Aceptado { ancho, alto }` o `Resultado::Rechazado { motivo }`.
@@ -70,7 +79,7 @@ Tras la clave, el anfitrión decide según sus Ajustes:
 
 - El visor responde `Visto { numero }` por control al dibujar cada cuadro.
 - Con 3 cuadros sin confirmar, el anfitrión no codifica más. Nunca se acumula retraso: se salta lo intermedio y se manda lo último.
-- Si la confirmación tarda más de lo normal, la calidad baja un 30 %; si va bien, sube un 5 % por segundo. Límites: de 1 a 40 Mbit/s.
+- Si la confirmación tarda más de lo normal, la calidad baja un 30 %; si va bien, sube un 5 % por segundo. Límites: de 1 a 40 Mbit/s. Sin tarjeta gráfica: hasta 8 Mbit/s, 2560 × 1440 y unos 30 cuadros por segundo.
 - El visor pide `CuadroCompleto` si no puede decodificar.
 - Sin cambios en pantalla no se envía nada.
 
@@ -87,7 +96,7 @@ Las teclas se aplican y se olvidan. No se guardan ni se registran.
 
 ## 9. Fin y errores
 - `Adios { motivo }` por cualquiera de los dos lados. Si no hay señal en 10 segundos, la sesión se cierra.
-- Códigos de cierre de QUIC: 0 normal, 1 versión distinta, 2 clave incorrecta, 3 rechazada, 4 ocupado, 5 hay que esperar, 6 mensaje inválido, 7 sin registro, 8 sin video (su tarjeta gráfica no puede comprimir la pantalla).
+- Códigos de cierre de QUIC: 0 normal, 1 versión distinta, 2 clave incorrecta, 3 rechazada, 4 ocupado, 5 hay que esperar, 6 mensaje inválido, 7 sin registro, 8 sin video (no se pudo sacar ni una imagen de la pantalla).
 - Al visor no se le dice cuál de las dos claves falló.
 
 ## 10. Registro
@@ -95,7 +104,7 @@ Registro propio `MiRemoto` en el Visor de eventos. No viaja por la red. Nunca ll
 
 | Id | Cuándo |
 | --- | --- |
-| 1 | empieza una sesión: quién, dirección, con o sin aviso |
+| 1 | empieza una sesión: quién, dirección, con o sin aviso, y si entró con la clave temporal, la permanente o autorización |
 | 2 | termina: lo anterior y cuánto duró |
 | 3 | conexión rechazada o sin respuesta |
 | 4 | clave incorrecta |
@@ -118,3 +127,4 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 | --- | --- |
 | 2026-12-26 | Esqueleto inicial |
 | 2026-12-26 | Versión 1: fase 1 completa |
+| 2026-12-26 | Versión 2: `PedirPermiso`; con la clave se entra sin preguntar; video sin tarjeta gráfica |

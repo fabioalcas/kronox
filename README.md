@@ -1,8 +1,8 @@
 # Mi Remoto
 
-App propia de escritorio remoto. Un solo programa para Windows que servirá para controlar otro PC y para ser controlado. Más adelante tendrá una app para Android.
+App propia de escritorio remoto. Un solo programa para Windows que sirve para controlar otro PC y para ser controlado. Más adelante tendrá una app para Android.
 
-**Estado: fase 0.** La ventana es una muestra: todavía no se conecta a otros equipos. El avance está en [docs/avance.md](docs/avance.md).
+**Estado: fase 1, en pruebas.** Ve y controla otro PC por la red local o por Tailscale. No hace falta tarjeta gráfica. El avance está en [docs/avance.md](docs/avance.md).
 
 ## Descargar
 1. Entra a [Releases](https://github.com/fabioalcas/mi-remoto/releases) con tu cuenta de GitHub (el repositorio es privado).
@@ -32,6 +32,8 @@ cargo test
 Cambia `version` en `Cargo.toml`, sube el cambio y crea una etiqueta igual, por ejemplo `v0.0.2`. GitHub compila y publica el Release solo.
 
 ## Partes
-- `crates/nucleo`: versión, número de equipo y clave temporal.
+- `crates/nucleo`: mensajes, claves y número de equipo.
+- `crates/red`: conexión cifrada entre equipos.
+- `crates/equipo`: video, ratón, teclado y permisos de Windows.
 - `crates/escritorio`: la ventana de Windows, hecha con [Slint](https://slint.dev).
 - `docs`: [protocolo](docs/protocolo.md), [guía visual](docs/diseno.md) y [avance](docs/avance.md).

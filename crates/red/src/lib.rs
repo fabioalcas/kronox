@@ -8,11 +8,11 @@ mod direcciones;
 mod presentacion;
 mod visor;
 
-pub use anfitrion::{Decision, Portero, SesionAnfitrion, Suceso, Visitante};
+pub use anfitrion::{Decision, Entrada, Portero, SesionAnfitrion, Suceso, Visitante};
 pub use canal::{enviar, recibir};
 pub use direcciones::{Destino, permitida};
 pub use iroh::endpoint::{Connection, RecvStream, SendStream};
-pub use visor::{Quien, SesionVisor};
+pub use visor::{Credencial, Quien, SesionVisor};
 
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, SecretKey, TransportAddr,
@@ -71,7 +71,7 @@ impl fmt::Display for ErrorRed {
                 }
                 Motivo::SinRegistro => "Ese equipo todavía no está preparado para recibir.",
                 Motivo::SinVideo => {
-                    "Ese equipo no puede enviar su pantalla: su tarjeta gráfica no sirve."
+                    "Ese equipo no pudo enviar su pantalla. Revisa que no esté bloqueado."
                 }
                 _ => "La conexión terminó.",
             },

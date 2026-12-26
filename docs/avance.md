@@ -36,13 +36,18 @@
 - Protocolo escrito en `docs/protocolo.md`.
 - Red cifrada con iroh, solo por red local y Tailscale. Sin relés y sin abrir puertos en el router.
 - Clave comprobada con SRP-6a, atada a la conexión cifrada. Espera creciente desde el quinto fallo y clave nueva al décimo.
-- Video por la tarjeta gráfica, con calidad que se ajusta sola. Ratón y teclado por un canal aparte con prioridad.
+- Video por la tarjeta gráfica o, si no hay, por el procesador, con calidad que se ajusta sola. Ratón y teclado por un canal aparte con prioridad.
+- Ventana de la clave con «Guardar la clave» (solo la permanente) y «Pedir autorización». Con la clave se entra directo.
 - Aviso Aceptar / Rechazar, barra «Fulano está conectado», Ajustes, Regenerar y registro en el Visor de eventos.
 
 ### Medido en el PC de Fabio (2026-12-26)
 - Pantalla de 2560 × 1440 con NVIDIA: comprimir un cuadro tarda unos 5 ms y descomprimirlo menos de 1 ms.
 - Abre en unos 0,35 segundos y en reposo usa 0 % del procesador.
 - Con dos copias en el mismo PC: aceptar, rechazar, clave incorrecta, Desconectar, «Sin preguntar» y desatendido funcionan y quedan en el registro. Un usuario normal no puede leerlo ni borrarlo.
+- Fingiendo que no hay tarjeta, a 2560 × 1440: comprimir un cuadro tarda unos 8 ms y descomprimirlo unos 10 ms. Clave incorrecta, guardar la clave, entrar con la guardada y pedir autorización funcionan.
+
+### Primera prueba entre dos equipos (2026-12-26)
+- Falló: `pc-pruebas` no pudo enviar su pantalla porque la app exigía una tarjeta gráfica. Corregido; falta repetir la prueba.
 
 ### Pendiente
 - Probarla entre dos equipos de verdad: imagen, posición del ratón, escribir, aceptar, rechazar y registro.

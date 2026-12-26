@@ -6,8 +6,8 @@ use nucleo::{
     mensajes::{Control, Cuadro, CualClave, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo},
 };
 use red::{
-    AjustesRed, Decision, Destino, ErrorRed, Portero, Quien, Red, SesionAnfitrion, Suceso,
-    Visitante, enviar, recibir,
+    AjustesRed, Credencial, Decision, Destino, Entrada, ErrorRed, Portero, Quien, Red,
+    SesionAnfitrion, Suceso, Visitante, enviar, recibir,
 };
 use std::sync::{Arc, Mutex};
 
@@ -17,7 +17,7 @@ const PERMANENTE: &str = "una clave larga de verdad";
 struct Prueba {
     claves: [Verificador; 2],
     decision: Decision,
-    decididas: Mutex<Vec<(String, CualClave)>>,
+    decididas: Mutex<Vec<(String, Entrada)>>,
     sucesos: Mutex<Vec<Suceso>>,
     cambios: Mutex<u32>,
 }
@@ -32,12 +32,12 @@ impl Portero for Prueba {
     fn registrar(&self, _: &Visitante, suceso: Suceso) {
         self.sucesos.lock().unwrap().push(suceso);
     }
-    async fn decidir(&self, visitante: &Visitante, cual: CualClave) -> Decision {
+    async fn decidir(&self, visitante: &Visitante, entrada: Entrada) -> Decision {
         assert!(red::permitida(visitante.direccion));
         self.decididas
             .lock()
             .unwrap()
-            .push((visitante.equipo.clone(), cual));
+            .push((visitante.equipo.clone(), entrada));
         self.decision
     }
     async fn sesion(&self, mut sesion: SesionAnfitrion) -> Motivo {
@@ -113,7 +113,13 @@ async fn sesion_completa_con_las_dos_claves() {
     let red_v = equipo(2).await;
     for clave in [TEMPORAL, PERMANENTE] {
         let mut sesion = red_v
-            .conectar_a_puerto("127.0.0.1", red_a.puerto(), clave, &quien(), || {})
+            .conectar_a_puerto(
+                "127.0.0.1",
+                red_a.puerto(),
+                Credencial::Clave(clave),
+                &quien(),
+                || {},
+            )
             .await
             .unwrap();
         assert_eq!((sesion.ancho, sesion.alto), (1920, 1080));
@@ -146,8 +152,14 @@ async fn sesion_completa_con_las_dos_claves() {
     assert_eq!(
         *portero.decididas.lock().unwrap(),
         [
-            ("PCde prueba".to_owned(), CualClave::Temporal),
-            ("PCde prueba".to_owned(), CualClave::Permanente)
+            (
+                "PCde prueba".to_owned(),
+                Entrada::Clave(CualClave::Temporal)
+            ),
+            (
+                "PCde prueba".to_owned(),
+                Entrada::Clave(CualClave::Permanente)
+            )
         ]
     );
 }
@@ -159,9 +171,13 @@ async fn clave_mala_nunca_pregunta_y_frena() {
     let red_v = equipo(4).await;
     let probar = async |clave| {
         red_v
-            .conectar_a_puerto("127.0.0.1", red_a.puerto(), clave, &quien(), || {
-                panic!("no debe llegar a la aprobación")
-            })
+            .conectar_a_puerto(
+                "127.0.0.1",
+                red_a.puerto(),
+                Credencial::Clave(clave),
+                &quien(),
+                || panic!("no debe llegar a la aprobación"),
+            )
             .await
             .err()
     };
@@ -187,7 +203,13 @@ async fn la_persona_puede_rechazar() {
     let red_a = anfitrion(5, portero.clone()).await;
     let red_v = equipo(6).await;
     let error = red_v
-        .conectar_a_puerto("127.0.0.1", red_a.puerto(), TEMPORAL, &quien(), || {})
+        .conectar_a_puerto(
+            "127.0.0.1",
+            red_a.puerto(),
+            Credencial::Clave(TEMPORAL),
+            &quien(),
+            || {},
+        )
         .await
         .err();
     assert_eq!(error, Some(ErrorRed::Rechazo(Motivo::Rechazada)));
@@ -203,16 +225,64 @@ async fn se_encuentran_por_numero() {
     let red_v = equipo(8).await;
     let destino = Destino::leer("200 000 007").unwrap();
     red_v
-        .conectar(&destino, TEMPORAL, &quien(), || {})
+        .conectar(&destino, Credencial::Clave(TEMPORAL), &quien(), || {})
         .await
         .map(|_| ())
         .unwrap();
     let nadie = Destino::leer("200 000 099").unwrap();
     assert_eq!(
         red_v
-            .conectar(&nadie, TEMPORAL, &quien(), || {})
+            .conectar(&nadie, Credencial::Clave(TEMPORAL), &quien(), || {})
             .await
             .err(),
         Some(ErrorRed::NoEncontrado)
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sin_clave_solo_entra_si_la_persona_acepta() {
+    let si = portero(ACEPTAR);
+    let red_a = anfitrion(9, si.clone()).await;
+    let red_v = equipo(10).await;
+    let sesion = red_v
+        .conectar_a_puerto(
+            "127.0.0.1",
+            red_a.puerto(),
+            Credencial::Permiso,
+            &quien(),
+            || {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(sesion.cual, None);
+    assert_eq!(
+        *si.decididas.lock().unwrap(),
+        [("PCde prueba".to_owned(), Entrada::Permiso)]
+    );
+
+    // Quien insiste tras cinco rechazos tiene que esperar.
+    let no = portero(Decision::Rechazar(Motivo::Rechazada));
+    let red_b = anfitrion(11, no.clone()).await;
+    let mut respuestas = vec![];
+    for _ in 0..6 {
+        respuestas.push(
+            red_v
+                .conectar_a_puerto(
+                    "127.0.0.1",
+                    red_b.puerto(),
+                    Credencial::Permiso,
+                    &quien(),
+                    || {},
+                )
+                .await
+                .err(),
+        );
+    }
+    let rechazo = Some(ErrorRed::Rechazo(Motivo::Rechazada));
+    assert_eq!(respuestas[..5], vec![rechazo; 5]);
+    assert!(matches!(
+        respuestas[5],
+        Some(ErrorRed::Rechazo(Motivo::HayQueEsperar { .. }))
+    ));
+    assert_eq!(no.decididas.lock().unwrap().len(), 5);
 }

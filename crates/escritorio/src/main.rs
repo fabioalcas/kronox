@@ -10,9 +10,13 @@ mod recibir;
 
 use datos::{Datos, Reciente};
 use equipo::administrador::{self, Tarea};
-use nucleo::{ClaveTemporal, acceso::Verificador, mensajes::PUERTO};
+use nucleo::{
+    ClaveTemporal,
+    acceso::Verificador,
+    mensajes::{CualClave, Motivo, PUERTO},
+};
 use recibir::Recepcion;
-use red::{AjustesRed, Destino, Quien, Red, Vecino};
+use red::{AjustesRed, Credencial, Destino, ErrorRed, Quien, Red, Vecino};
 use slint::{ComponentHandle, ModelRc, VecModel, Weak};
 use std::{
     error::Error,
@@ -28,7 +32,7 @@ mod ventana {
     #![allow(unsafe_code)]
     slint::include_modules!();
 }
-use ventana::{AvisoEntrada, BarraSesion, Equipo, VentanaPrincipal};
+use ventana::{AvisoEntrada, BarraSesion, Equipo, VentanaClave, VentanaPrincipal};
 
 type Fallo = Box<dyn Error + Send + Sync>;
 
@@ -179,6 +183,7 @@ fn abrir_app() -> Result<(), Fallo> {
     let ventana = VentanaPrincipal::new()?;
     let aviso = AvisoEntrada::new()?;
     let barra = BarraSesion::new()?;
+    let popup = VentanaClave::new()?;
     let compartido = Arc::new(Compartido {
         datos: Datos::cargar()?.into(),
         temporal: Temporal::nueva()?.into(),
@@ -191,7 +196,7 @@ fn abrir_app() -> Result<(), Fallo> {
     mostrar_estado(&ventana, &compartido)?;
     unir_ventana(&ventana, &compartido);
     unir_ajustes(&ventana, &compartido);
-    unir_conexion(&ventana, &compartido, &motor, &red);
+    unir_conexion(&ventana, &popup, &compartido, &motor, &red);
 
     let recepcion = Arc::new(Recepcion {
         compartido: compartido.clone(),
@@ -282,7 +287,7 @@ fn mostrar_estado(ventana: &VentanaPrincipal, compartido: &Compartido) -> Result
     let datos = compartido.datos();
     ventana.set_numero(datos.numero()?.to_string().into());
     ventana.set_hay_permanente(datos.hay_permanente);
-    ventana.set_sin_preguntar(datos.sin_preguntar);
+    ventana.set_preguntar_siempre(datos.preguntar_siempre);
     Ok(())
 }
 
@@ -351,7 +356,15 @@ fn unir_ajustes(ventana: &VentanaPrincipal, compartido: &Arc<Compartido>) {
         }
     });
     let c = compartido.clone();
-    ventana.on_elegir_sin_preguntar(move |sin| c.cambiar(|d| d.sin_preguntar = sin).is_ok());
+    ventana.on_elegir_preguntar_siempre(move |si| c.cambiar(|d| d.preguntar_siempre = si).is_ok());
+    let c = compartido.clone();
+    ventana.on_olvidar_claves(move || {
+        if c.cambiar(Datos::olvidar_claves).is_ok() {
+            "Listo: te pedirá la clave de cada equipo.".into()
+        } else {
+            "No se pudo. Prueba otra vez.".into()
+        }
+    });
 
     let c = compartido.clone();
     ventana.on_administrar(move |que| {
@@ -386,72 +399,199 @@ fn responder_admin(compartido: &Compartido, texto: &'static str) {
     });
 }
 
+/// Lo necesario para lanzar un intento de conexión desde cualquier botón.
+#[derive(Clone)]
+struct Conector {
+    compartido: Arc<Compartido>,
+    motor: Arc<Runtime>,
+    red: Arc<OnceCell<Red>>,
+    popup: Weak<VentanaClave>,
+    intento: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
+}
+
+/// Con qué se intenta entrar.
+enum Forma {
+    Escrita { clave: String, guardar: bool },
+    Guardada(String),
+    Permiso,
+}
+
+/// Mismo nombre para el mismo equipo, se escriba como se escriba.
+fn nombre_destino(destino: &Destino) -> String {
+    match destino {
+        Destino::Numero(numero) => numero.to_string(),
+        Destino::Direccion(direccion) => direccion.to_lowercase(),
+    }
+}
+
+impl Conector {
+    /// Abre la ventana que pide la clave.
+    fn pedir_clave(&self, destino: &str, error: &str) {
+        let (destino, error) = (destino.to_owned(), error.to_owned());
+        let ventana = self.compartido.ventana.clone();
+        let _ = self.popup.upgrade_in_event_loop(move |popup| {
+            popup.set_destino(destino.into());
+            popup.set_error(error.into());
+            popup.set_clave(Default::default());
+            let _ = popup.show();
+            if let Some(ventana) = ventana.upgrade() {
+                let (lugar, base) = (ventana.window().position(), ventana.window().size());
+                let propio = popup.window().size();
+                let medio = |inicio: i32, grande: u32, chico: u32| {
+                    inicio + (i64::from(grande) - i64::from(chico)) as i32 / 2
+                };
+                popup.window().set_position(slint::PhysicalPosition::new(
+                    medio(lugar.x, base.width, propio.width),
+                    medio(lugar.y, base.height, propio.height),
+                ));
+            }
+            popup.invoke_enfocar();
+        });
+    }
+
+    fn lanzar(&self, destino: String, forma: Forma) {
+        let yo = self.clone();
+        self.compartido.mensaje("Conectando…", true);
+        let tarea = self.motor.spawn(async move {
+            let fin = match yo.conectar(&destino, &forma).await {
+                Ok(()) => "La conexión terminó.".into(),
+                Err(Fin::Clave) => {
+                    let error = if matches!(forma, Forma::Guardada(_)) {
+                        let _ = yo.compartido.cambiar(|d| d.guardar_clave(&destino, None));
+                        "La clave guardada ya no sirve. Escribe la nueva."
+                    } else {
+                        "La clave no es correcta."
+                    };
+                    yo.pedir_clave(&destino, error);
+                    String::new()
+                }
+                Err(Fin::Otro(texto)) => texto,
+            };
+            yo.compartido.mensaje(fin, false);
+        });
+        *abrir(&self.intento) = Some(tarea);
+    }
+
+    async fn conectar(&self, texto: &str, forma: &Forma) -> Result<(), Fin> {
+        let c = &self.compartido;
+        let red = self
+            .red
+            .get()
+            .ok_or_else(|| Fin::Otro("La red todavía no está lista.".into()))?;
+        let destino = Destino::leer(texto).map_err(Fin::Otro)?;
+        let quien = Quien {
+            equipo: nombre_equipo(),
+            usuario: std::env::var("USERNAME").unwrap_or_default(),
+        };
+        let (credencial, aviso) = match forma {
+            Forma::Escrita { clave, .. } | Forma::Guardada(clave) => {
+                (Credencial::Clave(clave), "Clave correcta. Entrando…")
+            }
+            Forma::Permiso => (
+                Credencial::Permiso,
+                "Esperando a que la otra persona acepte…",
+            ),
+        };
+        let sesion = red
+            .conectar(&destino, credencial, &quien, || c.mensaje(aviso, true))
+            .await
+            .map_err(|error| match error {
+                ErrorRed::ClaveIncorrecta | ErrorRed::Rechazo(Motivo::ClaveIncorrecta) => {
+                    Fin::Clave
+                }
+                otro => Fin::Otro(otro.to_string()),
+            })?;
+        let nombre = abrir(&c.vecinos)
+            .iter()
+            .find(|v| Destino::Numero(v.numero) == destino)
+            .map_or_else(|| texto.to_owned(), |v| v.nombre.clone());
+        let mut nota = "";
+        let _ = c.cambiar(|d| {
+            if let Forma::Escrita {
+                clave,
+                guardar: true,
+            } = forma
+            {
+                if sesion.cual == Some(CualClave::Permanente) {
+                    d.guardar_clave(texto, Some(clave));
+                    nota = " Clave guardada.";
+                } else {
+                    nota = " La clave es temporal: no se guardó.";
+                }
+            }
+            d.recordar(Reciente {
+                destino: texto.to_owned(),
+                nombre: nombre.clone(),
+                ultima: datos::ahora(),
+            });
+        });
+        c.refrescar();
+        c.mensaje(format!("Conectado a {nombre}.{nota}"), true);
+        entrar::mirar(sesion, &nombre).await.map_err(Fin::Otro)
+    }
+}
+
+/// Por qué no se pudo.
+enum Fin {
+    Clave,
+    Otro(String),
+}
+
 fn unir_conexion(
     ventana: &VentanaPrincipal,
+    popup: &VentanaClave,
     compartido: &Arc<Compartido>,
     motor: &Arc<Runtime>,
     red: &Arc<OnceCell<Red>>,
 ) {
-    ventana.on_revisar_destino(|texto| Destino::leer(&texto).err().unwrap_or_default().into());
-    let intento: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>> = Arc::default();
-    let i = intento.clone();
-    let c = compartido.clone();
+    let conector = Conector {
+        compartido: compartido.clone(),
+        motor: motor.clone(),
+        red: red.clone(),
+        popup: popup.as_weak(),
+        intento: Arc::default(),
+    };
+    let c = conector.clone();
+    ventana.on_conectar(move |texto| match Destino::leer(&texto) {
+        Ok(destino) => {
+            let destino = nombre_destino(&destino);
+            let guardada = c.compartido.datos().clave_de(&destino);
+            c.compartido.mensaje("", false);
+            match guardada {
+                Some(clave) => c.lanzar(destino, Forma::Guardada(clave)),
+                None => c.pedir_clave(&destino, ""),
+            }
+        }
+        Err(error) => c.compartido.mensaje(error, false),
+    });
+    let c = conector.clone();
     ventana.on_cancelar(move || {
-        if let Some(tarea) = abrir(&i).take() {
+        if let Some(tarea) = abrir(&c.intento).take() {
             tarea.abort();
         }
-        c.mensaje("", false);
+        c.compartido.mensaje("", false);
     });
-    let (c, motor, red) = (compartido.clone(), motor.clone(), red.clone());
-    ventana.on_conectar(move |texto, clave| {
-        let Ok(destino) = Destino::leer(&texto) else {
-            return;
-        };
-        let (c, red) = (c.clone(), red.clone());
-        let (texto, clave) = (texto.trim().to_owned(), clave.trim().to_owned());
-        c.mensaje("Conectando…", true);
-        *abrir(&intento) = Some(motor.spawn(async move {
-            let fin = match conectar(&c, &red, &texto, &destino, &clave).await {
-                Ok(()) => "La conexión terminó.".into(),
-                Err(error) => error,
-            };
-            c.mensaje(fin, false);
-        }));
+    let (c, p) = (conector.clone(), popup.as_weak());
+    popup.on_entrar(move |destino, clave, guardar| {
+        ocultar(&p);
+        let clave = clave.trim().to_owned();
+        c.lanzar(destino.into(), Forma::Escrita { clave, guardar });
     });
+    let (c, p) = (conector, popup.as_weak());
+    popup.on_pedir_permiso(move |destino| {
+        ocultar(&p);
+        c.lanzar(destino.into(), Forma::Permiso);
+    });
+    let p = popup.as_weak();
+    popup.on_cancelar(move || ocultar(&p));
 }
 
-async fn conectar(
-    c: &Compartido,
-    red: &OnceCell<Red>,
-    texto: &str,
-    destino: &Destino,
-    clave: &str,
-) -> Result<(), String> {
-    let red = red.get().ok_or("La red todavía no está lista.")?;
-    let quien = Quien {
-        equipo: nombre_equipo(),
-        usuario: std::env::var("USERNAME").unwrap_or_default(),
-    };
-    let sesion = red
-        .conectar(destino, clave, &quien, || {
-            c.mensaje("Clave correcta. Esperando a que acepten…", true);
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-    let nombre = abrir(&c.vecinos)
-        .iter()
-        .find(|v| Destino::Numero(v.numero) == *destino)
-        .map_or_else(|| texto.to_owned(), |v| v.nombre.clone());
-    let _ = c.cambiar(|d| {
-        d.recordar(Reciente {
-            destino: texto.to_owned(),
-            nombre: nombre.clone(),
-            ultima: datos::ahora(),
-        });
-    });
-    c.refrescar();
-    c.mensaje(format!("Conectado a {nombre}."), true);
-    entrar::mirar(sesion, &nombre).await
+/// Cierra la ventana de la clave y borra lo escrito.
+fn ocultar(popup: &Weak<VentanaClave>) {
+    if let Some(popup) = popup.upgrade() {
+        popup.set_clave(Default::default());
+        let _ = popup.hide();
+    }
 }
 
 /// Pone la barra de sesión arriba, en el centro de la pantalla.

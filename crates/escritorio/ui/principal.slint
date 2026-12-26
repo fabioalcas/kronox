@@ -2,9 +2,9 @@ import { AboutSlint } from "std-widgets.slint";
 import { Tema } from "tema.slint";
 import { Boton, Campo, Dato, Equipo, Pagina, Parrafo, Tarjeta, TarjetaEquipo, Titulo } from "piezas.slint";
 import { PantallaAjustes } from "ajustes.slint";
-import { AvisoEntrada, BarraSesion, VentanaFallo } from "avisos.slint";
+import { AvisoEntrada, BarraSesion, VentanaClave, VentanaFallo } from "avisos.slint";
 
-export { Equipo, AvisoEntrada, BarraSesion, VentanaFallo }
+export { Equipo, AvisoEntrada, BarraSesion, VentanaClave, VentanaFallo }
 
 enum Pantalla { principal, ajustes, acerca-de }
 
@@ -34,29 +34,22 @@ export component VentanaPrincipal inherits Window {
     in-out property <string> mensaje;
     in property <bool> ocupado;
     in property <bool> hay-permanente;
-    in-out property <bool> sin-preguntar;
+    in-out property <bool> preguntar-siempre;
     in property <string> mensaje-admin;
     pure callback copiar-numero() -> bool;
     pure callback copiar-clave() -> bool;
     callback regenerar();
-    callback revisar-destino(string) -> string;
-    callback conectar(string, string);
+    callback conectar(string);
+    callback olvidar-claves() -> string;
     callback cancelar();
     callback guardar-permanente(string) -> string;
     callback quitar-permanente() -> string;
-    callback elegir-sin-preguntar(bool) -> bool;
+    callback elegir-preguntar-siempre(bool) -> bool;
     callback administrar(string);
 
     property <Pantalla> pantalla: Pantalla.principal;
     property <string> destino;
-    property <bool> pide-clave;
 
-    function pedir-clave() {
-        if (!root.ocupado) {
-            root.mensaje = root.revisar-destino(root.destino);
-            root.pide-clave = root.mensaje == "";
-        }
-    }
 
     title: "Mi Remoto";
     icon: @image-url("../recursos/icono.png");
@@ -138,49 +131,26 @@ export component VentanaPrincipal inherits Window {
                 Titulo { text: "Conectar a"; }
                 HorizontalLayout {
                     spacing: 16px;
-                    if !root.pide-clave: Campo {
+                    Campo {
                         placeholder: "Número o dirección del otro equipo";
                         etiqueta: "Conectar a";
                         text <=> root.destino;
                         edited => { root.mensaje = ""; }
-                        accepted => { root.pedir-clave(); }
+                        accepted => { if (!root.ocupado) { root.conectar(root.destino); } }
                         init => { self.focus(); }
                     }
-                    if root.pide-clave: entrada := Campo {
-                        placeholder: "Clave de " + root.destino;
-                        secreto: true;
-                        accepted => {
-                            if (self.text != "") {
-                                root.pide-clave = false;
-                                root.conectar(root.destino, self.text);
-                            }
-                        }
-                        init => { self.focus(); }
-                        // El botón Entrar vive dentro para leer la clave.
-                        Boton {
-                            x: parent.width - self.width - 4px;
-                            y: 4px;
-                            width: 96px;
-                            principal: true;
-                            text: "Entrar";
-                            clicked => { entrada.accepted(); }
-                        }
-                    }
-                    if root.pide-clave || root.ocupado: Boton {
+                    if root.ocupado: Boton {
                         height: 48px;
                         min-width: 128px;
                         text: "Cancelar";
-                        clicked => {
-                            root.pide-clave = false;
-                            root.cancelar();
-                        }
+                        clicked => { root.cancelar(); }
                     }
-                    if !root.pide-clave && !root.ocupado: Boton {
+                    if !root.ocupado: Boton {
                         height: 48px;
                         min-width: 128px;
                         principal: true;
                         text: "Conectar";
-                        clicked => { root.pedir-clave(); }
+                        clicked => { root.conectar(root.destino); }
                     }
                 }
                 Text {
@@ -199,7 +169,9 @@ export component VentanaPrincipal inherits Window {
                     equipos: root.equipos;
                     elegir(equipo) => {
                         root.destino = equipo.numero;
-                        root.pedir-clave();
+                        if (!root.ocupado) {
+                            root.conectar(equipo.numero);
+                        }
                     }
                 }
                 if root.equipos.length == 0: Tarjeta {
@@ -217,7 +189,9 @@ export component VentanaPrincipal inherits Window {
                     equipos: root.vecinos;
                     elegir(equipo) => {
                         root.destino = equipo.numero;
-                        root.pedir-clave();
+                        if (!root.ocupado) {
+                            root.conectar(equipo.numero);
+                        }
                     }
                 }
                 if root.vecinos.length == 0: Tarjeta {
@@ -233,15 +207,16 @@ export component VentanaPrincipal inherits Window {
     if pantalla == Pantalla.ajustes: PantallaAjustes {
         clave: root.clave;
         hay-permanente: root.hay-permanente;
-        sin-preguntar <=> root.sin-preguntar;
+        preguntar-siempre <=> root.preguntar-siempre;
         preparado: root.preparado;
         mensaje-admin: root.mensaje-admin;
         volver => { root.pantalla = Pantalla.principal; }
         regenerar => { root.regenerar(); }
         guardar-permanente(clave) => { root.guardar-permanente(clave) }
         quitar-permanente => { root.quitar-permanente() }
-        elegir-sin-preguntar(sin) => { root.elegir-sin-preguntar(sin) }
+        elegir-preguntar-siempre(si) => { root.elegir-preguntar-siempre(si) }
         administrar(que) => { root.administrar(que); }
+        olvidar-claves => { root.olvidar-claves() }
     }
 
     if pantalla == Pantalla.acerca-de: FocusScope {

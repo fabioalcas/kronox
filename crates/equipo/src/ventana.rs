@@ -3,7 +3,7 @@
 
 use crate::{
     Resultado,
-    video::{Convertidor, Decodificador, Grafica, Multimedia},
+    video::{Convertidor, Decodificador, Grafica, Multimedia, PintorSimple},
 };
 use nucleo::mensajes::{BotonRaton, Control, Cuadro, Motivo};
 use std::{
@@ -127,14 +127,126 @@ extern "system" fn atender(ventana: HWND, aviso: u32, w: WPARAM, l: LPARAM) -> L
     LRESULT(0)
 }
 
+/// Forma de mostrar el video, según lo que tenga este PC.
+enum Pintor {
+    Tarjeta {
+        grafica: Grafica,
+        cadena: IDXGISwapChain1,
+        decodificador: Option<Decodificador>,
+        convertidor: Option<Convertidor>,
+        lienzo: (u32, u32),
+    },
+    Procesador(Option<PintorSimple>),
+}
+
+impl Pintor {
+    fn nuevo(ventana: HWND, video: (u32, u32)) -> Self {
+        let con_tarjeta = || -> Resultado<Self> {
+            let grafica = Grafica::principal()?;
+            // Prueba todas las piezas antes de confiar en la tarjeta.
+            Convertidor::nuevo(&grafica, video, video)?;
+            Decodificador::nuevo(&grafica, video.0, video.1)?;
+            Ok(Self::Tarjeta {
+                cadena: crear_cadena(&grafica, ventana)?,
+                grafica,
+                decodificador: None,
+                convertidor: None,
+                lienzo: (0, 0),
+            })
+        };
+        if crate::video::sin_tarjeta() {
+            return Self::Procesador(None);
+        }
+        con_tarjeta().unwrap_or(Self::Procesador(None))
+    }
+
+    /// Olvida lo anterior: el próximo cuadro tiene que ser completo.
+    fn reiniciar(&mut self) {
+        match self {
+            Self::Tarjeta {
+                decodificador,
+                convertidor,
+                ..
+            } => {
+                *decodificador = None;
+                *convertidor = None;
+            }
+            Self::Procesador(pintor) => *pintor = None,
+        }
+    }
+
+    fn pintar(&mut self, ventana: HWND, cuadro: &Cuadro, lienzo: (u32, u32)) -> Resultado<()> {
+        let tamano = (u32::from(cuadro.ancho), u32::from(cuadro.alto));
+        let visible = lienzo.0 > 0 && lienzo.1 > 0;
+        match self {
+            Self::Procesador(pintor) => {
+                let pintor = match pintor {
+                    Some(pintor) => pintor,
+                    None if cuadro.completo => {
+                        pintor.insert(PintorSimple::nuevo(tamano.0, tamano.1)?)
+                    }
+                    None => return Err(E_FAIL.into()),
+                };
+                if pintor.descomprimir(&cuadro.datos)? && visible {
+                    pintor.dibujar(ventana, encajar(tamano, lienzo));
+                }
+                Ok(())
+            }
+            Self::Tarjeta {
+                grafica,
+                cadena,
+                decodificador,
+                convertidor,
+                lienzo: anterior,
+            } => {
+                let decodificador = match decodificador {
+                    Some(decodificador) => decodificador,
+                    None if cuadro.completo => {
+                        decodificador.insert(Decodificador::nuevo(grafica, tamano.0, tamano.1)?)
+                    }
+                    // Sin un cuadro completo no hay por dónde empezar.
+                    None => return Err(E_FAIL.into()),
+                };
+                let imagen = match decodificador.descomprimir(&cuadro.datos)? {
+                    Some(imagen) if visible => imagen,
+                    _ => return Ok(()),
+                };
+                // SAFETY: no queda ninguna referencia a las imágenes de la
+                // cadena cuando se cambia su tamaño, como exige Windows.
+                unsafe {
+                    if lienzo != *anterior {
+                        cadena.ResizeBuffers(
+                            0,
+                            lienzo.0,
+                            lienzo.1,
+                            DXGI_FORMAT_UNKNOWN,
+                            DXGI_SWAP_CHAIN_FLAG(0),
+                        )?;
+                        *anterior = lienzo;
+                    }
+                    let convertidor = match convertidor {
+                        Some(c) if c.entrada == tamano && c.salida == lienzo => c,
+                        otro => otro.insert(Convertidor::nuevo(grafica, tamano, lienzo)?),
+                    };
+                    let fondo: ID3D11Texture2D = cadena.GetBuffer(0)?;
+                    convertidor.pasar(
+                        &imagen.textura,
+                        imagen.capa,
+                        &fondo,
+                        Some(encajar(tamano, lienzo)),
+                    )?;
+                    drop(fondo);
+                    cadena.Present(0, DXGI_PRESENT(0)).ok()
+                }
+            }
+        }
+    }
+}
+
 struct Visor {
     ventana: HWND,
-    grafica: Grafica,
-    cadena: IDXGISwapChain1,
-    decodificador: Option<Decodificador>,
-    convertidor: Option<Convertidor>,
+    pintor: Pintor,
     video: (u32, u32),
-    lienzo: (u32, u32),
     botones: u32,
     /// Tamaño y lugar de antes de la pantalla completa.
     antes: Option<WINDOWPLACEMENT>,
@@ -142,7 +254,6 @@ struct Visor {
 
 impl Visor {
     fn nuevo(titulo: &str, video: (u32, u32)) -> Resultado<Self> {
-        let grafica = Grafica::principal()?;
         // SAFETY: los textos y estructuras viven toda la llamada. Registrar la
         // clase otra vez falla sin daño: se usa la que ya existe.
         unsafe {
@@ -173,22 +284,11 @@ impl Visor {
                 Some(modulo.into()),
                 None,
             )?;
-            let cadena = match crear_cadena(&grafica, ventana) {
-                Ok(cadena) => cadena,
-                Err(error) => {
-                    let _ = DestroyWindow(ventana);
-                    return Err(error);
-                }
-            };
             CERRAR.set(false);
             let visor = Self {
                 ventana,
-                grafica,
-                cadena,
-                decodificador: None,
-                convertidor: None,
+                pintor: Pintor::nuevo(ventana, video),
                 video,
-                lienzo: (0, 0),
                 botones: 0,
                 antes: None,
             };
@@ -266,8 +366,7 @@ impl Visor {
             };
             if self.dibujar(&cuadro).is_err() {
                 // Empieza de cero con un cuadro completo.
-                self.decodificador = None;
-                self.convertidor = None;
+                self.pintor.reiniciar();
                 avisar(Control::CuadroCompleto);
             }
             avisar(Control::Visto {
@@ -281,51 +380,10 @@ impl Visor {
         let tamano = (u32::from(cuadro.ancho), u32::from(cuadro.alto));
         if tamano != self.video {
             self.video = tamano;
-            self.decodificador = None;
+            self.pintor.reiniciar();
         }
-        let decodificador = match &mut self.decodificador {
-            Some(decodificador) => decodificador,
-            None if cuadro.completo => {
-                self.decodificador
-                    .insert(Decodificador::nuevo(&self.grafica, tamano.0, tamano.1)?)
-            }
-            // Sin un cuadro completo no hay por dónde empezar.
-            None => return Err(E_FAIL.into()),
-        };
-        let Some(imagen) = decodificador.descomprimir(&cuadro.datos)? else {
-            return Ok(());
-        };
         let lienzo = self.cliente();
-        if lienzo.0 == 0 || lienzo.1 == 0 {
-            return Ok(()); // Minimizada.
-        }
-        // SAFETY: no queda ninguna referencia a las imágenes de la cadena
-        // cuando se cambia su tamaño, como exige Windows.
-        unsafe {
-            if lienzo != self.lienzo {
-                self.cadena.ResizeBuffers(
-                    0,
-                    lienzo.0,
-                    lienzo.1,
-                    DXGI_FORMAT_UNKNOWN,
-                    DXGI_SWAP_CHAIN_FLAG(0),
-                )?;
-                self.lienzo = lienzo;
-            }
-            let convertidor = match &mut self.convertidor {
-                Some(c) if c.entrada == tamano && c.salida == lienzo => c,
-                otro => otro.insert(Convertidor::nuevo(&self.grafica, tamano, lienzo)?),
-            };
-            let fondo: ID3D11Texture2D = self.cadena.GetBuffer(0)?;
-            convertidor.pasar(
-                &imagen.textura,
-                imagen.capa,
-                &fondo,
-                Some(encajar(tamano, lienzo)),
-            )?;
-            drop(fondo);
-            self.cadena.Present(0, DXGI_PRESENT(0)).ok()
-        }
+        self.pintor.pintar(self.ventana, cuadro, lienzo)
     }
 
     fn cliente(&self) -> (u32, u32) {

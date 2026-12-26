@@ -1,5 +1,5 @@
 import { Tema } from "tema.slint";
-import { Boton, Parrafo } from "piezas.slint";
+import { Boton, Campo, Casilla, Parrafo } from "piezas.slint";
 
 // Pregunta a la persona frente al PC si deja entrar a alguien.
 export component AvisoEntrada inherits Window {
@@ -104,5 +104,85 @@ export component VentanaFallo inherits Window {
             font-weight: 600;
         }
         Parrafo { text: root.texto; }
+    }
+}
+
+// Pide la clave del otro equipo, o que la otra persona autorice.
+export component VentanaClave inherits Window {
+    in property <string> destino;
+    in property <string> error;
+    in-out property <string> clave <=> campo.text;
+    callback entrar(string, string, bool);
+    callback pedir-permiso(string);
+    callback cancelar();
+    public function enfocar() { campo.focus(); }
+    function intentar() {
+        if (campo.text != "") {
+            root.entrar(root.destino, campo.text, guardar.marcada);
+        }
+    }
+
+    title: "Mi Remoto: conectar a " + destino;
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    width: 480px;
+
+    FocusScope {
+        key-pressed(evento) => {
+            if (evento.text == Key.Escape) {
+                root.cancelar();
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Text {
+                text: "Conectar a " + root.destino;
+                color: Tema.texto;
+                font-size: 20px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            campo := Campo {
+                placeholder: "Clave del otro equipo";
+                secreto: true;
+                accepted => { root.intentar(); }
+            }
+            if root.error != "": Parrafo {
+                text: root.error;
+                color: Tema.texto;
+            }
+            VerticalLayout {
+                spacing: 4px;
+                guardar := Casilla { titulo: "Guardar la clave"; }
+                Parrafo { text: "Solo se guarda la permanente. La próxima vez entrarás sin escribirla."; }
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                Boton {
+                    horizontal-stretch: 1;
+                    text: "Cancelar";
+                    clicked => { root.cancelar(); }
+                }
+                Boton {
+                    horizontal-stretch: 1;
+                    principal: true;
+                    text: "Entrar";
+                    clicked => { root.intentar(); }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Tema.borde;
+            }
+            Parrafo { text: "¿No tienes la clave? La otra persona puede dejarte entrar."; }
+            Boton {
+                text: "Pedir autorización";
+                clicked => { root.pedir-permiso(root.destino); }
+            }
+        }
     }
 }

@@ -6,10 +6,13 @@ Fácil, rápida, bonita y sobria. Los valores viven en `crates/escritorio/ui/tem
 De arriba abajo:
 1. **Tu equipo:** número y clave temporal, cada uno con su botón Copiar.
 2. **Conectar a:** campo grande y botón Conectar, el único botón de color.
-3. **Mis equipos:** tarjetas con nombre, estado y última conexión. Un clic en la tarjeta pide la conexión.
+3. **Mis equipos:** tarjetas con nombre, estado y última conexión. Un clic en la tarjeta conecta: pide la clave o usa la guardada.
 4. **En esta red:** si está vacío, un texto amable.
 
 «Acerca de» muestra la versión y el crédito a Slint, que su licencia exige.
+
+## Ventana de la clave
+Sale al conectar si no hay clave guardada: campo, casilla «Guardar la clave», Cancelar y **Entrar**. Debajo, separado por una línea, «Pedir autorización».
 
 ## Colores
 La app sigue el tema de Windows.
@@ -41,7 +44,7 @@ Segoe UI Variable. Títulos de pantalla y datos: 24 px. Campo: 20 px. Secciones:
 - Sin sombras, degradados ni animaciones llamativas.
 
 ## Teclado
-Tab avanza y Mayús + Tab retrocede. Enter o espacio pulsan. Enter en el campo conecta. Esc sale de «Acerca de». Lo seleccionado lleva un aro visible.
+Tab avanza y Mayús + Tab retrocede. Enter o espacio pulsan. Enter en un campo sigue adelante. Esc sale de «Acerca de», de Ajustes y de la ventana de la clave. Lo seleccionado lleva un aro visible.
 
 ## Textos
 Español corto y claro. Un error dice qué pasa y cómo arreglarlo, sin códigos.

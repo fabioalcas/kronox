@@ -4,15 +4,17 @@ import { Boton, Campo, Opcion, Pagina, Parrafo, Tarjeta, Titulo } from "piezas.s
 export component PantallaAjustes inherits FocusScope {
     in property <string> clave;
     in property <bool> hay-permanente;
-    in-out property <bool> sin-preguntar;
+    in-out property <bool> preguntar-siempre;
     in property <bool> preparado;
     in property <string> mensaje-admin;
     callback volver();
     callback regenerar();
     callback guardar-permanente(string) -> string;
     callback quitar-permanente() -> string;
-    callback elegir-sin-preguntar(bool) -> bool;
+    callback elegir-preguntar-siempre(bool) -> bool;
     callback administrar(string);
+    callback olvidar-claves() -> string;
+    property <string> mensaje-olvidar;
     property <string> mensaje-clave;
 
     key-pressed(evento) => {
@@ -134,16 +136,35 @@ export component PantallaAjustes inherits FocusScope {
                         padding: 8px;
                         spacing: 8px;
                         Opcion {
-                            titulo: "Preguntar";
-                            detalle: "Tú aceptas o rechazas. Si no respondes en 30 segundos, se rechaza.";
-                            elegida: !root.sin-preguntar;
-                            clicked => { if (root.elegir-sin-preguntar(false)) { root.sin-preguntar = false; } }
+                            titulo: "Con la clave entra directo";
+                            detalle: "Verás una barra mientras esté conectado. Quien no tenga clave puede pedirte autorización.";
+                            elegida: !root.preguntar-siempre;
+                            clicked => { if (root.elegir-preguntar-siempre(false)) { root.preguntar-siempre = false; } }
                         }
                         Opcion {
-                            titulo: "Sin preguntar";
-                            detalle: "Entra directo con la clave. Verás una barra mientras esté conectado.";
-                            elegida: root.sin-preguntar;
-                            clicked => { if (root.elegir-sin-preguntar(true)) { root.sin-preguntar = true; } }
+                            titulo: "Preguntarme siempre";
+                            detalle: "Además de la clave, tú aceptas cada conexión. Si no respondes en 30 segundos, se rechaza.";
+                            elegida: root.preguntar-siempre;
+                            clicked => { if (root.elegir-preguntar-siempre(true)) { root.preguntar-siempre = true; } }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Claves guardadas de otros equipos"; }
+                Tarjeta {
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 16px;
+                        Parrafo {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: root.mensaje-olvidar != "" ? root.mensaje-olvidar : "Se guardan cifradas en este PC, solo para tu usuario.";
+                        }
+                        Boton {
+                            text: "Olvidar todas";
+                            clicked => { root.mensaje-olvidar = root.olvidar-claves(); }
                         }
                     }
                 }

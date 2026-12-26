@@ -1,14 +1,18 @@
-//! Video de la pantalla por la tarjeta gráfica, de principio a fin.
+//! Video de la pantalla: por la tarjeta gráfica o, si no hay, por el procesador.
 
+mod camara;
 mod captura;
 mod codificador;
 mod convertidor;
 mod decodificador;
+mod simple;
 
+pub use camara::Camara;
 pub use captura::Captura;
 pub use codificador::{Codificador, Comprimido};
 pub use convertidor::Convertidor;
 pub use decodificador::Decodificador;
+pub use simple::PintorSimple;
 pub use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D as Textura;
 
 use crate::Resultado;
@@ -124,4 +128,9 @@ impl Grafica {
 /// Junta dos números de 32 bits, como los pide Media Foundation.
 fn par(alto: u32, bajo: u32) -> u64 {
     u64::from(alto) << 32 | u64::from(bajo)
+}
+
+/// Solo en desarrollo: finge que no hay tarjeta gráfica.
+pub(crate) fn sin_tarjeta() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("MIREMOTO_SIN_TARJETA").is_some()
 }

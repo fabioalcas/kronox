@@ -298,3 +298,45 @@ export component Pagina inherits ScrollView {
         }
     }
 }
+
+export component Casilla inherits Pulsable {
+    in property <string> titulo;
+    in-out property <bool> marcada;
+    etiqueta: titulo;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: marcada;
+    height: 32px;
+    clicked => { root.marcada = !root.marcada; }
+
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 4px;
+                border-width: root.marcada ? 0px : 1px;
+                border-color: Tema.borde-campo;
+                background: root.marcada ? Tema.acento : transparent;
+                if root.marcada: Path {
+                    width: 12px;
+                    height: 12px;
+                    viewbox-width: 12;
+                    viewbox-height: 12;
+                    commands: "M 1 6 L 4.5 9.5 L 11 2.5";
+                    stroke: Tema.sobre-acento;
+                    stroke-width: 2px;
+                }
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: root.titulo;
+            color: Tema.texto;
+            font-size: 14px;
+        }
+    }
+}

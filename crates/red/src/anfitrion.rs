@@ -34,6 +34,14 @@ pub struct Visitante {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Entrada {
+    /// Demostró conocer esta clave.
+    Clave(CualClave),
+    /// No trae clave: pide que la persona acepte.
+    Permiso,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decision {
     Aceptar { ancho: u16, alto: u16 },
     Rechazar(Motivo),
@@ -57,7 +65,7 @@ pub trait Portero: Send + Sync + 'static {
     fn decidir(
         &self,
         visitante: &Visitante,
-        cual: CualClave,
+        entrada: Entrada,
     ) -> impl Future<Output = Decision> + Send;
     /// La sesión aceptada. Al volver, se cierra la conexión.
     fn sesion(&self, sesion: SesionAnfitrion) -> impl Future<Output = Motivo> + Send;
@@ -71,7 +79,7 @@ pub struct SesionAnfitrion {
 }
 
 pub async fn atender(punto: &Endpoint, portero: Arc<impl Portero>) {
-    let freno = Arc::new(Mutex::new(Freno::default()));
+    let frenos = Arc::new(Frenos::default());
     let turno = Arc::new(tokio::sync::Mutex::new(()));
     let llamadas = Arc::new(tokio::sync::Semaphore::new(8));
     while let Some(llamada) = punto.accept().await {
@@ -84,9 +92,9 @@ pub async fn atender(punto: &Endpoint, portero: Arc<impl Portero>) {
             llamada.ignore();
             continue;
         };
-        let (portero, freno, turno) = (portero.clone(), freno.clone(), turno.clone());
+        let (portero, frenos, turno) = (portero.clone(), frenos.clone(), turno.clone());
         tokio::spawn(async move {
-            let _ = recibir_llamada(llamada, origen.ip(), &*portero, &freno, &turno).await;
+            let _ = recibir_llamada(llamada, origen.ip(), &*portero, &frenos, &turno).await;
             drop(cupo);
         });
     }
@@ -96,7 +104,7 @@ async fn recibir_llamada(
     llamada: Incoming,
     origen: IpAddr,
     portero: &impl Portero,
-    freno: &Mutex<Freno>,
+    frenos: &Frenos,
     turno: &tokio::sync::Mutex<()>,
 ) -> Result<(), ErrorRed> {
     let (conexion, mut control, mut llega) = timeout(PLAZO_CLAVE, async {
@@ -114,7 +122,7 @@ async fn recibir_llamada(
         &mut llega,
         origen,
         portero,
-        freno,
+        frenos,
         turno,
     )
     .await
@@ -146,13 +154,33 @@ async fn recibir_llamada(
     Ok(())
 }
 
+/// Los dos frenos: contra adivinar claves y contra insistir con preguntas.
+#[derive(Default)]
+struct Frenos {
+    clave: Mutex<Freno>,
+    permiso: Mutex<Freno>,
+}
+
+fn hay_que_esperar(freno: &Mutex<Freno>) -> Result<(), Motivo> {
+    let espera = freno
+        .lock()
+        .map_err(|_| Motivo::Ocupado)?
+        .espera(Instant::now());
+    match espera {
+        Some(falta) => Err(Motivo::HayQueEsperar {
+            segundos: u32::try_from(falta.as_secs()).unwrap_or(u32::MAX) + 1,
+        }),
+        None => Ok(()),
+    }
+}
+
 async fn negociar<'t>(
     conexion: &Connection,
     control: &mut SendStream,
     llega: &mut RecvStream,
     origen: IpAddr,
     portero: &impl Portero,
-    freno: &Mutex<Freno>,
+    frenos: &Frenos,
     turno: &'t tokio::sync::Mutex<()>,
 ) -> Result<(Visitante, tokio::sync::MutexGuard<'t, ()>), Motivo> {
     let invalido = |_| Motivo::MensajeInvalido;
@@ -160,14 +188,19 @@ async fn negociar<'t>(
         .await
         .map_err(|_| Motivo::MensajeInvalido)?
         .map_err(invalido)?;
-    let Negociacion::Saludo {
-        version,
-        nombre_equipo,
-        usuario,
-        a_pub,
-    } = saludo
-    else {
-        return Err(Motivo::MensajeInvalido);
+    let (version, nombre_equipo, usuario, a_pub) = match saludo {
+        Negociacion::Saludo {
+            version,
+            nombre_equipo,
+            usuario,
+            a_pub,
+        } => (version, nombre_equipo, usuario, Some(a_pub)),
+        Negociacion::PedirPermiso {
+            version,
+            nombre_equipo,
+            usuario,
+        } => (version, nombre_equipo, usuario, None),
+        _ => return Err(Motivo::MensajeInvalido),
     };
     if version != VERSION_PROTOCOLO {
         return Err(Motivo::VersionDistinta);
@@ -179,42 +212,52 @@ async fn negociar<'t>(
         llave: conexion.remote_id(),
     };
     let turno = turno.try_lock().map_err(|_| Motivo::Ocupado)?;
-    let espera = freno
-        .lock()
-        .map_err(|_| Motivo::Ocupado)?
-        .espera(Instant::now());
-    if let Some(falta) = espera {
-        return Err(Motivo::HayQueEsperar {
-            segundos: u32::try_from(falta.as_secs()).unwrap_or(u32::MAX) + 1,
-        });
-    }
 
-    let verificadores = portero.verificadores();
-    let prueba = timeout(
-        PLAZO_CLAVE,
-        examinar(conexion, control, llega, &a_pub, verificadores),
-    )
-    .await;
-    let Ok(Ok(cual)) = prueba else {
-        let cambiar = freno.lock().is_ok_and(|mut f| f.fallo(Instant::now()));
-        if cambiar {
-            portero.cambiar_clave();
+    let entrada = if let Some(a_pub) = a_pub {
+        hay_que_esperar(&frenos.clave)?;
+        let verificadores = portero.verificadores();
+        let prueba = timeout(
+            PLAZO_CLAVE,
+            examinar(conexion, control, llega, &a_pub, verificadores),
+        )
+        .await;
+        let Ok(Ok(cual)) = prueba else {
+            let cambiar = frenos
+                .clave
+                .lock()
+                .is_ok_and(|mut f| f.fallo(Instant::now()));
+            if cambiar {
+                portero.cambiar_clave();
+            }
+            portero.registrar(&visitante, Suceso::ClaveIncorrecta);
+            return Err(Motivo::ClaveIncorrecta);
+        };
+        if let Ok(mut freno) = frenos.clave.lock() {
+            freno.acierto();
         }
-        portero.registrar(&visitante, Suceso::ClaveIncorrecta);
-        return Err(Motivo::ClaveIncorrecta);
+        Entrada::Clave(cual)
+    } else {
+        hay_que_esperar(&frenos.permiso)?;
+        Entrada::Permiso
     };
-    if let Ok(mut freno) = freno.lock() {
-        freno.acierto();
-    }
 
     enviar(control, &Negociacion::Esperando, MAXIMO_NEGOCIACION)
         .await
         .map_err(invalido)?;
     // Si el visor se cansa y cuelga, se retira la pregunta.
     let decision = tokio::select! {
-        decision = portero.decidir(&visitante, cual) => decision,
+        decision = portero.decidir(&visitante, entrada) => decision,
         _ = conexion.closed() => Decision::Rechazar(Motivo::Normal),
     };
+    if entrada == Entrada::Permiso
+        && let Ok(mut freno) = frenos.permiso.lock()
+    {
+        if matches!(decision, Decision::Aceptar { .. }) {
+            freno.acierto();
+        } else {
+            freno.fallo(Instant::now());
+        }
+    }
     match decision {
         Decision::Aceptar { ancho, alto } => {
             // Si falla aquí, la sesión lo nota enseguida y deja el cierre escrito.

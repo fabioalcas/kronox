@@ -27,7 +27,17 @@ pub struct Quien {
     pub usuario: String,
 }
 
+/// Cómo quiere entrar.
+#[derive(Clone, Copy)]
+pub enum Credencial<'a> {
+    Clave(&'a str),
+    /// Sin clave: la otra persona decide.
+    Permiso,
+}
+
 pub struct SesionVisor {
+    /// Clave con la que se entró, si hubo.
+    pub cual: Option<CualClave>,
     pub conexion: Connection,
     pub control: SendStream,
     pub control_llega: RecvStream,
@@ -41,7 +51,7 @@ impl Red {
     pub async fn conectar(
         &self,
         destino: &Destino,
-        clave: &str,
+        credencial: Credencial<'_>,
         quien: &Quien,
         esperando: impl FnOnce(),
     ) -> Result<SesionVisor, ErrorRed> {
@@ -62,9 +72,9 @@ impl Red {
                     .map(|v| v.direccion())
                     .ok_or(ErrorRed::NoEncontrado)?
             }
-            Destino::Direccion(equipo) => self.preguntar(equipo, PUERTO).await?,
+            Destino::Direccion(equipo) => self.preguntar(equipo, puerto_destino()).await?,
         };
-        self.abrir(direccion, clave, quien, esperando).await
+        self.abrir(direccion, credencial, quien, esperando).await
     }
 
     /// Igual que `conectar`, pero a un puerto concreto. Solo para pruebas.
@@ -73,12 +83,12 @@ impl Red {
         &self,
         equipo: &str,
         puerto: u16,
-        clave: &str,
+        credencial: Credencial<'_>,
         quien: &Quien,
         esperando: impl FnOnce(),
     ) -> Result<SesionVisor, ErrorRed> {
         let direccion = self.preguntar(equipo, puerto).await?;
-        self.abrir(direccion, clave, quien, esperando).await
+        self.abrir(direccion, credencial, quien, esperando).await
     }
 
     async fn preguntar(&self, equipo: &str, puerto: u16) -> Result<EndpointAddr, ErrorRed> {
@@ -89,7 +99,7 @@ impl Red {
     async fn abrir(
         &self,
         direccion: EndpointAddr,
-        clave: &str,
+        credencial: Credencial<'_>,
         quien: &Quien,
         esperando: impl FnOnce(),
     ) -> Result<SesionVisor, ErrorRed> {
@@ -100,7 +110,7 @@ impl Red {
             .await
             .map_err(|_| ErrorRed::NoResponde)?
             .map_err(|_| ErrorRed::NoResponde)?;
-        let resultado = negociar(&conexion, clave, quien, esperando).await;
+        let resultado = negociar(&conexion, credencial, quien, esperando).await;
         if resultado.is_err() {
             conexion.close(VarInt::from_u32(Motivo::Normal.codigo()), b"");
         }
@@ -110,56 +120,37 @@ impl Red {
 
 async fn negociar(
     conexion: &Connection,
-    clave: &str,
+    credencial: Credencial<'_>,
     quien: &Quien,
     esperando: impl FnOnce(),
 ) -> Result<SesionVisor, ErrorRed> {
     let (mut control, mut llega) = conexion.open_bi().await.map_err(|_| ErrorRed::Cortada)?;
     let _ = control.set_priority(10);
-    let mal = |_| ErrorRed::ClaveIncorrecta;
-    let aspirante = Aspirante::nuevo().map_err(mal)?;
-    let corto = |texto: &str| texto.chars().take(40).collect::<String>();
-    enviar(
-        &mut control,
-        &Negociacion::Saludo {
-            version: VERSION_PROTOCOLO,
-            nombre_equipo: corto(&quien.equipo),
-            usuario: corto(&quien.usuario),
-            a_pub: aspirante.a_pub(),
-        },
-        MAXIMO_NEGOCIACION,
-    )
-    .await?;
-
-    let Negociacion::Retos([reto_t, reto_p]) = siguiente(&mut llega, PLAZO).await? else {
-        return Err(ErrorRed::MensajeInvalido);
+    let cual = match credencial {
+        Credencial::Clave(clave) => {
+            Some(probar_clave(conexion, &mut control, &mut llega, clave, quien).await?)
+        }
+        Credencial::Permiso => {
+            enviar(
+                &mut control,
+                &Negociacion::PedirPermiso {
+                    version: VERSION_PROTOCOLO,
+                    nombre_equipo: corto(&quien.equipo),
+                    usuario: corto(&quien.usuario),
+                },
+                MAXIMO_NEGOCIACION,
+            )
+            .await?;
+            None
+        }
     };
-    let canal = exportar(conexion)?;
-    let (prueba_t, espera_t) = aspirante.responder(&reto_t, clave, &canal).map_err(mal)?;
-    let (prueba_p, espera_p) = aspirante.responder(&reto_p, clave, &canal).map_err(mal)?;
-    enviar(
-        &mut control,
-        &Negociacion::Pruebas([prueba_t, prueba_p]),
-        MAXIMO_NEGOCIACION,
-    )
-    .await?;
-
-    let Negociacion::ClaveCorrecta { cual, m2 } = siguiente(&mut llega, PLAZO).await? else {
-        return Err(ErrorRed::MensajeInvalido);
-    };
-    let espera = match cual {
-        CualClave::Temporal => espera_t,
-        CualClave::Permanente => espera_p,
-    };
-    // El anfitrión también tiene que demostrar que conoce la clave.
-    espera.comprobar(&m2).map_err(mal)?;
-
     let Negociacion::Esperando = siguiente(&mut llega, PLAZO).await? else {
         return Err(ErrorRed::MensajeInvalido);
     };
     esperando();
     match siguiente(&mut llega, Duration::from_secs(40)).await? {
         Negociacion::Aceptado { ancho, alto } => Ok(SesionVisor {
+            cual,
             conexion: conexion.clone(),
             control,
             control_llega: llega,
@@ -170,10 +161,70 @@ async fn negociar(
     }
 }
 
+fn corto(texto: &str) -> String {
+    texto.chars().take(40).collect()
+}
+
+async fn probar_clave(
+    conexion: &Connection,
+    control: &mut SendStream,
+    llega: &mut RecvStream,
+    clave: &str,
+    quien: &Quien,
+) -> Result<CualClave, ErrorRed> {
+    let mal = |_| ErrorRed::ClaveIncorrecta;
+    let aspirante = Aspirante::nuevo().map_err(mal)?;
+    enviar(
+        control,
+        &Negociacion::Saludo {
+            version: VERSION_PROTOCOLO,
+            nombre_equipo: corto(&quien.equipo),
+            usuario: corto(&quien.usuario),
+            a_pub: aspirante.a_pub(),
+        },
+        MAXIMO_NEGOCIACION,
+    )
+    .await?;
+    let Negociacion::Retos([reto_t, reto_p]) = siguiente(llega, PLAZO).await? else {
+        return Err(ErrorRed::MensajeInvalido);
+    };
+    let canal = exportar(conexion)?;
+    let (prueba_t, espera_t) = aspirante.responder(&reto_t, clave, &canal).map_err(mal)?;
+    let (prueba_p, espera_p) = aspirante.responder(&reto_p, clave, &canal).map_err(mal)?;
+    enviar(
+        control,
+        &Negociacion::Pruebas([prueba_t, prueba_p]),
+        MAXIMO_NEGOCIACION,
+    )
+    .await?;
+    let Negociacion::ClaveCorrecta { cual, m2 } = siguiente(llega, PLAZO).await? else {
+        return Err(ErrorRed::MensajeInvalido);
+    };
+    let espera = match cual {
+        CualClave::Temporal => espera_t,
+        CualClave::Permanente => espera_p,
+    };
+    // El anfitrión también tiene que demostrar que conoce la clave.
+    espera.comprobar(&m2).map_err(mal)?;
+    Ok(cual)
+}
+
 async fn siguiente(llega: &mut RecvStream, plazo: Duration) -> Result<Negociacion, ErrorRed> {
     match timeout(plazo, recibir(llega, MAXIMO_NEGOCIACION)).await {
         Ok(Ok(Negociacion::Rechazo(motivo))) => Err(ErrorRed::Rechazo(motivo)),
         Ok(otro) => otro,
         Err(_) => Err(ErrorRed::NoResponde),
     }
+}
+
+fn puerto_destino() -> u16 {
+    // Solo en desarrollo: probar dos copias sin molestar a la app abierta.
+    #[cfg(debug_assertions)]
+    if let Some(puerto) = std::env::var("MIREMOTO_PUERTO_DESTINO")
+        .ok()
+        .and_then(|p| p.parse().ok())
+    {
+        return puerto;
+    }
+    PUERTO
 }

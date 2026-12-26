@@ -5,7 +5,7 @@ use nucleo::{NumeroEquipo, acceso::Verificador};
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fs, path::PathBuf};
 
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const RECIENTES: usize = 6;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -24,8 +24,36 @@ pub struct Datos {
     /// Sin clave permanente guarda un verificador imposible.
     pub permanente: Verificador,
     pub hay_permanente: bool,
-    pub sin_preguntar: bool,
+    /// Preguntar aunque traigan la clave.
+    pub preguntar_siempre: bool,
     pub recientes: Vec<Reciente>,
+    /// Claves permanentes de otros equipos: destino y clave.
+    claves: Vec<(String, String)>,
+}
+
+/// Formato de las primeras pruebas, para no perder el número ni la llave.
+#[derive(Deserialize)]
+struct DatosV1 {
+    llave: [u8; 32],
+    numero: u32,
+    permanente: Verificador,
+    hay_permanente: bool,
+    _sin_preguntar: bool,
+    recientes: Vec<Reciente>,
+}
+
+impl From<DatosV1> for Datos {
+    fn from(v: DatosV1) -> Self {
+        Self {
+            llave: v.llave,
+            numero: v.numero,
+            permanente: v.permanente,
+            hay_permanente: v.hay_permanente,
+            preguntar_siempre: false,
+            recientes: v.recientes,
+            claves: vec![],
+        }
+    }
 }
 
 type Resultado<T> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -48,6 +76,7 @@ impl Datos {
                 let claro = secreto::desproteger(&bytes)?;
                 match claro.split_first() {
                     Some((&VERSION, resto)) => Ok(postcard::from_bytes(resto)?),
+                    Some((&1, resto)) => Ok(postcard::from_bytes::<DatosV1>(resto)?.into()),
                     _ => Err("Los datos son de otra versión de Mi Remoto".into()),
                 }
             }
@@ -59,7 +88,8 @@ impl Datos {
                     numero: NumeroEquipo::aleatorio()?.valor(),
                     permanente: Verificador::imposible()?,
                     hay_permanente: false,
-                    sin_preguntar: false,
+                    preguntar_siempre: false,
+                    claves: vec![],
                     recientes: vec![],
                 };
                 nuevos.guardar()?;
@@ -90,6 +120,25 @@ impl Datos {
         self.recientes.retain(|r| r.destino != reciente.destino);
         self.recientes.insert(0, reciente);
         self.recientes.truncate(RECIENTES);
+    }
+
+    pub fn clave_de(&self, destino: &str) -> Option<String> {
+        self.claves
+            .iter()
+            .find(|(d, _)| d == destino)
+            .map(|(_, clave)| clave.clone())
+    }
+
+    /// Con `None` la olvida.
+    pub fn guardar_clave(&mut self, destino: &str, clave: Option<&str>) {
+        self.claves.retain(|(d, _)| d != destino);
+        if let Some(clave) = clave {
+            self.claves.push((destino.to_owned(), clave.to_owned()));
+        }
+    }
+
+    pub fn olvidar_claves(&mut self) {
+        self.claves.clear();
     }
 }
 
@@ -140,7 +189,8 @@ mod tests {
             numero: 123_456_789,
             permanente: Verificador::imposible().unwrap(),
             hay_permanente: false,
-            sin_preguntar: false,
+            preguntar_siempre: false,
+            claves: vec![],
             recientes: vec![],
         };
         for n in [1, 2, 1, 3, 4, 5, 6, 7, 8] {
@@ -152,5 +202,12 @@ mod tests {
         }
         let orden: Vec<_> = datos.recientes.iter().map(|r| r.destino.as_str()).collect();
         assert_eq!(orden, ["8", "7", "6", "5", "4", "3"]);
+
+        datos.guardar_clave("a", Some("uno"));
+        datos.guardar_clave("a", Some("dos"));
+        assert_eq!(datos.clave_de("a").as_deref(), Some("dos"));
+        assert_eq!(datos.clave_de("b"), None);
+        datos.guardar_clave("a", None);
+        assert_eq!(datos.clave_de("a"), None);
     }
 }

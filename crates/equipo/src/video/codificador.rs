@@ -18,8 +18,7 @@ use windows::{
 };
 
 const CUADROS_POR_SEGUNDO: u32 = 60;
-const ANCHO_MAXIMO: u32 = 3840;
-const ALTO_MAXIMO: u32 = 2160;
+const MAXIMO: (u32, u32) = (3840, 2160);
 /// Texturas que se turnan mientras la tarjeta termina con las anteriores.
 const TURNOS: usize = 6;
 
@@ -43,7 +42,7 @@ pub struct Codificador {
 
 impl Codificador {
     pub fn nuevo(grafica: &Grafica, entrada: (u32, u32), bits: u32) -> Resultado<Self> {
-        let salida = ajustar(entrada);
+        let salida = ajustar(entrada, MAXIMO);
         let convertidor = Convertidor::nuevo(grafica, entrada, salida)?;
         let texturas = (0..TURNOS)
             .map(|_| convertidor.textura(DXGI_FORMAT_NV12))
@@ -200,7 +199,7 @@ impl Drop for Codificador {
 }
 
 /// Copia los bytes de una muestra.
-fn leer(muestra: &IMFSample) -> Resultado<Vec<u8>> {
+pub(super) fn leer(muestra: &IMFSample) -> Resultado<Vec<u8>> {
     // SAFETY: entre `Lock` y `Unlock` Windows garantiza `largo` bytes legibles.
     unsafe {
         let memoria = muestra.ConvertToContiguousBuffer()?;
@@ -212,10 +211,13 @@ fn leer(muestra: &IMFSample) -> Resultado<Vec<u8>> {
     }
 }
 
-/// Tamaño del video: par y no mayor que 4K, sin deformar la imagen.
-fn ajustar((ancho, alto): (u32, u32)) -> (u32, u32) {
+/// Tamaño del video: par y no mayor que el máximo, sin deformar la imagen.
+pub(super) fn ajustar(
+    (ancho, alto): (u32, u32),
+    (ancho_maximo, alto_maximo): (u32, u32),
+) -> (u32, u32) {
     let (a, b) = (u64::from(ancho.max(2)), u64::from(alto.max(2)));
-    let (ma, mb) = (u64::from(ANCHO_MAXIMO), u64::from(ALTO_MAXIMO));
+    let (ma, mb) = (u64::from(ancho_maximo), u64::from(alto_maximo));
     let (a, b) = if a <= ma && b <= mb {
         (a, b)
     } else if a * mb > b * ma {
@@ -311,45 +313,55 @@ fn preparar(
             let _ = poner(&ajustes, cual, valor);
         }
 
-        let tipo = |formato: &GUID| -> Resultado<IMFMediaType> {
-            let tipo = MFCreateMediaType()?;
-            tipo.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
-            tipo.SetGUID(&MF_MT_SUBTYPE, formato)?;
-            tipo.SetUINT64(&MF_MT_FRAME_SIZE, par(ancho, alto))?;
-            tipo.SetUINT64(&MF_MT_FRAME_RATE, par(CUADROS_POR_SEGUNDO, 1))?;
-            tipo.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, par(1, 1))?;
-            tipo.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
-            tipo.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
-            tipo.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
-            Ok(tipo)
-        };
-        let salida = tipo(&MFVideoFormat_H264)?;
+        let salida = tipo_video(&MFVideoFormat_H264, (ancho, alto), CUADROS_POR_SEGUNDO)?;
         salida.SetUINT32(&MF_MT_AVG_BITRATE, bits)?;
         salida.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)?;
         motor.SetOutputType(0, &salida, 0)?;
-        motor.SetInputType(0, &tipo(&MFVideoFormat_NV12)?, 0)?;
+        let entrada = tipo_video(&MFVideoFormat_NV12, (ancho, alto), CUADROS_POR_SEGUNDO)?;
+        motor.SetInputType(0, &entrada, 0)?;
         motor.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
         motor.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
         Ok(motor)
     }
 }
 
-fn poner(ajustes: &ICodecAPI, cual: &GUID, valor: VARIANT) -> Resultado<()> {
+/// Descripción de un video: formato, tamaño, cadencia y colores.
+pub(super) fn tipo_video(
+    formato: &GUID,
+    (ancho, alto): (u32, u32),
+    cadencia: u32,
+) -> Resultado<IMFMediaType> {
+    // SAFETY: objeto recién creado y valores simples.
+    unsafe {
+        let tipo = MFCreateMediaType()?;
+        tipo.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+        tipo.SetGUID(&MF_MT_SUBTYPE, formato)?;
+        tipo.SetUINT64(&MF_MT_FRAME_SIZE, par(ancho, alto))?;
+        tipo.SetUINT64(&MF_MT_FRAME_RATE, par(cadencia, 1))?;
+        tipo.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, par(1, 1))?;
+        tipo.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+        tipo.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
+        tipo.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
+        Ok(tipo)
+    }
+}
+
+pub(super) fn poner(ajustes: &ICodecAPI, cual: &GUID, valor: VARIANT) -> Resultado<()> {
     // SAFETY: ambos punteros son a variables vivas durante la llamada.
     unsafe { ajustes.SetValue(cual, &valor) }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::ajustar;
+    use super::{MAXIMO, ajustar};
 
     #[test]
     fn el_tamano_cabe_y_no_se_deforma() {
-        assert_eq!(ajustar((1920, 1080)), (1920, 1080));
-        assert_eq!(ajustar((2560, 1600)), (2560, 1600));
-        assert_eq!(ajustar((1367, 769)), (1366, 768));
-        assert_eq!(ajustar((7680, 4320)), (3840, 2160));
-        assert_eq!(ajustar((5120, 1440)), (3840, 1080));
-        assert_eq!(ajustar((2160, 3840)), (1214, 2160));
+        assert_eq!(ajustar((1920, 1080), MAXIMO), (1920, 1080));
+        assert_eq!(ajustar((2560, 1600), MAXIMO), (2560, 1600));
+        assert_eq!(ajustar((1367, 769), MAXIMO), (1366, 768));
+        assert_eq!(ajustar((7680, 4320), MAXIMO), (3840, 2160));
+        assert_eq!(ajustar((5120, 1440), MAXIMO), (3840, 1080));
+        assert_eq!(ajustar((2160, 3840), MAXIMO), (1214, 2160));
     }
 }

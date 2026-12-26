@@ -16,6 +16,10 @@ opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
 
+# Los colores del video sin tarjeta gráfica se calculan aquí.
+[profile.dev.package.equipo]
+opt-level = 3
+
 # Versión final: más pequeña y rápida, aunque tarde más en compilar.
 [profile.release]
 lto = true

@@ -9,13 +9,13 @@ use equipo::{
     administrador,
     mando::Mando,
     registro::{self, Anotacion},
-    video::{Captura, Codificador, Multimedia},
+    video::{Camara, Multimedia},
 };
 use nucleo::{
     acceso::Verificador,
     mensajes::{Control, Cuadro, CualClave, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo},
 };
-use red::{Decision, Portero, SesionAnfitrion, Suceso, Visitante, enviar, recibir};
+use red::{Decision, Entrada, Portero, SesionAnfitrion, Suceso, Visitante, enviar, recibir};
 use slint::{ComponentHandle, Weak};
 use std::{
     sync::{
@@ -112,18 +112,26 @@ impl Portero for Recepcion {
         let _ = registro::anotar(cual, &format!("{que}\n{}", ficha(visitante)));
     }
 
-    async fn decidir(&self, visitante: &Visitante, cual: CualClave) -> Decision {
+    async fn decidir(&self, visitante: &Visitante, entrada: Entrada) -> Decision {
         if !registro::disponible() {
             return Decision::Rechazar(Motivo::SinRegistro);
         }
-        let desatendido = cual == CualClave::Permanente && administrador::desatendido_activo();
-        let preguntar = !desatendido && !self.compartido.datos().sin_preguntar;
+        let desatendido =
+            entrada == Entrada::Clave(CualClave::Permanente) && administrador::desatendido_activo();
+        // Sin clave se pregunta siempre, sin excepción.
+        let preguntar = entrada == Entrada::Permiso
+            || (!desatendido && self.compartido.datos().preguntar_siempre);
         if preguntar && !self.preguntar(visitante).await {
             return Decision::Rechazar(Motivo::Rechazada);
         }
+        let como = match entrada {
+            Entrada::Clave(CualClave::Temporal) => "Entró con: clave temporal",
+            Entrada::Clave(CualClave::Permanente) => "Entró con: clave permanente",
+            Entrada::Permiso => "Entró con: autorización de la persona, sin clave",
+        };
         // Sin anotación no hay sesión.
         let texto = format!(
-            "Empieza una sesión.\n{}\n{}",
+            "Empieza una sesión.\n{}\n{como}\n{}",
             ficha(visitante),
             modo(!desatendido)
         );
@@ -173,7 +181,7 @@ struct Flujo {
     caudal: Mutex<Caudal>,
     completo: AtomicBool,
     fin: AtomicBool,
-    /// La tarjeta no pudo dar ni una imagen.
+    /// No se pudo sacar ni una imagen.
     sin_video: AtomicBool,
 }
 
@@ -245,10 +253,11 @@ fn filmar(flujo: &Flujo, cuadros: &mpsc::Sender<Cuadro>) {
     };
     let mut numero = 0;
     let mut fallos = 0;
+    let mut tarjeta_sirve = false;
     while !flujo.fin.load(Relaxed) {
         // Un error es normal al cambiar la resolución o bloquear la pantalla:
         // se vuelve a empezar.
-        if toma(flujo, cuadros, &mut numero).is_ok() {
+        if toma(flujo, cuadros, &mut numero, &mut tarjeta_sirve).is_ok() {
             return;
         }
         fallos += 1;
@@ -261,16 +270,18 @@ fn filmar(flujo: &Flujo, cuadros: &mpsc::Sender<Cuadro>) {
     }
 }
 
-fn toma(flujo: &Flujo, cuadros: &mpsc::Sender<Cuadro>, numero: &mut u32) -> equipo::Resultado<()> {
-    let mut captura = Captura::nueva()?;
+fn toma(
+    flujo: &Flujo,
+    cuadros: &mpsc::Sender<Cuadro>,
+    numero: &mut u32,
+    tarjeta_sirve: &mut bool,
+) -> equipo::Resultado<()> {
     let mut bits = flujo.caudal.lock().map_or(1_000_000, |c| c.bits());
-    let mut codificador =
-        Codificador::nuevo(&captura.grafica, (captura.ancho, captura.alto), bits)?;
-    let (ancho, alto) = codificador.tamano();
+    let mut camara = Camara::nueva(bits, *tarjeta_sirve)?;
+    let (ancho, alto) = camara.tamano();
     let mut repasos = 0;
     while !flujo.fin.load(Relaxed) {
-        let cambio = captura.esperar(16)?;
-        if cambio {
+        if camara.esperar()? {
             repasos = REPASOS;
         }
         let completo = flujo.completo.load(Relaxed);
@@ -286,15 +297,16 @@ fn toma(flujo: &Flujo, cuadros: &mpsc::Sender<Cuadro>, numero: &mut u32) -> equi
             std::thread::sleep(Duration::from_millis(1));
             continue;
         }
-        if quiere != bits && codificador.calidad(quiere).is_ok() {
+        if quiere != bits && camara.calidad(quiere).is_ok() {
             bits = quiere;
         }
         flujo.completo.store(false, Relaxed);
-        let comprimido = codificador.comprimir(captura.imagen(), completo)?;
+        let comprimido = camara.comprimir(completo)?;
         repasos = repasos.saturating_sub(1);
         let Some(comprimido) = comprimido else {
             continue;
         };
+        *tarjeta_sirve = camara.usa_tarjeta();
         *numero = numero.wrapping_add(1);
         if let Ok(mut caudal) = flujo.caudal.lock() {
             caudal.enviado(*numero, Instant::now());

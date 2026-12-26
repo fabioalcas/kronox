@@ -4,7 +4,7 @@
 use crate::acceso::{Prueba, Reto};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION_PROTOCOLO: u8 = 1;
+pub const VERSION_PROTOCOLO: u8 = 2;
 pub const ALPN: &[u8] = b"miremoto/1";
 pub const ETIQUETA_CANAL: &[u8] = b"EXPORTER-miremoto-srp";
 pub const PUERTO: u16 = 47820;
@@ -70,6 +70,12 @@ pub enum Negociacion {
         alto: u16,
     },
     Rechazo(Motivo),
+    /// Entrar sin clave: la persona frente al PC decide.
+    PedirPermiso {
+        version: u8,
+        nombre_equipo: String,
+        usuario: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

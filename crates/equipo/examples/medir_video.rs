@@ -1,56 +1,35 @@
-//! Mide el camino completo del video en este PC, sin red:
-//! capturar, comprimir, descomprimir. No guarda ninguna imagen.
-//! Uso: cargo run -p equipo --example medir_video
+//! Mide capturar y comprimir la pantalla de este PC, sin red. No guarda nada.
+//! Uso: cargo run --release -p equipo --example medir_video
+//! Con MIREMOTO_SIN_TARJETA=1 (sin --release) finge que no hay tarjeta.
 
-use equipo::video::*;
+use equipo::video::{Camara, Multimedia, PintorSimple};
 use std::time::{Duration, Instant};
 
 fn main() -> equipo::Resultado<()> {
     let _multimedia = Multimedia::encender()?;
-    let mut captura = Captura::nueva()?;
-    let mut codificador =
-        Codificador::nuevo(&captura.grafica, (captura.ancho, captura.alto), 20_000_000)?;
-    let (ancho, alto) = codificador.tamano();
-    println!(
-        "pantalla {}x{}, video {ancho}x{alto}, codificador «{}»",
-        captura.ancho, captura.alto, codificador.nombre
-    );
-    let otra = Grafica::principal()?;
-    let mut decodificador = Decodificador::nuevo(&otra, ancho, alto)?;
-    let (mut comprimir, mut descomprimir, mut bytes) = (vec![], vec![], 0);
-    let (mut entran, mut salen, mut imagenes) = (0, 0, 0);
+    let mut camara = Camara::nueva(8_000_000, false)?;
+    let (ancho, alto) = camara.tamano();
+    println!("video {ancho}x{alto}, tarjeta: {}", camara.usa_tarjeta());
+    let mut pintor = PintorSimple::nuevo(ancho, alto)?;
+    let (mut tiempos, mut vuelta) = (vec![], vec![]);
+    let (mut entran, mut imagenes, mut bytes) = (0, 0, 0);
     let fin = Instant::now() + Duration::from_secs(5);
     while Instant::now() < fin {
-        captura.esperar(16)?;
+        camara.esperar()?;
         let inicio = Instant::now();
         entran += 1;
-        if entran == 100 {
-            codificador.calidad(5_000_000)?;
-        }
-        let Some(cuadro) = codificador.comprimir(captura.imagen(), entran % 120 == 1)? else {
-            continue;
-        };
-        comprimir.push(inicio.elapsed());
-        salen += 1;
-        bytes += cuadro.datos.len();
-        let inicio = Instant::now();
-        if decodificador.descomprimir(&cuadro.datos)?.is_some() {
-            imagenes += 1;
-            descomprimir.push(inicio.elapsed());
+        if let Some(cuadro) = camara.comprimir(entran % 60 == 1)? {
+            tiempos.push(inicio.elapsed());
+            bytes += cuadro.datos.len();
+            let inicio = Instant::now();
+            imagenes += usize::from(pintor.descomprimir(&cuadro.datos)?);
+            vuelta.push(inicio.elapsed());
         }
     }
-    println!(
-        "entran {entran}, salen {salen}, imagenes {imagenes}, {} KB",
-        bytes / 1024
-    );
-    for (nombre, mut tiempos) in [("comprimir", comprimir), ("descomprimir", descomprimir)] {
+    println!("entran {entran}, imagenes {imagenes}, {} KB", bytes / 1024);
+    for (nombre, mut tiempos) in [("comprimir", tiempos), ("procesador descomprime", vuelta)] {
         tiempos.sort();
-        if let (Some(medio), Some(peor)) = (
-            tiempos.get(tiempos.len() / 2),
-            tiempos.get(tiempos.len() * 95 / 100),
-        ) {
-            println!("{nombre}: normal {medio:?}, 95 % por debajo de {peor:?}");
-        }
+        println!("{nombre}: normal {:?}", tiempos.get(tiempos.len() / 2));
     }
     Ok(())
 }

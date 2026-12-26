@@ -8,7 +8,7 @@ App propia de escritorio remoto de Fabio. Un solo programa para Windows que sirv
 - **Interfaz de Windows:** Slint, con su licencia gratuita (Royalty-free). Esa licencia exige dar crédito a Slint: muéstralo en la pantalla «Acerca de».
 - **Red (desde la fase 1):** iroh, que une equipos por su llave con QUIC, abre paso en los routers y usa relés de reserva. Si los equipos se ven por la red local o por Tailscale, iroh usa ese camino. Nada de BitTorrent.
 - **Directorio de números (fase 2):** Cloudflare Workers, plan gratuito. Solo traduce el número de 9 cifras a la llave del equipo.
-- **Video (fase 1):** captura con DXGI Desktop Duplication y H.264 por la tarjeta gráfica (Media Foundation: NVENC, AMF o Quick Sync) en modo de baja latencia: cada cuadro sale apenas se captura.
+- **Video (fase 1):** captura con DXGI Desktop Duplication y H.264 por la tarjeta gráfica (Media Foundation: NVENC, AMF o Quick Sync) en modo de baja latencia: cada cuadro sale apenas se captura. La tarjeta gráfica no es obligatoria: si no hay o no sirve, el procesador hace la captura y el H.264 que ya trae Windows, a menos cuadros por segundo.
 - **Android (fase 4):** pantalla en Kotlin y el mismo núcleo de Rust para red y cifrado.
 
 ## Reglas de trabajo
@@ -20,7 +20,7 @@ App propia de escritorio remoto de Fabio. Un solo programa para Windows que sirv
 5. Nunca guardes contraseñas, llaves, tokens ni correos personales en el repositorio.
 6. No instales nada en la PC de Fabio sin decirle antes qué es, para qué sirve y el comando, y esperar su sí.
 7. La app no abre puertos de entrada en internet: solo hace conexiones de salida.
-8. Toda conexión entrante la acepta la persona frente al PC, salvo el acceso desatendido que un administrador active a propósito (ver «Acceso desatendido»).
+8. Para entrar hace falta la clave correcta o que la persona frente al PC acepte. Nunca se entra sin una de las dos. Entrar sin barra visible solo es posible con el acceso desatendido que un administrador active a propósito (ver «Acceso desatendido»).
 9. Commits pequeños con mensajes en español que digan qué cambió. Sube los cambios al repositorio `mi-remoto` de Fabio.
 10. Usa solo dependencias con licencia compatible (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, BSL-1.0) y la licencia gratuita de Slint. Nada de código AGPL o GPL, como el de RustDesk, salvo que Fabio lo apruebe.
 
@@ -28,9 +28,11 @@ App propia de escritorio remoto de Fabio. Un solo programa para Windows que sirv
 
 - **Clave temporal:** se genera sola al abrir (10 caracteres, segura, fácil de leer) y se muestra en la pantalla principal. Botón **Regenerar** al lado para cambiarla cuando se quiera; eso no corta la sesión en curso.
 - **Clave permanente:** opcional, en **Ajustes → Acceso a este equipo**. Se puede usar sola o junto con la temporal. No se guarda tal cual: se guarda su verificador (SRP) protegido con DPAPI de Windows. Si pide una permanente corta, avisa que sea larga.
-- **Al conectar, dos modos de aprobación**, en Ajustes:
-  - **Preguntar (por defecto):** el usuario ve un aviso «Fulano quiere conectarse» y pulsa Aceptar o Rechazar. Si no acepta en 30 segundos, se rechaza. Quien entra siempre necesita además la clave.
-  - **Sin preguntar:** entra directo con la clave, sin aviso al usuario.
+- **Al pulsar Conectar** sale una ventana que pide la clave, con dos caminos:
+  - **Entrar:** con la clave correcta se entra directo, sin que nadie acepte. La otra persona ve la barra «Fulano está conectado».
+  - **Pedir autorización:** sin clave. A la otra persona le sale «Fulano quiere conectarse» y pulsa Aceptar o Rechazar. Si no acepta en 30 segundos, se rechaza.
+- **Guardar la clave:** opción en esa ventana, solo para la permanente. La temporal nunca se guarda. Queda protegida con DPAPI; si deja de servir, se olvida y se vuelve a pedir. En Ajustes se pueden olvidar todas.
+- **Preguntarme siempre:** opción en Ajustes, apagada por defecto. Con ella, además de la clave, la persona acepta cada conexión.
 
 ## Acceso desatendido y sin aviso
 

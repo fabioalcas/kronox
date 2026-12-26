@@ -17,7 +17,7 @@ pub async fn mirar(mut sesion: SesionVisor, nombre: &str) -> Result<(), String> 
     })
     .await
     .map_err(|_| "No se pudo abrir la ventana.".to_owned())?
-    .map_err(|e| format!("Tu tarjeta gráfica no pudo mostrar el video: {e}"))?;
+    .map_err(|e| format!("Este equipo no pudo mostrar el video: {e}"))?;
 
     let conexion = sesion.conexion.clone();
     let ver = async {
