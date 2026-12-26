@@ -15,7 +15,7 @@ export class Directorio extends DurableObject<Env> {
   #reglas: Reglas;
   /** Dato al azar que cambia solo; con él se mezcla la fuente. */
   #azar = crypto.randomUUID();
-  #despierto: ReturnType<typeof setTimeout> | undefined;
+  #despierto: ReturnType<typeof setTimeout> | null = null;
 
   constructor(estado: DurableObjectState, env: Env) {
     super(estado, env);

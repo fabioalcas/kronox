@@ -79,9 +79,10 @@
 - Otra llave no pudo registrar, refrescar ni borrar un número ajeno.
 - Con un programa nuevo, Windows no preguntó por el firewall. Con un puerto fijo sí preguntaba.
 - Un usuario normal puede anotar en el registro general.
+- El directorio, en el motor real de Cloudflare pero dentro de este PC: conexión completa por número, freno tras 20 números inexistentes y una tabla con solo `numero`, `llave` y `visto`.
 
 ### Pendiente
-- Probar el directorio en el motor real de Cloudflare y publicarlo (lo publica Fabio).
+- Publicar el directorio en Cloudflare (lo publica Fabio).
 - Poner su dirección dentro de la app, para no escribirla en cada equipo.
 - Probar entre dos redes distintas, por ejemplo con datos móviles.
 

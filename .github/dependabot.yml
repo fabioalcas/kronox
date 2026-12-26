@@ -7,6 +7,13 @@ updates:
     groups:
       cargo-menores:
         update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /directorio
+    schedule:
+      interval: weekly
+    groups:
+      directorio:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
