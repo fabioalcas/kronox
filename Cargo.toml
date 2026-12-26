@@ -1,12 +1,20 @@
 [workspace]
 resolver = "3"
-members = ["crates/nucleo", "crates/escritorio"]
+members = ["crates/nucleo", "crates/red", "crates/escritorio"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
 publish = false
+
+# Las cuentas de la clave son muy lentas sin optimizar, también en las pruebas.
+[profile.dev.package.num-bigint]
+opt-level = 3
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
 
 # Versión final: más pequeña y rápida, aunque tarde más en compilar.
 [profile.release]

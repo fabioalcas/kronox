@@ -1,0 +1,201 @@
+//! Mensajes que viajan entre equipos. Ver docs/protocolo.md.
+//! El orden de las opciones y de los campos es parte del protocolo.
+
+use crate::acceso::{Prueba, Reto};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+pub const VERSION_PROTOCOLO: u8 = 1;
+pub const ALPN: &[u8] = b"miremoto/1";
+pub const ETIQUETA_CANAL: &[u8] = b"EXPORTER-miremoto-srp";
+pub const PUERTO: u16 = 47820;
+
+pub const MAXIMO_NEGOCIACION: usize = 4 * 1024;
+pub const MAXIMO_CONTROL: usize = 64 * 1024;
+pub const MAXIMO_VIDEO: usize = 8 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CualClave {
+    Temporal,
+    Permanente,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Motivo {
+    Normal,
+    VersionDistinta,
+    ClaveIncorrecta,
+    Rechazada,
+    Ocupado,
+    HayQueEsperar { segundos: u32 },
+    MensajeInvalido,
+    SinRegistro,
+}
+
+impl Motivo {
+    /// Código con que se cierra la conexión.
+    pub fn codigo(self) -> u32 {
+        match self {
+            Self::Normal => 0,
+            Self::VersionDistinta => 1,
+            Self::ClaveIncorrecta => 2,
+            Self::Rechazada => 3,
+            Self::Ocupado => 4,
+            Self::HayQueEsperar { .. } => 5,
+            Self::MensajeInvalido => 6,
+            Self::SinRegistro => 7,
+        }
+    }
+}
+
+/// Mensajes de antes de aceptar la sesión.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Negociacion {
+    Saludo {
+        version: u8,
+        nombre_equipo: String,
+        usuario: String,
+        a_pub: Vec<u8>,
+    },
+    Retos([Reto; 2]),
+    Pruebas([Prueba; 2]),
+    ClaveCorrecta {
+        cual: CualClave,
+        m2: [u8; 32],
+    },
+    Esperando,
+    Aceptado {
+        ancho: u16,
+        alto: u16,
+    },
+    Rechazo(Motivo),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BotonRaton {
+    Izquierdo,
+    Derecho,
+    Medio,
+    Atras,
+    Adelante,
+}
+
+/// Mensajes de control de una sesión aceptada.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Control {
+    Mover {
+        x: u16,
+        y: u16,
+    },
+    Boton {
+        cual: BotonRaton,
+        pulsado: bool,
+    },
+    Rueda {
+        vertical: i16,
+        horizontal: i16,
+    },
+    Tecla {
+        codigo: u16,
+        extendida: bool,
+        pulsada: bool,
+    },
+    SoltarTodo,
+    Visto {
+        numero: u32,
+    },
+    CuadroCompleto,
+    Adios(Motivo),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cuadro {
+    pub numero: u32,
+    pub completo: bool,
+    pub ancho: u16,
+    pub alto: u16,
+    pub datos: Vec<u8>,
+}
+
+/// Largo (u32) y mensaje, listo para enviar.
+pub fn codificar<T: Serialize>(mensaje: &T, maximo: usize) -> Option<Vec<u8>> {
+    let mut bytes = postcard::to_extend(mensaje, vec![0; 4]).ok()?;
+    let largo = bytes.len() - 4;
+    if largo > maximo {
+        return None;
+    }
+    bytes[..4].copy_from_slice(&u32::try_from(largo).ok()?.to_le_bytes());
+    Some(bytes)
+}
+
+/// Lee un mensaje ya separado. No acepta bytes sobrantes.
+pub fn decodificar<T: DeserializeOwned>(bytes: &[u8]) -> Option<T> {
+    match postcard::take_from_bytes(bytes) {
+        Ok((mensaje, [])) => Some(mensaje),
+        _ => None,
+    }
+}
+
+/// Texto que dice el otro equipo: sin caracteres raros y corto, para que no
+/// pueda falsear avisos ni líneas del registro.
+pub fn limpiar(texto: &str) -> String {
+    let limpio: String = texto
+        .chars()
+        .filter(|c| c.is_alphanumeric() || " -_.@".contains(*c))
+        .take(40)
+        .collect();
+    let limpio = limpio.trim();
+    if limpio.is_empty() {
+        "Sin nombre".into()
+    } else {
+        limpio.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ida_y_vuelta() {
+        let control = Control::Rueda {
+            vertical: -120,
+            horizontal: 0,
+        };
+        let bytes = codificar(&control, MAXIMO_CONTROL).unwrap();
+        assert_eq!(
+            u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize,
+            bytes.len() - 4
+        );
+        assert_eq!(decodificar(&bytes[4..]), Some(control));
+    }
+
+    #[test]
+    fn rechaza_basura_sobrantes_y_excesos() {
+        assert_eq!(decodificar::<Control>(&[200, 1, 2]), None);
+        assert_eq!(decodificar::<Control>(&[]), None);
+        let mut bytes = codificar(&Control::SoltarTodo, MAXIMO_CONTROL).unwrap();
+        bytes.push(0);
+        assert_eq!(decodificar::<Control>(&bytes[4..]), None);
+        // Dice que trae muchísimos datos, pero no los trae.
+        assert_eq!(
+            decodificar::<Cuadro>(&[1, 1, 1, 1, 255, 255, 255, 255, 15]),
+            None
+        );
+        let grande = Cuadro {
+            numero: 1,
+            completo: true,
+            ancho: 1,
+            alto: 1,
+            datos: vec![0; 100],
+        };
+        assert!(codificar(&grande, 50).is_none());
+    }
+
+    #[test]
+    fn limpia_nombres_tramposos() {
+        assert_eq!(limpiar("PC-Fabio\r\n\u{202e}<b>"), "PC-Fabiob");
+        assert_eq!(limpiar("Portátil de casa"), "Portátil de casa");
+        assert_eq!(limpiar("\u{0}\n"), "Sin nombre");
+        assert_eq!(limpiar(&"a".repeat(500)).len(), 40);
+    }
+}

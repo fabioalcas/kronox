@@ -1,0 +1,86 @@
+//! Presentación por TCP: qué llave tiene el equipo de una dirección.
+//! No es secreta ni de fiar por sí sola; la confirma la prueba de la clave.
+
+use crate::{ErrorRed, permitida};
+use iroh::EndpointId;
+use nucleo::{NumeroEquipo, mensajes::VERSION_PROTOCOLO};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    sync::Semaphore,
+    time::timeout,
+};
+
+const MARCA: &[u8; 8] = b"MIREMOTO";
+const LARGO: usize = 45;
+const PACIENCIA: Duration = Duration::from_secs(4);
+
+fn escribir(id: EndpointId, numero: NumeroEquipo) -> [u8; LARGO] {
+    let mut bytes = [0; LARGO];
+    bytes[..8].copy_from_slice(MARCA);
+    bytes[8] = VERSION_PROTOCOLO;
+    bytes[9..41].copy_from_slice(id.as_bytes());
+    bytes[41..].copy_from_slice(&numero.valor().to_be_bytes());
+    bytes
+}
+
+fn leer(bytes: &[u8; LARGO]) -> Result<EndpointId, ErrorRed> {
+    let llave: [u8; 32] = bytes[9..41]
+        .try_into()
+        .map_err(|_| ErrorRed::MensajeInvalido)?;
+    if &bytes[..8] != MARCA {
+        return Err(ErrorRed::MensajeInvalido);
+    }
+    // La versión se compara en el saludo, que da un mensaje claro.
+    EndpointId::from_bytes(&llave).map_err(|_| ErrorRed::MensajeInvalido)
+}
+
+pub async fn servir(oyente: TcpListener, id: EndpointId, numero: NumeroEquipo) {
+    let tarjeta = escribir(id, numero);
+    let turnos = Arc::new(Semaphore::new(16));
+    loop {
+        let Ok((mut cliente, origen)) = oyente.accept().await else {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            continue;
+        };
+        let Ok(turno) = turnos.clone().try_acquire_owned() else {
+            continue;
+        };
+        if !permitida(origen.ip()) {
+            continue;
+        }
+        tokio::spawn(async move {
+            let _ = timeout(PACIENCIA, async {
+                cliente.write_all(&tarjeta).await?;
+                cliente.shutdown().await
+            })
+            .await;
+            drop(turno);
+        });
+    }
+}
+
+/// Pregunta la llave a una dirección o nombre. Prueba todas las que resuelva.
+pub async fn preguntar(equipo: &str, puerto: u16) -> Result<(EndpointId, SocketAddr), ErrorRed> {
+    let direcciones = timeout(PACIENCIA, tokio::net::lookup_host((equipo, puerto)))
+        .await
+        .map_err(|_| ErrorRed::NoEncontrado)?
+        .map_err(|_| ErrorRed::NoEncontrado)?;
+    let mut error = ErrorRed::NoEncontrado;
+    for direccion in direcciones.filter(|d| permitida(d.ip())) {
+        let intento = timeout(PACIENCIA, async {
+            let mut bytes = [0; LARGO];
+            TcpStream::connect(direccion)
+                .await?
+                .read_exact(&mut bytes)
+                .await?;
+            std::io::Result::Ok(bytes)
+        });
+        match intento.await {
+            Ok(Ok(bytes)) => return leer(&bytes).map(|id| (id, direccion)),
+            _ => error = ErrorRed::NoResponde,
+        }
+    }
+    Err(error)
+}

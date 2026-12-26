@@ -1,0 +1,218 @@
+//! Dos equipos simulados en este PC hablan entre sí por la red de verdad.
+
+use nucleo::{
+    NumeroEquipo,
+    acceso::Verificador,
+    mensajes::{Control, Cuadro, CualClave, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo},
+};
+use red::{
+    AjustesRed, Decision, Destino, ErrorRed, Portero, Quien, Red, SesionAnfitrion, Suceso,
+    Visitante, enviar, recibir,
+};
+use std::sync::{Arc, Mutex};
+
+const TEMPORAL: &str = "vpPQFix2Xv";
+const PERMANENTE: &str = "una clave larga de verdad";
+
+struct Prueba {
+    claves: [Verificador; 2],
+    decision: Decision,
+    decididas: Mutex<Vec<(String, CualClave)>>,
+    sucesos: Mutex<Vec<Suceso>>,
+    cambios: Mutex<u32>,
+}
+
+impl Portero for Prueba {
+    fn verificadores(&self) -> [Verificador; 2] {
+        self.claves.clone()
+    }
+    fn cambiar_clave(&self) {
+        *self.cambios.lock().unwrap() += 1;
+    }
+    fn registrar(&self, _: &Visitante, suceso: Suceso) {
+        self.sucesos.lock().unwrap().push(suceso);
+    }
+    async fn decidir(&self, visitante: &Visitante, cual: CualClave) -> Decision {
+        assert!(red::permitida(visitante.direccion));
+        self.decididas
+            .lock()
+            .unwrap()
+            .push((visitante.equipo.clone(), cual));
+        self.decision
+    }
+    async fn sesion(&self, mut sesion: SesionAnfitrion) -> Motivo {
+        let cuadro = Cuadro {
+            numero: 7,
+            completo: true,
+            ancho: 1920,
+            alto: 1080,
+            datos: vec![5; 300_000],
+        };
+        enviar(&mut sesion.video, &cuadro, MAXIMO_VIDEO)
+            .await
+            .unwrap();
+        // Devuelve lo que llegue, como un eco.
+        while let Ok(control) = recibir::<Control>(&mut sesion.control_llega, MAXIMO_CONTROL).await
+        {
+            if let Control::Adios(motivo) = control {
+                return motivo;
+            }
+            enviar(&mut sesion.control, &control, MAXIMO_CONTROL)
+                .await
+                .unwrap();
+        }
+        Motivo::Normal
+    }
+}
+
+fn portero(decision: Decision) -> Arc<Prueba> {
+    Arc::new(Prueba {
+        claves: [TEMPORAL, PERMANENTE].map(|c| Verificador::nuevo(c).unwrap()),
+        decision,
+        decididas: Mutex::default(),
+        sucesos: Mutex::default(),
+        cambios: Mutex::default(),
+    })
+}
+
+async fn equipo(semilla: u8) -> Arc<Red> {
+    Arc::new(
+        Red::iniciar(AjustesRed {
+            llave: [semilla; 32],
+            numero: NumeroEquipo::try_from(200_000_000 + u32::from(semilla)).unwrap(),
+            puerto: 0,
+        })
+        .await
+        .unwrap(),
+    )
+}
+
+async fn anfitrion(semilla: u8, portero: Arc<Prueba>) -> Arc<Red> {
+    let red = equipo(semilla).await;
+    let copia = red.clone();
+    tokio::spawn(async move { copia.atender(portero).await });
+    red
+}
+
+fn quien() -> Quien {
+    Quien {
+        equipo: "PC\nde prueba".into(),
+        usuario: "fabio".into(),
+    }
+}
+
+const ACEPTAR: Decision = Decision::Aceptar {
+    ancho: 1920,
+    alto: 1080,
+};
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sesion_completa_con_las_dos_claves() {
+    let portero = portero(ACEPTAR);
+    let red_a = anfitrion(1, portero.clone()).await;
+    let red_v = equipo(2).await;
+    for clave in [TEMPORAL, PERMANENTE] {
+        let mut sesion = red_v
+            .conectar_a_puerto("127.0.0.1", red_a.puerto(), clave, &quien(), || {})
+            .await
+            .unwrap();
+        assert_eq!((sesion.ancho, sesion.alto), (1920, 1080));
+        let mut video = sesion.conexion.accept_uni().await.unwrap();
+        let cuadro: Cuadro = recibir(&mut video, MAXIMO_VIDEO).await.unwrap();
+        assert_eq!(cuadro.datos.len(), 300_000);
+        let tecla = Control::Tecla {
+            codigo: 30,
+            extendida: false,
+            pulsada: true,
+        };
+        enviar(&mut sesion.control, &tecla, MAXIMO_CONTROL)
+            .await
+            .unwrap();
+        let eco: Control = recibir(&mut sesion.control_llega, MAXIMO_CONTROL)
+            .await
+            .unwrap();
+        assert_eq!(eco, tecla);
+        enviar(
+            &mut sesion.control,
+            &Control::Adios(Motivo::Normal),
+            MAXIMO_CONTROL,
+        )
+        .await
+        .unwrap();
+        sesion.conexion.closed().await;
+        // Espera a que el anfitrión libere el turno.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        *portero.decididas.lock().unwrap(),
+        [
+            ("PCde prueba".to_owned(), CualClave::Temporal),
+            ("PCde prueba".to_owned(), CualClave::Permanente)
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn clave_mala_nunca_pregunta_y_frena() {
+    let portero = portero(ACEPTAR);
+    let red_a = anfitrion(3, portero.clone()).await;
+    let red_v = equipo(4).await;
+    let probar = async |clave| {
+        red_v
+            .conectar_a_puerto("127.0.0.1", red_a.puerto(), clave, &quien(), || {
+                panic!("no debe llegar a la aprobación")
+            })
+            .await
+            .err()
+    };
+    for _ in 0..5 {
+        assert_eq!(
+            probar("mala").await,
+            Some(ErrorRed::Rechazo(Motivo::ClaveIncorrecta))
+        );
+    }
+    // Ni con la clave buena se entra durante la espera.
+    assert!(matches!(
+        probar(TEMPORAL).await,
+        Some(ErrorRed::Rechazo(Motivo::HayQueEsperar { segundos: 1..=6 }))
+    ));
+    assert!(portero.decididas.lock().unwrap().is_empty());
+    assert_eq!(portero.sucesos.lock().unwrap().len(), 5);
+    assert_eq!(*portero.cambios.lock().unwrap(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn la_persona_puede_rechazar() {
+    let portero = portero(Decision::Rechazar(Motivo::Rechazada));
+    let red_a = anfitrion(5, portero.clone()).await;
+    let red_v = equipo(6).await;
+    let error = red_v
+        .conectar_a_puerto("127.0.0.1", red_a.puerto(), TEMPORAL, &quien(), || {})
+        .await
+        .err();
+    assert_eq!(error, Some(ErrorRed::Rechazo(Motivo::Rechazada)));
+    assert_eq!(
+        *portero.sucesos.lock().unwrap(),
+        [Suceso::Rechazada(Motivo::Rechazada)]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn se_encuentran_por_numero() {
+    let _red_a = anfitrion(7, portero(ACEPTAR)).await;
+    let red_v = equipo(8).await;
+    let destino = Destino::leer("200 000 007").unwrap();
+    red_v
+        .conectar(&destino, TEMPORAL, &quien(), || {})
+        .await
+        .map(|_| ())
+        .unwrap();
+    let nadie = Destino::leer("200 000 099").unwrap();
+    assert_eq!(
+        red_v
+            .conectar(&nadie, TEMPORAL, &quien(), || {})
+            .await
+            .err(),
+        Some(ErrorRed::NoEncontrado)
+    );
+}

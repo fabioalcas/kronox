@@ -1,10 +1,14 @@
 //! Núcleo de Mi Remoto: lo que comparten todas las versiones de la app.
 #![forbid(unsafe_code)]
 
+pub mod acceso;
 mod clave;
+mod freno;
+pub mod mensajes;
 mod numero;
 
 pub use clave::ClaveTemporal;
+pub use freno::Freno;
 pub use numero::{ErrorNumero, NumeroEquipo};
 
 /// Error al pedir números al azar al sistema.
