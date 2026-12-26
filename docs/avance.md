@@ -47,7 +47,8 @@
 - Fingiendo que no hay tarjeta, a 2560 × 1440: comprimir un cuadro tarda unos 8 ms y descomprimirlo unos 10 ms. Clave incorrecta, guardar la clave, entrar con la guardada y pedir autorización funcionan.
 
 ### Primera prueba entre dos equipos (2026-12-26)
-- Falló: `pc-pruebas` no pudo enviar su pantalla porque la app exigía una tarjeta gráfica. Corregido; falta repetir la prueba.
+- Falló: `pc-pruebas` no pudo enviar su pantalla porque la app exigía una tarjeta gráfica. Corregido.
+- Segundo intento: falló otra vez, sin decir la causa. Se halló un error: si la tarjeta arrancaba pero no comprimía, nunca se pasaba al procesador. Corregido, y ahora el mensaje dice qué paso falló. Falta repetir la prueba.
 
 ### Pendiente
 - Probarla entre dos equipos de verdad: imagen, posición del ratón, escribir, aceptar, rechazar y registro.

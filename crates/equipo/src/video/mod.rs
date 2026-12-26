@@ -7,7 +7,7 @@ mod convertidor;
 mod decodificador;
 mod simple;
 
-pub use camara::Camara;
+pub use camara::{Camara, Fallo, Medio};
 pub use captura::Captura;
 pub use codificador::{Codificador, Comprimido};
 pub use convertidor::Convertidor;
@@ -132,5 +132,15 @@ fn par(alto: u32, bajo: u32) -> u64 {
 
 /// Solo en desarrollo: finge que no hay tarjeta gráfica.
 pub(crate) fn sin_tarjeta() -> bool {
-    cfg!(debug_assertions) && std::env::var_os("MIREMOTO_SIN_TARJETA").is_some()
+    fingir().is_some()
+}
+
+/// Solo en desarrollo, qué fallo fingir: con `tarde`, la tarjeta arranca pero
+/// no comprime; con `nada`, tampoco sirve el procesador.
+fn fingir() -> Option<String> {
+    if cfg!(debug_assertions) {
+        std::env::var("MIREMOTO_SIN_TARJETA").ok()
+    } else {
+        None
+    }
 }

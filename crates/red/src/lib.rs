@@ -70,9 +70,7 @@ impl fmt::Display for ErrorRed {
                     return write!(f, "Demasiados intentos. Espera {segundos} segundos.");
                 }
                 Motivo::SinRegistro => "Ese equipo todavía no está preparado para recibir.",
-                Motivo::SinVideo => {
-                    "Ese equipo no pudo enviar su pantalla. Revisa que no esté bloqueado."
-                }
+                Motivo::SinVideo => "Ese equipo no pudo enviar su pantalla. Detalle:",
                 _ => "La conexión terminó.",
             },
         };

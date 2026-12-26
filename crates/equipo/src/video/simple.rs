@@ -21,8 +21,6 @@ use windows::{
     core::Interface,
 };
 
-const ANCHO_MAXIMO: u32 = 2560;
-const ALTO_MAXIMO: u32 = 1440;
 const CUADROS_POR_SEGUNDO: u32 = 30;
 /// Más calidad que esta cansa al procesador sin que se note.
 const BITS_MAXIMO: u32 = 8_000_000;
@@ -41,14 +39,14 @@ pub struct CapturaSimple {
 }
 
 impl CapturaSimple {
-    pub fn nueva() -> Resultado<Self> {
+    pub fn nueva(maximo: (u32, u32)) -> Resultado<Self> {
         // SAFETY: cada objeto se comprueba y lo suelta `drop`. `puntos` es de
         // `dibujo`, vive lo mismo que él y mide ancho × alto × 4 bytes.
         unsafe {
             let origen = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
             let (ancho, alto) = super::codificador::ajustar(
                 (origen.0.max(2) as u32, origen.1.max(2) as u32),
-                (ANCHO_MAXIMO, ALTO_MAXIMO),
+                maximo,
             );
             let mut nueva = Self {
                 pantalla: GetDC(None),
@@ -173,9 +171,21 @@ pub struct CodificadorSimple {
 impl CodificadorSimple {
     pub fn nuevo(ancho: u32, alto: u32, bits: u32) -> Resultado<Self> {
         let bits = bits.min(BITS_MAXIMO);
-        let motor = buscar()?;
+        let mut error = windows::core::Error::from(MF_E_TOPO_CODEC_NOT_FOUND);
+        // Puede haber varios instalados: se usa el primero que acepte.
+        for activador in buscar()? {
+            match Self::con(&activador, ancho, alto, bits) {
+                Ok(codificador) => return Ok(codificador),
+                Err(e) => error = e,
+            }
+        }
+        Err(error)
+    }
+
+    fn con(activador: &IMFActivate, ancho: u32, alto: u32, bits: u32) -> Resultado<Self> {
         // SAFETY: objetos válidos y variables locales.
         unsafe {
+            let motor: IMFTransform = activador.ActivateObject()?;
             let ajustes: ICodecAPI = motor.cast()?;
             for (cual, valor) in [
                 (
@@ -223,7 +233,8 @@ impl CodificadorSimple {
             return Err(E_FAIL.into());
         }
         a_nv12(imagen, self.ancho, self.alto, &mut self.nv12);
-        if completo {
+        // El primero siempre sale completo, sin pedirlo.
+        if completo && self.numero > 0 {
             poner(
                 &self.ajustes,
                 &CODECAPI_AVEncVideoForceKeyFrame,
@@ -240,7 +251,7 @@ impl CodificadorSimple {
         }
         self.numero += 1;
         let mut listo: Option<Comprimido> = None;
-        while let Some(muestra) = sacar(&self.motor, || Err(E_FAIL.into()))? {
+        while let Some(muestra) = sacar(&self.motor, || self.aceptar_cambio())? {
             // SAFETY: consulta sobre una muestra válida.
             let clave = unsafe { muestra.GetUINT32(&MFSampleExtension_CleanPoint) };
             let datos = leer(&muestra)?;
@@ -253,9 +264,18 @@ impl CodificadorSimple {
         }
         Ok(listo)
     }
+
+    /// El motor afinó el formato de salida: se acepta el que propone.
+    fn aceptar_cambio(&self) -> Resultado<()> {
+        // SAFETY: consultas sobre un objeto válido.
+        unsafe {
+            let tipo = self.motor.GetOutputAvailableType(0, 0)?;
+            self.motor.SetOutputType(0, &tipo, 0)
+        }
+    }
 }
 
-fn buscar() -> Resultado<IMFTransform> {
+fn buscar() -> Resultado<Vec<IMFActivate>> {
     let salida = MFT_REGISTER_TYPE_INFO {
         guidMajorType: MFMediaType_Video,
         guidSubtype: MFVideoFormat_H264,
@@ -272,14 +292,11 @@ fn buscar() -> Resultado<IMFTransform> {
             &mut lista,
             &mut cuantos,
         )?;
-        let todos: Vec<_> = (0..cuantos as usize)
+        let todos = (0..cuantos as usize)
             .filter_map(|i| lista.add(i).read())
             .collect();
         CoTaskMemFree(Some(lista as *const _));
-        todos
-            .first()
-            .ok_or(MF_E_TOPO_CODEC_NOT_FOUND)?
-            .ActivateObject()
+        Ok(todos)
     }
 }
 
@@ -311,10 +328,17 @@ fn sacar(
         // de los `ManuallyDrop` justo después, una sola vez.
         unsafe {
             let datos = motor.GetOutputStreamInfo(0)?;
-            let muestra = MFCreateSample()?;
-            muestra.AddBuffer(&MFCreateMemoryBuffer(datos.cbSize.max(1))?)?;
+            // Algunos motores traen su propia memoria.
+            let propia = MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32;
+            let muestra = if datos.dwFlags & propia == 0 {
+                let muestra = MFCreateSample()?;
+                muestra.AddBuffer(&MFCreateMemoryBuffer(datos.cbSize.max(1))?)?;
+                Some(muestra)
+            } else {
+                None
+            };
             let mut salida = [MFT_OUTPUT_DATA_BUFFER {
-                pSample: ManuallyDrop::new(Some(muestra)),
+                pSample: ManuallyDrop::new(muestra),
                 ..Default::default()
             }];
             let mut estado = 0;
@@ -517,6 +541,53 @@ fn de_nv12(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comprime_en_las_pantallas_habituales() {
+        let _multimedia = crate::video::Multimedia::encender().unwrap();
+        if buscar().unwrap().is_empty() {
+            return; // Windows sin H.264, como algunos servidores.
+        }
+        for (ancho, alto) in [
+            (800, 600),
+            (1024, 768),
+            (1280, 800),
+            (1366, 768),
+            (1440, 900),
+            (1600, 900),
+            (1680, 1050),
+            (1920, 1080),
+            (1920, 1200),
+            (1080, 1920),
+            (2560, 1440),
+        ] {
+            let mut codificador = CodificadorSimple::nuevo(ancho, alto, 8_000_000).unwrap();
+            let mut pintor = PintorSimple::nuevo(ancho, alto).unwrap();
+            // Mitad izquierda roja y mitad derecha azul.
+            let imagen: Vec<u8> = (0..ancho * alto)
+                .flat_map(|i| {
+                    if i % ancho < ancho / 2 {
+                        [0, 0, 255, 255]
+                    } else {
+                        [255, 0, 0, 255]
+                    }
+                })
+                .collect();
+            let mut vistas = 0;
+            for n in 0..6 {
+                let cuadro = codificador.comprimir(&imagen, n == 0 || n == 3).unwrap();
+                if let Some(cuadro) = cuadro {
+                    vistas += usize::from(pintor.descomprimir(&cuadro.datos).unwrap());
+                }
+            }
+            assert!(vistas >= 4, "{ancho}x{alto}: {vistas}");
+            let fila = ancho as usize * 4;
+            let medio = &pintor.imagen[fila * (alto as usize - 20)..][..fila];
+            let (izquierda, derecha) = (&medio[40..43], &medio[fila - 44..fila - 41]);
+            assert!(izquierda[2] > 230 && izquierda[0] < 25, "{ancho}x{alto}");
+            assert!(derecha[0] > 230 && derecha[2] < 25, "{ancho}x{alto}");
+        }
+    }
 
     #[test]
     fn los_colores_van_y_vuelven() {

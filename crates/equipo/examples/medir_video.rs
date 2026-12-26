@@ -1,15 +1,19 @@
 //! Mide capturar y comprimir la pantalla de este PC, sin red. No guarda nada.
 //! Uso: cargo run --release -p equipo --example medir_video
-//! Con MIREMOTO_SIN_TARJETA=1 (sin --release) finge que no hay tarjeta.
+//! Con la palabra `procesador` al final no usa la tarjeta gráfica.
 
-use equipo::video::{Camara, Multimedia, PintorSimple};
+use equipo::video::{Camara, Medio, Multimedia, PintorSimple};
 use std::time::{Duration, Instant};
 
-fn main() -> equipo::Resultado<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _multimedia = Multimedia::encender()?;
-    let mut camara = Camara::nueva(8_000_000, false)?;
+    let medio = match std::env::args().nth(1).as_deref() {
+        Some("procesador") => Medio::Procesador,
+        _ => Medio::Tarjeta,
+    };
+    let mut camara = Camara::nueva(8_000_000, medio)?;
     let (ancho, alto) = camara.tamano();
-    println!("video {ancho}x{alto}, tarjeta: {}", camara.usa_tarjeta());
+    println!("video {ancho}x{alto}, {medio:?}");
     let mut pintor = PintorSimple::nuevo(ancho, alto)?;
     let (mut tiempos, mut vuelta) = (vec![], vec![]);
     let (mut entran, mut imagenes, mut bytes) = (0, 0, 0);

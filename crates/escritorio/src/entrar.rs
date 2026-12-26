@@ -39,27 +39,42 @@ pub async fn mirar(mut sesion: SesionVisor, nombre: &str) -> Result<(), String> 
         }
     };
     let escuchar = async {
-        // El anfitrión solo manda `Adios` por aquí.
+        // El anfitrión solo manda `FalloVideo` y `Adios` por aquí.
+        let mut detalle = String::new();
         loop {
             match recibir(&mut sesion.control_llega, MAXIMO_CONTROL).await {
-                Ok(Control::Adios(motivo)) => return motivo,
-                Err(_) => return Motivo::Normal,
+                Ok(Control::Adios(motivo)) => return (motivo, detalle),
+                Ok(Control::FalloVideo { detalle: d }) => detalle = d,
+                Err(_) => return (Motivo::Normal, detalle),
                 Ok(_) => {}
             }
         }
     };
     tokio::pin!(escuchar);
-    let motivo = tokio::select! {
+    let (motivo, detalle) = tokio::select! {
         // Si se corta el video, puede venir detrás el motivo.
         () = ver => tokio::time::timeout(Duration::from_secs(1), &mut escuchar)
             .await
-            .unwrap_or(Motivo::Normal),
-        () = mandar => Motivo::Normal,
-        motivo = &mut escuchar => motivo,
+            .unwrap_or((Motivo::Normal, String::new())),
+        () = mandar => (Motivo::Normal, String::new()),
+        fin = &mut escuchar => fin,
     };
     conexion.close(Motivo::Normal.codigo().into(), b"");
     match motivo {
         Motivo::Normal => Ok(()),
-        otro => Err(ErrorRed::Rechazo(otro).to_string()),
+        otro => Err(format!(
+            "{} {}",
+            ErrorRed::Rechazo(otro),
+            limpiar_detalle(&detalle)
+        )),
     }
+}
+
+/// Lo escribió el otro equipo: solo letras normales y corto.
+fn limpiar_detalle(texto: &str) -> String {
+    texto
+        .chars()
+        .filter(|c| c.is_alphanumeric() || " .:,".contains(*c))
+        .take(300)
+        .collect()
 }

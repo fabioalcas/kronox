@@ -9,7 +9,7 @@ use equipo::{
     administrador,
     mando::Mando,
     registro::{self, Anotacion},
-    video::{Camara, Multimedia},
+    video::{Camara, Fallo, Medio, Multimedia},
 };
 use nucleo::{
     acceso::Verificador,
@@ -155,7 +155,7 @@ impl Portero for Recepcion {
                 crate::centrar_arriba(&barra);
             });
         }
-        let motivo = atender(sesion, &self.desconectar).await;
+        let (motivo, fallo) = atender(sesion, &self.desconectar).await;
         if con_aviso {
             let _ = self.barra.upgrade_in_event_loop(|barra| {
                 let _ = barra.hide();
@@ -165,11 +165,12 @@ impl Portero for Recepcion {
         let _ = registro::anotar(
             Anotacion::Termina,
             &format!(
-                "Termina una sesión.\n{}\n{}\nDuración: {} min {} s",
+                "Termina una sesión.\n{}\n{}\nDuración: {} min {} s{}",
                 ficha(&visitante),
                 modo(con_aviso),
                 segundos / 60,
-                segundos % 60
+                segundos % 60,
+                fallo.map_or_else(String::new, |f| format!("\nSin video: {f}"))
             ),
         );
         motivo
@@ -181,19 +182,19 @@ struct Flujo {
     caudal: Mutex<Caudal>,
     completo: AtomicBool,
     fin: AtomicBool,
-    /// No se pudo sacar ni una imagen.
-    sin_video: AtomicBool,
+    /// Por qué no se pudo sacar ni una imagen.
+    sin_video: Mutex<Option<String>>,
 }
 
-async fn atender(mut sesion: SesionAnfitrion, desconectar: &Notify) -> Motivo {
+async fn atender(mut sesion: SesionAnfitrion, desconectar: &Notify) -> (Motivo, Option<String>) {
     let flujo = Arc::new(Flujo {
         caudal: Caudal::nuevo(Instant::now()).into(),
         completo: true.into(),
         fin: false.into(),
-        sin_video: false.into(),
+        sin_video: Mutex::default(),
     });
     let Ok(mut canal) = sesion.conexion.open_uni().await else {
-        return Motivo::Normal;
+        return (Motivo::Normal, None);
     };
     let (cuadros, mut salen) = mpsc::channel::<Cuadro>(crate::caudal::SIN_CONFIRMAR);
     let del_video = flujo.clone();
@@ -226,14 +227,18 @@ async fn atender(mut sesion: SesionAnfitrion, desconectar: &Notify) -> Motivo {
         () = obedecer => {}
         () = desconectar.notified() => {}
     }
-    let motivo = if flujo.sin_video.load(Relaxed) {
-        Motivo::SinVideo
-    } else {
-        Motivo::Normal
+    let fallo = flujo.sin_video.lock().ok().and_then(|mut f| f.take());
+    let motivo = match fallo {
+        Some(_) => Motivo::SinVideo,
+        None => Motivo::Normal,
     };
     tokio::select! {
         () = async {
             // Aviso de cierre, por si el visor sigue ahí.
+            if let Some(detalle) = fallo.clone() {
+                let aviso = Control::FalloVideo { detalle };
+                let _ = enviar(&mut sesion.control, &aviso, MAXIMO_CONTROL).await;
+            }
             let _ = enviar(&mut sesion.control, &Control::Adios(motivo), MAXIMO_CONTROL).await;
             let _ = sesion.control.finish();
             sesion.conexion.closed().await;
@@ -243,41 +248,66 @@ async fn atender(mut sesion: SesionAnfitrion, desconectar: &Notify) -> Motivo {
     flujo.fin.store(true, Relaxed);
     drop(salen);
     let _ = tokio::task::spawn_blocking(move || video.join()).await;
-    motivo
+    (motivo, fallo)
 }
+
+/// Rondas sin ninguna imagen antes de rendirse.
+const RONDAS: usize = 10;
 
 /// Hilo del video: captura, comprime y entrega, sin acumular nunca.
 fn filmar(flujo: &Flujo, cuadros: &mpsc::Sender<Cuadro>) {
-    let Ok(_multimedia) = Multimedia::encender() else {
-        return;
+    let rendirse = |detalle: String| {
+        if let Ok(mut sin_video) = flujo.sin_video.lock() {
+            *sin_video = Some(detalle.chars().take(300).collect());
+        }
+    };
+    let _multimedia = match Multimedia::encender() {
+        Ok(multimedia) => multimedia,
+        Err(error) => return rendirse(format!("encender el video 0x{:08X}", error.code().0)),
     };
     let mut numero = 0;
-    let mut fallos = 0;
-    let mut tarjeta_sirve = false;
+    let mut ronda = 0;
+    // El que ya dio una imagen se queda toda la sesión.
+    let mut elegido = None;
     while !flujo.fin.load(Relaxed) {
-        // Un error es normal al cambiar la resolución o bloquear la pantalla:
-        // se vuelve a empezar.
-        if toma(flujo, cuadros, &mut numero, &mut tarjeta_sirve).is_ok() {
-            return;
+        let medios: &[Medio] = match &elegido {
+            Some(medio) => std::slice::from_ref(medio),
+            None => &[Medio::Tarjeta, Medio::Procesador],
+        };
+        let mut fallos = vec![];
+        for medio in medios {
+            flujo.completo.store(true, Relaxed);
+            // Un error es normal al cambiar la resolución o bloquear la
+            // pantalla: se vuelve a empezar.
+            match toma(flujo, cuadros, &mut numero, *medio) {
+                Ok(()) => return,
+                Err(fallo) => fallos.push(format!("{medio:?}: {fallo}")),
+            }
+            if numero > 0 {
+                elegido = Some(*medio);
+                break;
+            }
         }
-        fallos += 1;
-        if numero == 0 && fallos == 10 {
-            flujo.sin_video.store(true, Relaxed);
-            return;
+        ronda += 1;
+        if numero == 0 && ronda == RONDAS {
+            return rendirse(fallos.join(". "));
         }
-        flujo.completo.store(true, Relaxed);
         std::thread::sleep(Duration::from_millis(500));
     }
 }
+
+/// Cuadros seguidos sin resultado antes de dar por malo un medio.
+const VACIOS: u32 = 30;
 
 fn toma(
     flujo: &Flujo,
     cuadros: &mpsc::Sender<Cuadro>,
     numero: &mut u32,
-    tarjeta_sirve: &mut bool,
-) -> equipo::Resultado<()> {
+    medio: Medio,
+) -> Result<(), Fallo> {
     let mut bits = flujo.caudal.lock().map_or(1_000_000, |c| c.bits());
-    let mut camara = Camara::nueva(bits, *tarjeta_sirve)?;
+    let mut camara = Camara::nueva(bits, medio)?;
+    let mut vacios = 0;
     let (ancho, alto) = camara.tamano();
     let mut repasos = 0;
     while !flujo.fin.load(Relaxed) {
@@ -304,9 +334,15 @@ fn toma(
         let comprimido = camara.comprimir(completo)?;
         repasos = repasos.saturating_sub(1);
         let Some(comprimido) = comprimido else {
+            vacios += 1;
+            if vacios == VACIOS {
+                return Err(Fallo::vacio());
+            }
+            // Aún no salió nada: se insiste aunque la pantalla no cambie.
+            repasos = repasos.max(1);
             continue;
         };
-        *tarjeta_sirve = camara.usa_tarjeta();
+        vacios = 0;
         *numero = numero.wrapping_add(1);
         if let Ok(mut caudal) = flujo.caudal.lock() {
             caudal.enviado(*numero, Instant::now());

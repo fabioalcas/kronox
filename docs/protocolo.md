@@ -2,7 +2,7 @@
 
 Aquí se describe todo mensaje que viaja entre equipos **antes** de programarlo.
 
-Versión del protocolo: **2** (fase 1). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
+Versión del protocolo: **3** (fase 1). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
 
 ## 1. Objetivos y límites
 - Ver y controlar otro Windows por la red local o por Tailscale.
@@ -82,6 +82,7 @@ En los dos casos:
 - Si la confirmación tarda más de lo normal, la calidad baja un 30 %; si va bien, sube un 5 % por segundo. Límites: de 1 a 40 Mbit/s. Sin tarjeta gráfica: hasta 8 Mbit/s, 2560 × 1440 y unos 30 cuadros por segundo.
 - El visor pide `CuadroCompleto` si no puede decodificar.
 - Sin cambios en pantalla no se envía nada.
+- Al empezar se prueba primero la tarjeta gráfica y luego el procesador, por turnos, hasta que uno dé una imagen. Tras 10 rondas sin ninguna, se avisa y se cierra.
 
 ## 8. Ratón y teclado
 Solo del visor al anfitrión, por control, y solo con la sesión aceptada.
@@ -95,6 +96,7 @@ Solo del visor al anfitrión, por control, y solo con la sesión aceptada.
 Las teclas se aplican y se olvidan. No se guardan ni se registran.
 
 ## 9. Fin y errores
+- `FalloVideo { detalle }`, del anfitrión al visor, justo antes de `Adios` con motivo «sin video». `detalle` dice qué paso falló y el código de Windows, con la tarjeta y con el procesador. Como máximo 300 letras; el visor lo limpia antes de mostrarlo.
 - `Adios { motivo }` por cualquiera de los dos lados. Si no hay señal en 10 segundos, la sesión se cierra.
 - Códigos de cierre de QUIC: 0 normal, 1 versión distinta, 2 clave incorrecta, 3 rechazada, 4 ocupado, 5 hay que esperar, 6 mensaje inválido, 7 sin registro, 8 sin video (no se pudo sacar ni una imagen de la pantalla).
 - Al visor no se le dice cuál de las dos claves falló.
@@ -105,7 +107,7 @@ Registro propio `MiRemoto` en el Visor de eventos. No viaja por la red. Nunca ll
 | Id | Cuándo |
 | --- | --- |
 | 1 | empieza una sesión: quién, dirección, con o sin aviso, y si entró con la clave temporal, la permanente o autorización |
-| 2 | termina: lo anterior y cuánto duró |
+| 2 | termina: lo anterior, cuánto duró y, si no hubo video, por qué |
 | 3 | conexión rechazada o sin respuesta |
 | 4 | clave incorrecta |
 | 5 | se activó o desactivó el acceso desatendido |
@@ -128,3 +130,4 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 | 2026-12-26 | Esqueleto inicial |
 | 2026-12-26 | Versión 1: fase 1 completa |
 | 2026-12-26 | Versión 2: `PedirPermiso`; con la clave se entra sin preguntar; video sin tarjeta gráfica |
+| 2026-12-26 | Versión 3: `FalloVideo`; si la tarjeta falla después de arrancar, sigue el procesador |

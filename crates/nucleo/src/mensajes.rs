@@ -4,7 +4,7 @@
 use crate::acceso::{Prueba, Reto};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION_PROTOCOLO: u8 = 2;
+pub const VERSION_PROTOCOLO: u8 = 3;
 pub const ALPN: &[u8] = b"miremoto/1";
 pub const ETIQUETA_CANAL: &[u8] = b"EXPORTER-miremoto-srp";
 pub const PUERTO: u16 = 47820;
@@ -88,7 +88,7 @@ pub enum BotonRaton {
 }
 
 /// Mensajes de control de una sesión aceptada.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Control {
     Mover {
         x: u16,
@@ -113,6 +113,10 @@ pub enum Control {
     },
     CuadroCompleto,
     Adios(Motivo),
+    /// Por qué no hay video. Va justo antes de `Adios`.
+    FalloVideo {
+        detalle: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
