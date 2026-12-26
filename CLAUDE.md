@@ -20,9 +20,28 @@ App propia de escritorio remoto de Fabio. Un solo programa para Windows que sirv
 5. Nunca guardes contraseñas, llaves, tokens ni correos personales en el repositorio.
 6. No instales nada en la PC de Fabio sin decirle antes qué es, para qué sirve y el comando, y esperar su sí.
 7. La app no abre puertos de entrada en internet: solo hace conexiones de salida.
-8. Toda conexión entrante la acepta la persona frente al PC, salvo el acceso desatendido que se configure a propósito (fase 7).
+8. Toda conexión entrante la acepta la persona frente al PC, salvo el acceso desatendido que un administrador active a propósito (ver «Acceso desatendido»).
 9. Commits pequeños con mensajes en español que digan qué cambió. Sube los cambios al repositorio `mi-remoto` de Fabio.
 10. Usa solo dependencias con licencia compatible (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, BSL-1.0) y la licencia gratuita de Slint. Nada de código AGPL o GPL, como el de RustDesk, salvo que Fabio lo apruebe.
+
+## Contraseñas y acceso (fase 1)
+
+- **Clave temporal:** se genera sola al abrir (10 caracteres, segura, fácil de leer) y se muestra en la pantalla principal. Botón **Regenerar** al lado para cambiarla cuando se quiera; eso no corta la sesión en curso.
+- **Clave permanente:** opcional, en **Ajustes → Acceso a este equipo**. Se puede usar sola o junto con la temporal. No se guarda tal cual: se guarda su verificador (SRP) protegido con DPAPI de Windows. Si pide una permanente corta, avisa que sea larga.
+- **Al conectar, dos modos de aprobación**, en Ajustes:
+  - **Preguntar (por defecto):** el usuario ve un aviso «Fulano quiere conectarse» y pulsa Aceptar o Rechazar. Si no acepta en 30 segundos, se rechaza. Quien entra siempre necesita además la clave.
+  - **Sin preguntar:** entra directo con la clave, sin aviso al usuario.
+
+## Acceso desatendido y sin aviso
+
+Fabio quiere, como el acceso desatendido de TightVNC, poder conectarse para auditar a un usuario sin que le salga el aviso. Esto se hace así, y con límites que no se quitan sin preguntarle a Fabio:
+
+- **Solo lo activa un administrador** del PC, en Ajustes, y Windows pide la elevación (UAC) en ese momento. Un usuario normal no puede activarlo ni verlo activado.
+- **Siempre deja registro.** Cada conexión (quién, cuándo, desde qué dirección, si fue con aviso o sin aviso, cuánto duró) se escribe en el Visor de eventos de Windows, en un registro propio que un usuario normal no puede borrar. El registro no es opcional: es lo que hace que esto sea auditoría y no espionaje oculto.
+- **No se esconde del sistema.** El programa aparece en Procesos y en los programas instalados. No se oculta del Administrador de tareas, no registra teclas ni enciende cámara o micrófono, y no copia archivos a escondidas.
+- **La clave sigue siendo obligatoria.** «Sin aviso» quita el aviso al usuario, no la contraseña.
+
+No programes nada que vaya más allá de esto (ocultarse del Administrador de tareas, registrar teclas, cámara o micrófono a escondidas, borrar su propio rastro). Si una tarea parece pedir eso, para y pregúntale a Fabio.
 
 ## Interfaz: fácil, rápida, bonita y sobria
 
