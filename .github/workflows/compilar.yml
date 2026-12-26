@@ -3,6 +3,7 @@ name: Compilar
 on:
   push:
   pull_request:
+  workflow_dispatch: # botón para lanzarlo a mano
 
 permissions:
   contents: read
