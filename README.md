@@ -2,7 +2,7 @@
 
 App propia de escritorio remoto. Un solo programa para Windows que sirve para controlar otro PC y para ser controlado. Más adelante tendrá una app para Android.
 
-**Estado: fase 1, en pruebas.** Ve y controla otro PC por la red local o por Tailscale. No hace falta tarjeta gráfica. El avance está en [docs/avance.md](docs/avance.md).
+**Estado: fase 1 lista.** Ve y controla otro PC por la red local o por Tailscale. No hace falta tarjeta gráfica. El avance está en [docs/avance.md](docs/avance.md).
 
 ## Descargar
 1. Entra a [Releases](https://github.com/fabioalcas/mi-remoto/releases) con tu cuenta de GitHub (el repositorio es privado).

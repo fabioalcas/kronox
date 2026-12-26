@@ -30,7 +30,7 @@
 - «Mis equipos» tiene datos inventados y «Conectar» solo comprueba el número.
 
 ## Fase 1: ver y controlar otro PC
-**Estado:** programada; falta probarla entre dos equipos de verdad.
+**Estado:** lista el 2026-12-26. Fabio controló `pc-pruebas` desde su PC. La versión v0.1.0 se compiló en su PC y se subió a mano.
 
 ### Hecho
 - Protocolo escrito en `docs/protocolo.md`.
@@ -49,10 +49,10 @@
 ### Primera prueba entre dos equipos (2026-12-26)
 - Falló: `pc-pruebas` no pudo enviar su pantalla porque la app exigía una tarjeta gráfica. Corregido.
 - Segundo intento: falló otra vez, sin decir la causa. Se halló un error: si la tarjeta arrancaba pero no comprimía, nunca se pasaba al procesador. Corregido, y ahora el mensaje dice qué paso falló.
-- Tercer intento, con `MiRemoto-3.exe`: Fabio ve `pc-pruebas` desde su PC y no nota retrasos.
+- Tercer intento, con `MiRemoto-3.exe`: Fabio ve `pc-pruebas` desde su PC y no nota retrasos. Confirma que van bien el ratón, escribir con ñ y tildes, la clave guardada, y aceptar o rechazar.
 
 ### Pendiente
-- Que Fabio confirme en `pc-pruebas`: posición del ratón, escribir con ñ y tildes, clave guardada, y aceptar o rechazar al pedir autorización.
+- Mirar en `pc-pruebas` que el registro de conexiones quedó escrito. Solo se comprobó en el PC de Fabio.
 - GitHub Actions sigue desactivado en la cuenta.
 
 ### Por saber
