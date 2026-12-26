@@ -18,3 +18,15 @@ export global Tema {
     out property <length> radio: 8px;
     out property <string> fuente: "Segoe UI Variable";
 }
+
+// Avisa a la página de qué quedó seleccionado con el teclado, para mostrarlo.
+export global Seguir {
+    in-out property <length> arriba;
+    in-out property <length> alto;
+    in-out property <int> vez;
+    public function mostrar(y: length, h: length) {
+        self.arriba = y;
+        self.alto = h;
+        self.vez += 1;
+    }
+}

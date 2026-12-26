@@ -1512,6 +1512,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "equipo"
+version = "0.1.0"
+dependencies = [
+ "nucleo",
+ "windows",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1538,9 +1546,15 @@ name = "escritorio"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "equipo",
+ "getrandom 0.4.4",
  "nucleo",
+ "postcard",
+ "red",
+ "serde",
  "slint",
  "slint-build",
+ "tokio",
  "winresource",
 ]
 

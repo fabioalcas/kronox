@@ -23,7 +23,7 @@ use iroh_mdns_address_lookup::{DiscoveryEvent, MdnsAddressLookup};
 use n0_future::StreamExt;
 use nucleo::{
     NumeroEquipo,
-    mensajes::{ALPN, Motivo},
+    mensajes::{ALPN, Motivo, limpiar},
 };
 use std::{
     borrow::Cow,
@@ -82,6 +82,8 @@ impl std::error::Error for ErrorRed {}
 /// Equipo visto en la red local.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Vecino {
+    /// Nombre que dice tener el equipo. Solo es una ayuda para la vista.
+    pub nombre: String,
     pub numero: NumeroEquipo,
     id: EndpointId,
     direcciones: Vec<SocketAddr>,
@@ -97,6 +99,8 @@ impl Vecino {
 }
 
 pub struct AjustesRed {
+    /// Nombre de este equipo, para verlo en «En esta red».
+    pub nombre: String,
     /// Llave secreta de este equipo.
     pub llave: [u8; 32],
     pub numero: NumeroEquipo,
@@ -138,10 +142,7 @@ impl Red {
                     .collect(),
             )
         });
-        let dato: UserData = ajustes
-            .numero
-            .valor()
-            .to_string()
+        let dato: UserData = format!("{};{}", ajustes.numero.valor(), limpiar(&ajustes.nombre))
             .parse()
             .map_err(|_| ErrorRed::MensajeInvalido)?;
         // `Minimal` no trae relés ni directorios de internet.
@@ -177,19 +178,20 @@ impl Red {
                         match suceso {
                             DiscoveryEvent::Discovered { endpoint_info, .. } => {
                                 let id = endpoint_info.endpoint_id;
-                                let numero = endpoint_info
+                                let anuncio = endpoint_info
                                     .user_data()
-                                    .and_then(|d| d.as_ref().parse::<NumeroEquipo>().ok());
+                                    .and_then(|d| leer_anuncio(d.as_ref()));
                                 let direcciones: Vec<_> = endpoint_info
                                     .ip_addrs()
                                     .copied()
                                     .filter(|d| permitida(d.ip()))
                                     .collect();
-                                if let (Some(numero), false) = (numero, id == propio) {
+                                if let (Some((numero, nombre)), false) = (anuncio, id == propio) {
                                     vistos.insert(
                                         id,
                                         Vecino {
                                             numero,
+                                            nombre,
                                             id,
                                             direcciones,
                                         },
@@ -239,4 +241,10 @@ impl Red {
     pub async fn cerrar(&self) {
         self.punto.close().await;
     }
+}
+
+/// «número;nombre», como se anuncia en la red local.
+fn leer_anuncio(texto: &str) -> Option<(NumeroEquipo, String)> {
+    let (numero, nombre) = texto.split_once(';')?;
+    Some((numero.parse().ok()?, limpiar(nombre)))
 }

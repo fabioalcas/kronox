@@ -30,4 +30,23 @@
 - «Mis equipos» tiene datos inventados y «Conectar» solo comprueba el número.
 
 ## Fase 1: ver y controlar otro PC
-Sin empezar. Espera el sí de Fabio.
+**Estado:** programada; falta probarla entre dos equipos de verdad.
+
+### Hecho
+- Protocolo escrito en `docs/protocolo.md`.
+- Red cifrada con iroh, solo por red local y Tailscale. Sin relés y sin abrir puertos en el router.
+- Clave comprobada con SRP-6a, atada a la conexión cifrada. Espera creciente desde el quinto fallo y clave nueva al décimo.
+- Video por la tarjeta gráfica, con calidad que se ajusta sola. Ratón y teclado por un canal aparte con prioridad.
+- Aviso Aceptar / Rechazar, barra «Fulano está conectado», Ajustes, Regenerar y registro en el Visor de eventos.
+
+### Medido en el PC de Fabio (2026-12-26)
+- Pantalla de 2560 × 1440 con NVIDIA: comprimir un cuadro tarda unos 5 ms y descomprimirlo menos de 1 ms.
+
+### Pendiente
+- Ver una sesión completa en este PC y luego entre dos equipos.
+- GitHub Actions sigue desactivado en la cuenta.
+
+### Por saber
+- La app debe estar abierta para recibir. No ve la pantalla de bloqueo ni los avisos de administrador; se resuelve con el servicio de la fase 3.
+- Un usuario normal no ve en la app si el acceso desatendido está activo, pero alguien con conocimientos podría averiguarlo. También se resuelve con el servicio.
+- iroh trae una lista de certificados con licencia CDLA-Permissive-2.0. Falta que Fabio la acepte.

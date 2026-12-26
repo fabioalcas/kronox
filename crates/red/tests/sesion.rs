@@ -48,9 +48,8 @@ impl Portero for Prueba {
             alto: 1080,
             datos: vec![5; 300_000],
         };
-        enviar(&mut sesion.video, &cuadro, MAXIMO_VIDEO)
-            .await
-            .unwrap();
+        let mut video = sesion.conexion.open_uni().await.unwrap();
+        enviar(&mut video, &cuadro, MAXIMO_VIDEO).await.unwrap();
         // Devuelve lo que llegue, como un eco.
         while let Ok(control) = recibir::<Control>(&mut sesion.control_llega, MAXIMO_CONTROL).await
         {
@@ -81,6 +80,7 @@ async fn equipo(semilla: u8) -> Arc<Red> {
             llave: [semilla; 32],
             numero: NumeroEquipo::try_from(200_000_000 + u32::from(semilla)).unwrap(),
             puerto: 0,
+            nombre: "Equipo de prueba".into(),
         })
         .await
         .unwrap(),

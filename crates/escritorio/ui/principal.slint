@@ -1,21 +1,62 @@
-import { AboutSlint, ScrollView } from "std-widgets.slint";
+import { AboutSlint } from "std-widgets.slint";
 import { Tema } from "tema.slint";
-import { Boton, Campo, Dato, Equipo, Tarjeta, TarjetaEquipo, Titulo } from "piezas.slint";
+import { Boton, Campo, Dato, Equipo, Pagina, Parrafo, Tarjeta, TarjetaEquipo, Titulo } from "piezas.slint";
+import { PantallaAjustes } from "ajustes.slint";
+import { AvisoEntrada, BarraSesion, VentanaFallo } from "avisos.slint";
 
-export { Equipo }
+export { Equipo, AvisoEntrada, BarraSesion, VentanaFallo }
+
+enum Pantalla { principal, ajustes, acerca-de }
+
+// Tarjetas de tres en tres, todas del mismo ancho.
+component Tarjetas inherits Rectangle {
+    in property <[Equipo]> equipos;
+    callback elegir(Equipo);
+    property <length> ancho: (self.width - 32px) / 3;
+    height: ceil(equipos.length / 3) * 124px - 16px;
+    for equipo[i] in root.equipos: TarjetaEquipo {
+        x: mod(i, 3) * (root.ancho + 16px);
+        y: floor(i / 3) * 124px;
+        width: root.ancho;
+        height: 108px;
+        equipo: equipo;
+        clicked => { root.elegir(equipo); }
+    }
+}
 
 export component VentanaPrincipal inherits Window {
     in property <string> version;
     in property <string> numero;
     in property <string> clave;
     in property <[Equipo]> equipos;
+    in property <[Equipo]> vecinos;
+    in property <bool> preparado;
+    in-out property <string> mensaje;
+    in property <bool> ocupado;
+    in property <bool> hay-permanente;
+    in-out property <bool> sin-preguntar;
+    in property <string> mensaje-admin;
     pure callback copiar-numero() -> bool;
     pure callback copiar-clave() -> bool;
-    pure callback conectar(string) -> string;
+    callback regenerar();
+    callback revisar-destino(string) -> string;
+    callback conectar(string, string);
+    callback cancelar();
+    callback guardar-permanente(string) -> string;
+    callback quitar-permanente() -> string;
+    callback elegir-sin-preguntar(bool) -> bool;
+    callback administrar(string);
 
-    property <bool> en-acerca-de;
+    property <Pantalla> pantalla: Pantalla.principal;
     property <string> destino;
-    property <string> mensaje;
+    property <bool> pide-clave;
+
+    function pedir-clave() {
+        if (!root.ocupado) {
+            root.mensaje = root.revisar-destino(root.destino);
+            root.pide-clave = root.mensaje == "";
+        }
+    }
 
     title: "Mi Remoto";
     icon: @image-url("../recursos/icono.png");
@@ -23,19 +64,18 @@ export component VentanaPrincipal inherits Window {
     default-font-family: Tema.fuente;
     default-font-size: 14px;
     preferred-width: 880px;
-    preferred-height: 680px;
+    preferred-height: 720px;
     min-width: 720px;
     min-height: 480px;
 
-    if !en-acerca-de: ScrollView {
-        horizontal-scrollbar-policy: always-off;
-        content-width: self.visible-width;
+    if pantalla == Pantalla.principal: Pagina {
         VerticalLayout {
             alignment: start;
             padding: 24px;
             spacing: 24px;
 
             HorizontalLayout {
+                spacing: 16px;
                 Text {
                     horizontal-stretch: 1;
                     vertical-alignment: center;
@@ -45,8 +85,29 @@ export component VentanaPrincipal inherits Window {
                     font-weight: 600;
                 }
                 Boton {
+                    text: "Ajustes";
+                    clicked => { root.pantalla = Pantalla.ajustes; }
+                }
+                Boton {
                     text: "Acerca de";
-                    clicked => { root.en-acerca-de = true; }
+                    clicked => { root.pantalla = Pantalla.acerca-de; }
+                }
+            }
+
+            if !root.preparado: Tarjeta {
+                HorizontalLayout {
+                    padding: 16px;
+                    spacing: 16px;
+                    Parrafo {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        color: Tema.texto;
+                        text: root.mensaje-admin != "" ? root.mensaje-admin : "Para que otros entren a este equipo, prepáralo una vez. Windows pedirá permiso de administrador.";
+                    }
+                    Boton {
+                        text: "Preparar";
+                        clicked => { root.administrar("preparar"); }
+                    }
                 }
             }
 
@@ -65,7 +126,9 @@ export component VentanaPrincipal inherits Window {
                         width: (root.width - 64px) / 2;
                         nombre: "Clave temporal";
                         valor: root.clave;
+                        con-regenerar: true;
                         copiar => { root.copiar-clave() }
+                        regenerar => { root.regenerar(); }
                     }
                 }
             }
@@ -75,19 +138,49 @@ export component VentanaPrincipal inherits Window {
                 Titulo { text: "Conectar a"; }
                 HorizontalLayout {
                     spacing: 16px;
-                    campo := Campo {
-                        placeholder: "Número del otro equipo";
+                    if !root.pide-clave: Campo {
+                        placeholder: "Número o dirección del otro equipo";
+                        etiqueta: "Conectar a";
                         text <=> root.destino;
                         edited => { root.mensaje = ""; }
-                        accepted => { root.mensaje = root.conectar(root.destino); }
+                        accepted => { root.pedir-clave(); }
                         init => { self.focus(); }
                     }
-                    Boton {
+                    if root.pide-clave: entrada := Campo {
+                        placeholder: "Clave de " + root.destino;
+                        secreto: true;
+                        accepted => {
+                            if (self.text != "") {
+                                root.pide-clave = false;
+                                root.conectar(root.destino, self.text);
+                            }
+                        }
+                        init => { self.focus(); }
+                        // El botón Entrar vive dentro para leer la clave.
+                        Boton {
+                            x: parent.width - self.width - 4px;
+                            y: 4px;
+                            width: 96px;
+                            principal: true;
+                            text: "Entrar";
+                            clicked => { entrada.accepted(); }
+                        }
+                    }
+                    if root.pide-clave || root.ocupado: Boton {
+                        height: 48px;
+                        min-width: 128px;
+                        text: "Cancelar";
+                        clicked => {
+                            root.pide-clave = false;
+                            root.cancelar();
+                        }
+                    }
+                    if !root.pide-clave && !root.ocupado: Boton {
                         height: 48px;
                         min-width: 128px;
                         principal: true;
                         text: "Conectar";
-                        clicked => { root.mensaje = root.conectar(root.destino); }
+                        clicked => { root.pedir-clave(); }
                     }
                 }
                 Text {
@@ -95,22 +188,24 @@ export component VentanaPrincipal inherits Window {
                     vertical-alignment: center;
                     text: root.mensaje;
                     color: Tema.texto;
+                    accessible-role: text;
                 }
             }
 
             VerticalLayout {
                 spacing: 8px;
                 Titulo { text: "Mis equipos"; }
-                HorizontalLayout {
-                    spacing: 16px;
-                    for equipo in root.equipos: TarjetaEquipo {
-                        equipo: equipo;
-                        // Todas del mismo ancho.
-                        width: (root.width - 48px - (root.equipos.length - 1) * 16px) / root.equipos.length;
-                        clicked => {
-                            root.destino = equipo.numero;
-                            root.mensaje = root.conectar(equipo.numero);
-                        }
+                if root.equipos.length > 0: Tarjetas {
+                    equipos: root.equipos;
+                    elegir(equipo) => {
+                        root.destino = equipo.numero;
+                        root.pedir-clave();
+                    }
+                }
+                if root.equipos.length == 0: Tarjeta {
+                    VerticalLayout {
+                        padding: 16px;
+                        Parrafo { text: "Aquí verás los equipos a los que te conectes."; }
                     }
                 }
             }
@@ -118,24 +213,41 @@ export component VentanaPrincipal inherits Window {
             VerticalLayout {
                 spacing: 8px;
                 Titulo { text: "En esta red"; }
-                Tarjeta {
+                if root.vecinos.length > 0: Tarjetas {
+                    equipos: root.vecinos;
+                    elegir(equipo) => {
+                        root.destino = equipo.numero;
+                        root.pedir-clave();
+                    }
+                }
+                if root.vecinos.length == 0: Tarjeta {
                     VerticalLayout {
                         padding: 16px;
-                        Text {
-                            text: "Todavía no hay equipos por aquí. Cuando otro abra Mi Remoto, lo verás en este lugar.";
-                            color: Tema.texto-suave;
-                            wrap: word-wrap;
-                        }
+                        Parrafo { text: "Todavía no hay equipos por aquí. Cuando otro abra Mi Remoto, lo verás en este lugar."; }
                     }
                 }
             }
         }
     }
 
-    if en-acerca-de: FocusScope {
+    if pantalla == Pantalla.ajustes: PantallaAjustes {
+        clave: root.clave;
+        hay-permanente: root.hay-permanente;
+        sin-preguntar <=> root.sin-preguntar;
+        preparado: root.preparado;
+        mensaje-admin: root.mensaje-admin;
+        volver => { root.pantalla = Pantalla.principal; }
+        regenerar => { root.regenerar(); }
+        guardar-permanente(clave) => { root.guardar-permanente(clave) }
+        quitar-permanente => { root.quitar-permanente() }
+        elegir-sin-preguntar(sin) => { root.elegir-sin-preguntar(sin) }
+        administrar(que) => { root.administrar(que); }
+    }
+
+    if pantalla == Pantalla.acerca-de: FocusScope {
         key-pressed(evento) => {
             if (evento.text == Key.Escape) {
-                root.en-acerca-de = false;
+                root.pantalla = Pantalla.principal;
                 return accept;
             }
             return reject;
@@ -147,7 +259,7 @@ export component VentanaPrincipal inherits Window {
                 alignment: start;
                 Boton {
                     text: "Volver";
-                    clicked => { root.en-acerca-de = false; }
+                    clicked => { root.pantalla = Pantalla.principal; }
                     init => { self.focus(); }
                 }
             }

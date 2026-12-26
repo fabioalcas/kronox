@@ -17,7 +17,7 @@ Versión del protocolo: **1** (fase 1). «Anfitrión» es el equipo que se deja 
 ## 3. Cómo se encuentran
 Puerto fijo **47820**, UDP para iroh y TCP para la presentación. Solo se atienden direcciones privadas (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10), de Tailscale (100.64/10) y del propio equipo.
 
-- **Por número (red local):** el anfitrión se anuncia por mDNS con el servicio `miremoto` y el número como dato adjunto. El visor busca ese número.
+- **Por número (red local):** el anfitrión se anuncia por mDNS con el servicio `miremoto` y el dato `número;nombre del equipo`. El nombre solo ayuda a reconocerlo. El visor busca ese número.
 - **Por dirección (red local o Tailscale):** mDNS no cruza Tailscale. El visor abre TCP a `dirección:47820`, el anfitrión responde con una `Presentacion` y cierra. No lee nada de quien llama.
 
 `Presentacion` (45 bytes fijos): `"MIREMOTO"` (8), versión (u8), llave pública (32), número (u32, primero el byte mayor).

@@ -1,0 +1,297 @@
+//! Este equipo se deja ver: claves, aprobación, video y registro.
+
+use crate::{
+    Compartido,
+    caudal::Caudal,
+    ventana::{AvisoEntrada, BarraSesion},
+};
+use equipo::{
+    administrador,
+    mando::Mando,
+    registro::{self, Anotacion},
+    video::{Captura, Codificador, Multimedia},
+};
+use nucleo::{
+    acceso::Verificador,
+    mensajes::{Control, Cuadro, CualClave, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo},
+};
+use red::{Decision, Portero, SesionAnfitrion, Suceso, Visitante, enviar, recibir};
+use slint::{ComponentHandle, Weak};
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
+    time::{Duration, Instant},
+};
+use tokio::sync::{Notify, mpsc, oneshot};
+
+const PLAZO: Duration = Duration::from_secs(30);
+/// Cuadros extra al quedar quieta la pantalla, para que se vea nítida.
+const REPASOS: u32 = 15;
+
+pub struct Recepcion {
+    pub compartido: Arc<Compartido>,
+    pub aviso: Weak<AvisoEntrada>,
+    pub barra: Weak<BarraSesion>,
+    /// Respuesta pendiente de Aceptar o Rechazar.
+    pub respuesta: Arc<Mutex<Option<oneshot::Sender<bool>>>>,
+    pub desconectar: Arc<Notify>,
+    /// ¿La sesión que empieza lleva aviso?
+    pub con_aviso: AtomicBool,
+}
+
+fn quien(v: &Visitante) -> String {
+    format!("{} ({})", v.usuario, v.equipo)
+}
+
+/// Quién, desde dónde y con qué llave, para el registro.
+fn ficha(v: &Visitante) -> String {
+    format!(
+        "Usuario: {}\nEquipo: {}\nDirección: {}\nLlave del equipo: {}",
+        v.usuario, v.equipo, v.direccion, v.llave
+    )
+}
+
+fn modo(con_aviso: bool) -> &'static str {
+    if con_aviso {
+        "Modo: con aviso al usuario"
+    } else {
+        "Modo: desatendido, sin aviso al usuario"
+    }
+}
+
+/// Esconde la pregunta pase lo que pase: aceptar, rechazar, tiempo o corte.
+struct Pregunta<'a>(&'a Recepcion);
+
+impl Drop for Pregunta<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut respuesta) = self.0.respuesta.lock() {
+            respuesta.take();
+        }
+        let _ = self.0.aviso.upgrade_in_event_loop(|aviso| {
+            let _ = aviso.hide();
+        });
+    }
+}
+
+impl Recepcion {
+    async fn preguntar(&self, visitante: &Visitante) -> bool {
+        let (responde, respuesta) = oneshot::channel();
+        if let Ok(mut pendiente) = self.respuesta.lock() {
+            *pendiente = Some(responde);
+        }
+        let _pregunta = Pregunta(self);
+        let (nombre, direccion) = (quien(visitante), visitante.direccion.to_string());
+        let mostrado = self.aviso.upgrade_in_event_loop(move |aviso| {
+            aviso.set_quien(nombre.into());
+            aviso.set_direccion(direccion.into());
+            aviso.set_quedan(PLAZO.as_secs() as i32);
+            let _ = aviso.show();
+            aviso.invoke_enfocar();
+        });
+        mostrado.is_ok() && matches!(tokio::time::timeout(PLAZO, respuesta).await, Ok(Ok(true)))
+    }
+}
+
+impl Portero for Recepcion {
+    fn verificadores(&self) -> [Verificador; 2] {
+        self.compartido.verificadores()
+    }
+
+    fn cambiar_clave(&self) {
+        self.compartido.regenerar();
+    }
+
+    fn registrar(&self, visitante: &Visitante, suceso: Suceso) {
+        let (cual, que) = match suceso {
+            Suceso::ClaveIncorrecta => (Anotacion::ClaveIncorrecta, "Clave incorrecta."),
+            Suceso::Rechazada(Motivo::SinRegistro) => return,
+            Suceso::Rechazada(_) => (Anotacion::Rechazada, "Conexión no aceptada."),
+        };
+        let _ = registro::anotar(cual, &format!("{que}\n{}", ficha(visitante)));
+    }
+
+    async fn decidir(&self, visitante: &Visitante, cual: CualClave) -> Decision {
+        if !registro::disponible() {
+            return Decision::Rechazar(Motivo::SinRegistro);
+        }
+        let desatendido = cual == CualClave::Permanente && administrador::desatendido_activo();
+        let preguntar = !desatendido && !self.compartido.datos().sin_preguntar;
+        if preguntar && !self.preguntar(visitante).await {
+            return Decision::Rechazar(Motivo::Rechazada);
+        }
+        // Sin anotación no hay sesión.
+        let texto = format!(
+            "Empieza una sesión.\n{}\n{}",
+            ficha(visitante),
+            modo(!desatendido)
+        );
+        if registro::anotar(Anotacion::Empieza, &texto).is_err() {
+            return Decision::Rechazar(Motivo::SinRegistro);
+        }
+        self.con_aviso.store(!desatendido, Relaxed);
+        let (ancho, alto) = equipo::pantalla();
+        Decision::Aceptar { ancho, alto }
+    }
+
+    async fn sesion(&self, sesion: SesionAnfitrion) -> Motivo {
+        let inicio = Instant::now();
+        let con_aviso = self.con_aviso.load(Relaxed);
+        let visitante = sesion.visitante.clone();
+        if con_aviso {
+            let nombre = quien(&visitante);
+            let _ = self.barra.upgrade_in_event_loop(move |barra| {
+                barra.set_quien(nombre.into());
+                let _ = barra.show();
+                crate::centrar_arriba(&barra);
+            });
+        }
+        let motivo = atender(sesion, &self.desconectar).await;
+        if con_aviso {
+            let _ = self.barra.upgrade_in_event_loop(|barra| {
+                let _ = barra.hide();
+            });
+        }
+        let segundos = inicio.elapsed().as_secs();
+        let _ = registro::anotar(
+            Anotacion::Termina,
+            &format!(
+                "Termina una sesión.\n{}\n{}\nDuración: {} min {} s",
+                ficha(&visitante),
+                modo(con_aviso),
+                segundos / 60,
+                segundos % 60
+            ),
+        );
+        motivo
+    }
+}
+
+/// Lo que comparten el hilo del video y los mensajes de control.
+struct Flujo {
+    caudal: Mutex<Caudal>,
+    completo: AtomicBool,
+    fin: AtomicBool,
+}
+
+async fn atender(mut sesion: SesionAnfitrion, desconectar: &Notify) -> Motivo {
+    let flujo = Arc::new(Flujo {
+        caudal: Caudal::nuevo(Instant::now()).into(),
+        completo: true.into(),
+        fin: false.into(),
+    });
+    let Ok(mut canal) = sesion.conexion.open_uni().await else {
+        return Motivo::Normal;
+    };
+    let (cuadros, mut salen) = mpsc::channel::<Cuadro>(crate::caudal::SIN_CONFIRMAR);
+    let del_video = flujo.clone();
+    let video = std::thread::spawn(move || filmar(&del_video, &cuadros));
+
+    let mandar = async {
+        while let Some(cuadro) = salen.recv().await {
+            if enviar(&mut canal, &cuadro, MAXIMO_VIDEO).await.is_err() {
+                return;
+            }
+        }
+    };
+    let obedecer = async {
+        let mut mando = Mando::default();
+        loop {
+            match recibir(&mut sesion.control_llega, MAXIMO_CONTROL).await {
+                Ok(Control::Visto { numero }) => {
+                    if let Ok(mut caudal) = flujo.caudal.lock() {
+                        caudal.visto(numero, Instant::now());
+                    }
+                }
+                Ok(Control::CuadroCompleto) => flujo.completo.store(true, Relaxed),
+                Ok(Control::Adios(_)) | Err(_) => return,
+                Ok(orden) => mando.aplicar(orden),
+            }
+        }
+    };
+    tokio::select! {
+        () = mandar => {}
+        () = obedecer => {}
+        () = desconectar.notified() => {
+            let _ = enviar(&mut sesion.control, &Control::Adios(Motivo::Normal), MAXIMO_CONTROL).await;
+            let _ = sesion.control.finish();
+            let _ = tokio::time::timeout(Duration::from_secs(1), sesion.conexion.closed()).await;
+        }
+    }
+    flujo.fin.store(true, Relaxed);
+    drop(salen);
+    let _ = tokio::task::spawn_blocking(move || video.join()).await;
+    Motivo::Normal
+}
+
+/// Hilo del video: captura, comprime y entrega, sin acumular nunca.
+fn filmar(flujo: &Flujo, cuadros: &mpsc::Sender<Cuadro>) {
+    let Ok(_multimedia) = Multimedia::encender() else {
+        return;
+    };
+    let mut numero = 0;
+    let mut fallos = 0;
+    while !flujo.fin.load(Relaxed) && fallos < 60 {
+        // Un error es normal al cambiar la resolución o bloquear la pantalla:
+        // se vuelve a empezar.
+        if toma(flujo, cuadros, &mut numero).is_ok() {
+            return;
+        }
+        fallos += 1;
+        flujo.completo.store(true, Relaxed);
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+fn toma(flujo: &Flujo, cuadros: &mpsc::Sender<Cuadro>, numero: &mut u32) -> equipo::Resultado<()> {
+    let mut captura = Captura::nueva()?;
+    let mut bits = flujo.caudal.lock().map_or(1_000_000, |c| c.bits());
+    let mut codificador =
+        Codificador::nuevo(&captura.grafica, (captura.ancho, captura.alto), bits)?;
+    let (ancho, alto) = codificador.tamano();
+    let mut repasos = 0;
+    while !flujo.fin.load(Relaxed) {
+        let cambio = captura.esperar(16)?;
+        if cambio {
+            repasos = REPASOS;
+        }
+        let completo = flujo.completo.load(Relaxed);
+        if repasos == 0 && !completo {
+            continue;
+        }
+        let Ok((cabe, quiere)) = flujo.caudal.lock().map(|c| (c.cabe_otro(), c.bits())) else {
+            return Ok(());
+        };
+        if !cabe {
+            // La red va llena: se espera y luego se manda lo más nuevo.
+            repasos = repasos.max(1);
+            std::thread::sleep(Duration::from_millis(1));
+            continue;
+        }
+        if quiere != bits && codificador.calidad(quiere).is_ok() {
+            bits = quiere;
+        }
+        flujo.completo.store(false, Relaxed);
+        let comprimido = codificador.comprimir(captura.imagen(), completo)?;
+        repasos = repasos.saturating_sub(1);
+        let Some(comprimido) = comprimido else {
+            continue;
+        };
+        *numero = numero.wrapping_add(1);
+        if let Ok(mut caudal) = flujo.caudal.lock() {
+            caudal.enviado(*numero, Instant::now());
+        }
+        let cuadro = Cuadro {
+            numero: *numero,
+            completo: comprimido.completo || completo,
+            ancho: ancho as u16,
+            alto: alto as u16,
+            datos: comprimido.datos,
+        };
+        if cuadros.blocking_send(cuadro).is_err() {
+            return Ok(());
+        }
+    }
+    Ok(())
+}

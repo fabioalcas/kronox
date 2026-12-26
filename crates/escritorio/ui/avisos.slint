@@ -1,0 +1,108 @@
+import { Tema } from "tema.slint";
+import { Boton, Parrafo } from "piezas.slint";
+
+// Pregunta a la persona frente al PC si deja entrar a alguien.
+export component AvisoEntrada inherits Window {
+    in property <string> quien;
+    in property <string> direccion;
+    in-out property <int> quedan;
+    callback responder(bool);
+    public function enfocar() { rechazar.focus(); }
+
+    title: "Mi Remoto: quieren conectarse";
+    icon: @image-url("../recursos/icono.png");
+    always-on-top: true;
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    width: 480px;
+
+    Timer {
+        interval: 1s;
+        running: root.quedan > 0;
+        triggered => { root.quedan -= 1; }
+    }
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+        Text {
+            text: root.quien + " quiere conectarse";
+            color: Tema.texto;
+            font-size: 20px;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        Parrafo {
+            text: "Verá tu pantalla y podrá usar tu ratón y tu teclado. Acepta solo si conoces a esta persona.";
+            color: Tema.texto;
+        }
+        Parrafo { text: "Viene de " + root.direccion + ". Se rechaza sola en " + root.quedan + " s."; }
+        HorizontalLayout {
+            spacing: 16px;
+            rechazar := Boton {
+                horizontal-stretch: 1;
+                text: "Rechazar";
+                clicked => { root.responder(false); }
+            }
+            Boton {
+                horizontal-stretch: 1;
+                principal: true;
+                text: "Aceptar";
+                clicked => { root.responder(true); }
+            }
+        }
+    }
+}
+
+// Se ve durante toda la sesión con aviso.
+export component BarraSesion inherits Window {
+    in property <string> quien;
+    callback desconectar();
+
+    title: "Mi Remoto: sesión en curso";
+    icon: @image-url("../recursos/icono.png");
+    always-on-top: true;
+    no-frame: true;
+    background: Tema.tarjeta;
+    default-font-family: Tema.fuente;
+
+    Rectangle {
+        border-width: 1px;
+        border-color: Tema.borde-campo;
+        HorizontalLayout {
+            padding: 8px;
+            padding-left: 16px;
+            spacing: 16px;
+            Text {
+                vertical-alignment: center;
+                text: root.quien + " está conectado";
+                color: Tema.texto;
+                font-size: 14px;
+                font-weight: 600;
+            }
+            Boton {
+                text: "Desconectar";
+                clicked => { root.desconectar(); }
+            }
+        }
+    }
+}
+
+export component VentanaFallo inherits Window {
+    in property <string> texto;
+    title: "Mi Remoto";
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    width: 480px;
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+        Text {
+            text: "Mi Remoto no pudo abrir";
+            color: Tema.texto;
+            font-size: 20px;
+            font-weight: 600;
+        }
+        Parrafo { text: root.texto; }
+    }
+}

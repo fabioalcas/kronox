@@ -1,4 +1,5 @@
-import { Tema } from "tema.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Seguir, Tema } from "tema.slint";
 
 // Aro que se ve al llegar con la tecla Tab.
 component AroFoco inherits Rectangle {
@@ -20,6 +21,11 @@ component Pulsable inherits Rectangle {
 
     foco := FocusScope {
         focus-on-click: false;
+        changed has-focus => {
+            if (self.has-focus) {
+                Seguir.mostrar(root.absolute-position.y, root.height);
+            }
+        }
         key-pressed(evento) => {
             if (evento.text == Key.Return || evento.text == Key.Space) {
                 root.clicked();
@@ -79,6 +85,8 @@ export component Dato inherits Tarjeta {
     in property <string> nombre;
     in property <string> valor;
     pure callback copiar() -> bool;
+    in property <bool> con-regenerar;
+    callback regenerar();
     property <string> aviso;
     horizontal-stretch: 1;
 
@@ -102,6 +110,15 @@ export component Dato inherits Tarjeta {
             }
         }
         VerticalLayout {
+            spacing: 8px;
+        if root.con-regenerar: VerticalLayout {
+            alignment: center;
+            Boton {
+                text: "Regenerar";
+                etiqueta: "Regenerar " + root.nombre;
+                clicked => { root.regenerar(); }
+            }
+        }
             alignment: center;
             Boton {
                 text: root.aviso == "" ? "Copiar" : root.aviso;
@@ -122,6 +139,8 @@ export component Dato inherits Tarjeta {
 export component Campo inherits Rectangle {
     in-out property <string> text <=> entrada.text;
     in property <string> placeholder;
+    in property <string> etiqueta: placeholder;
+    in property <bool> secreto;
     callback accepted;
     callback edited;
     forward-focus: entrada;
@@ -153,10 +172,16 @@ export component Campo inherits Rectangle {
                 selection-foreground-color: Tema.sobre-acento;
                 font-size: 20px;
                 accessible-role: text-input;
-                accessible-label: "Conectar a";
+                accessible-label: root.etiqueta;
+                input-type: root.secreto ? InputType.password : InputType.text;
                 accessible-placeholder-text: root.placeholder;
                 accepted => { root.accepted(); }
                 edited => { root.edited(); }
+                changed has-focus => {
+                    if (self.has-focus) {
+                        Seguir.mostrar(root.absolute-position.y, root.height);
+                    }
+                }
             }
         }
     }
@@ -166,12 +191,13 @@ export struct Equipo {
     nombre: string,
     numero: string,
     en-linea: bool,
-    ultima: string,
+    estado: string,
+    detalle: string,
 }
 
 export component TarjetaEquipo inherits Pulsable {
     in property <Equipo> equipo;
-    etiqueta: equipo.nombre + ", " + (equipo.en-linea ? "en línea" : "desconectado") + ", última conexión: " + equipo.ultima;
+    etiqueta: equipo.nombre + ", " + equipo.estado + ", " + equipo.detalle;
     horizontal-stretch: 1;
     background: self.encima ? Tema.encima : Tema.tarjeta;
     border-width: 1px;
@@ -202,16 +228,73 @@ export component TarjetaEquipo inherits Pulsable {
             }
             Text {
                 horizontal-stretch: 1;
-                text: root.equipo.en-linea ? "En línea" : "Desconectado";
+                text: root.equipo.estado;
                 color: Tema.texto;
                 font-size: 14px;
             }
         }
         Text {
-            text: "Última conexión: " + root.equipo.ultima;
+            text: root.equipo.detalle;
             color: Tema.texto-suave;
             font-size: 14px;
             overflow: elide;
+        }
+    }
+}
+
+export component Parrafo inherits Text {
+    color: Tema.texto-suave;
+    font-size: 14px;
+    wrap: word-wrap;
+}
+
+// Opción que se elige entre varias.
+export component Opcion inherits Pulsable {
+    in property <string> titulo;
+    in property <string> detalle;
+    in property <bool> elegida;
+    etiqueta: titulo + ". " + detalle;
+    accessible-role: radio-button;
+    accessible-checkable: true;
+    accessible-checked: elegida;
+    background: self.encima ? Tema.encima : transparent;
+
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;
+                border-width: root.elegida ? 5px : 1px;
+                border-color: root.elegida ? Tema.acento : Tema.borde-campo;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Text {
+                text: root.titulo;
+                color: Tema.texto;
+                font-size: 14px;
+                font-weight: 600;
+            }
+            Parrafo { text: root.detalle; }
+        }
+    }
+}
+
+// Página que se desplaza sola hasta lo que se elige con el teclado.
+export component Pagina inherits ScrollView {
+    property <int> vez: Seguir.vez;
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.visible-width;
+    changed vez => {
+        if (Seguir.arriba < 16px) {
+            self.content-y = min(0px, self.content-y - Seguir.arriba + 24px);
+        } else if (Seguir.arriba + Seguir.alto > self.visible-height - 16px) {
+            self.content-y -= Seguir.arriba + Seguir.alto - self.visible-height + 24px;
         }
     }
 }

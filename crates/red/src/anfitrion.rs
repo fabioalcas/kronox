@@ -68,7 +68,6 @@ pub struct SesionAnfitrion {
     pub conexion: Connection,
     pub control: SendStream,
     pub control_llega: RecvStream,
-    pub video: SendStream,
 }
 
 pub async fn atender(punto: &Endpoint, portero: Arc<impl Portero>) {
@@ -121,13 +120,11 @@ async fn recibir_llamada(
     .await
     {
         Ok((visitante, _turno)) => {
-            let video = conexion.open_uni().await.map_err(|_| ErrorRed::Cortada)?;
             let sesion = SesionAnfitrion {
                 visitante,
                 conexion: conexion.clone(),
                 control,
                 control_llega: llega,
-                video,
             };
             // `_turno` sigue vivo aquí: solo cabe una sesión a la vez.
             portero.sesion(sesion).await

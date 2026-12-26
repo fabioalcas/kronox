@@ -1,0 +1,184 @@
+import { Tema } from "tema.slint";
+import { Boton, Campo, Opcion, Pagina, Parrafo, Tarjeta, Titulo } from "piezas.slint";
+
+export component PantallaAjustes inherits FocusScope {
+    in property <string> clave;
+    in property <bool> hay-permanente;
+    in-out property <bool> sin-preguntar;
+    in property <bool> preparado;
+    in property <string> mensaje-admin;
+    callback volver();
+    callback regenerar();
+    callback guardar-permanente(string) -> string;
+    callback quitar-permanente() -> string;
+    callback elegir-sin-preguntar(bool) -> bool;
+    callback administrar(string);
+    property <string> mensaje-clave;
+
+    key-pressed(evento) => {
+        if (evento.text == Key.Escape) {
+            root.volver();
+            return accept;
+        }
+        return reject;
+    }
+    Pagina {
+        VerticalLayout {
+            alignment: start;
+            padding: 24px;
+            spacing: 24px;
+            HorizontalLayout {
+                spacing: 16px;
+                Boton {
+                    text: "Volver";
+                    clicked => { root.volver(); }
+                    init => { self.focus(); }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: "Acceso a este equipo";
+                    color: Tema.texto;
+                    font-size: 24px;
+                    font-weight: 600;
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Este equipo"; }
+                Tarjeta {
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 16px;
+                        Parrafo {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: root.preparado ? "Listo para recibir conexiones de la red local y de Tailscale." : "Falta prepararlo. Crea el registro de conexiones y permite la entrada desde la red local y Tailscale.";
+                        }
+                        Boton {
+                            text: root.preparado ? "Preparar otra vez" : "Preparar";
+                            clicked => { root.administrar("preparar"); }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Clave temporal"; }
+                Tarjeta {
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 16px;
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: root.clave;
+                            color: Tema.texto;
+                            font-size: 20px;
+                            font-weight: 600;
+                        }
+                        Boton {
+                            text: "Regenerar";
+                            clicked => { root.regenerar(); }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Clave permanente"; }
+                Tarjeta {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 16px;
+                        Parrafo {
+                            text: root.hay-permanente ? "Hay una clave guardada. Escribe otra para cambiarla." : "Opcional. Sirve siempre, aunque cambie la temporal. Que sea larga.";
+                        }
+                        HorizontalLayout {
+                            spacing: 16px;
+                            nueva := Campo {
+                                placeholder: "Clave nueva";
+                                etiqueta: "Clave permanente nueva";
+                                secreto: true;
+                                accepted => { guardar.clicked(); }
+                                edited => { root.mensaje-clave = ""; }
+                            }
+                            guardar := Boton {
+                                height: 48px;
+                                text: "Guardar";
+                                clicked => {
+                                    root.mensaje-clave = root.guardar-permanente(nueva.text);
+                                    if (root.mensaje-clave != "" && !root.mensaje-clave.starts-with("Muy corta")) {
+                                        nueva.text = "";
+                                    }
+                                }
+                            }
+                            if root.hay-permanente: Boton {
+                                height: 48px;
+                                text: "Quitar";
+                                clicked => { root.mensaje-clave = root.quitar-permanente(); }
+                            }
+                        }
+                        if root.mensaje-clave != "": Parrafo {
+                            text: root.mensaje-clave;
+                            color: Tema.texto;
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Cuando alguien se conecte"; }
+                Tarjeta {
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 8px;
+                        Opcion {
+                            titulo: "Preguntar";
+                            detalle: "Tú aceptas o rechazas. Si no respondes en 30 segundos, se rechaza.";
+                            elegida: !root.sin-preguntar;
+                            clicked => { if (root.elegir-sin-preguntar(false)) { root.sin-preguntar = false; } }
+                        }
+                        Opcion {
+                            titulo: "Sin preguntar";
+                            detalle: "Entra directo con la clave. Verás una barra mientras esté conectado.";
+                            elegida: root.sin-preguntar;
+                            clicked => { if (root.elegir-sin-preguntar(true)) { root.sin-preguntar = true; } }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Acceso desatendido"; }
+                Tarjeta {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 16px;
+                        Parrafo { text: "Lo gestiona un administrador. Permite entrar con la clave permanente sin pregunta ni barra. Cada conexión queda en el registro de Windows."; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 16px;
+                            Boton {
+                                text: "Activar";
+                                etiqueta: "Activar acceso desatendido";
+                                clicked => { root.administrar("activar"); }
+                            }
+                            Boton {
+                                text: "Desactivar";
+                                etiqueta: "Desactivar acceso desatendido";
+                                clicked => { root.administrar("desactivar"); }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    height: 24px;
+                    vertical-alignment: center;
+                    text: root.mensaje-admin;
+                    color: Tema.texto;
+                }
+            }
+        }
+    }
+}
