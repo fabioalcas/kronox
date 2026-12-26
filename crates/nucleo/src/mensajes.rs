@@ -29,6 +29,7 @@ pub enum Motivo {
     HayQueEsperar { segundos: u32 },
     MensajeInvalido,
     SinRegistro,
+    SinVideo,
 }
 
 impl Motivo {
@@ -43,6 +44,7 @@ impl Motivo {
             Self::HayQueEsperar { .. } => 5,
             Self::MensajeInvalido => 6,
             Self::SinRegistro => 7,
+            Self::SinVideo => 8,
         }
     }
 }

@@ -87,7 +87,7 @@ Las teclas se aplican y se olvidan. No se guardan ni se registran.
 
 ## 9. Fin y errores
 - `Adios { motivo }` por cualquiera de los dos lados. Si no hay señal en 10 segundos, la sesión se cierra.
-- Códigos de cierre de QUIC: 0 normal, 1 versión distinta, 2 clave incorrecta, 3 rechazada, 4 ocupado, 5 hay que esperar, 6 mensaje inválido, 7 sin registro.
+- Códigos de cierre de QUIC: 0 normal, 1 versión distinta, 2 clave incorrecta, 3 rechazada, 4 ocupado, 5 hay que esperar, 6 mensaje inválido, 7 sin registro, 8 sin video (su tarjeta gráfica no puede comprimir la pantalla).
 - Al visor no se le dice cuál de las dos claves falló.
 
 ## 10. Registro

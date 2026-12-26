@@ -1,7 +1,7 @@
 //! Este equipo mira y controla a otro.
 
 use nucleo::mensajes::{Control, Cuadro, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo};
-use red::{SesionVisor, enviar, recibir};
+use red::{ErrorRed, SesionVisor, enviar, recibir};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -40,16 +40,26 @@ pub async fn mirar(mut sesion: SesionVisor, nombre: &str) -> Result<(), String> 
     };
     let escuchar = async {
         // El anfitrión solo manda `Adios` por aquí.
-        while !matches!(
-            recibir(&mut sesion.control_llega, MAXIMO_CONTROL).await,
-            Ok(Control::Adios(_)) | Err(_)
-        ) {}
+        loop {
+            match recibir(&mut sesion.control_llega, MAXIMO_CONTROL).await {
+                Ok(Control::Adios(motivo)) => return motivo,
+                Err(_) => return Motivo::Normal,
+                Ok(_) => {}
+            }
+        }
     };
-    tokio::select! {
-        () = ver => {}
-        () = mandar => {}
-        () = escuchar => {}
-    }
+    tokio::pin!(escuchar);
+    let motivo = tokio::select! {
+        // Si se corta el video, puede venir detrás el motivo.
+        () = ver => tokio::time::timeout(Duration::from_secs(1), &mut escuchar)
+            .await
+            .unwrap_or(Motivo::Normal),
+        () = mandar => Motivo::Normal,
+        motivo = &mut escuchar => motivo,
+    };
     conexion.close(Motivo::Normal.codigo().into(), b"");
-    Ok(())
+    match motivo {
+        Motivo::Normal => Ok(()),
+        otro => Err(ErrorRed::Rechazo(otro).to_string()),
+    }
 }

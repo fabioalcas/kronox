@@ -173,6 +173,8 @@ struct Flujo {
     caudal: Mutex<Caudal>,
     completo: AtomicBool,
     fin: AtomicBool,
+    /// La tarjeta no pudo dar ni una imagen.
+    sin_video: AtomicBool,
 }
 
 async fn atender(mut sesion: SesionAnfitrion, desconectar: &Notify) -> Motivo {
@@ -180,6 +182,7 @@ async fn atender(mut sesion: SesionAnfitrion, desconectar: &Notify) -> Motivo {
         caudal: Caudal::nuevo(Instant::now()).into(),
         completo: true.into(),
         fin: false.into(),
+        sin_video: false.into(),
     });
     let Ok(mut canal) = sesion.conexion.open_uni().await else {
         return Motivo::Normal;
@@ -213,16 +216,26 @@ async fn atender(mut sesion: SesionAnfitrion, desconectar: &Notify) -> Motivo {
     tokio::select! {
         () = mandar => {}
         () = obedecer => {}
-        () = desconectar.notified() => {
-            let _ = enviar(&mut sesion.control, &Control::Adios(Motivo::Normal), MAXIMO_CONTROL).await;
+        () = desconectar.notified() => {}
+    }
+    let motivo = if flujo.sin_video.load(Relaxed) {
+        Motivo::SinVideo
+    } else {
+        Motivo::Normal
+    };
+    tokio::select! {
+        () = async {
+            // Aviso de cierre, por si el visor sigue ahí.
+            let _ = enviar(&mut sesion.control, &Control::Adios(motivo), MAXIMO_CONTROL).await;
             let _ = sesion.control.finish();
-            let _ = tokio::time::timeout(Duration::from_secs(1), sesion.conexion.closed()).await;
-        }
+            sesion.conexion.closed().await;
+        } => {}
+        () = tokio::time::sleep(Duration::from_secs(1)) => {}
     }
     flujo.fin.store(true, Relaxed);
     drop(salen);
     let _ = tokio::task::spawn_blocking(move || video.join()).await;
-    Motivo::Normal
+    motivo
 }
 
 /// Hilo del video: captura, comprime y entrega, sin acumular nunca.
@@ -232,13 +245,17 @@ fn filmar(flujo: &Flujo, cuadros: &mpsc::Sender<Cuadro>) {
     };
     let mut numero = 0;
     let mut fallos = 0;
-    while !flujo.fin.load(Relaxed) && fallos < 60 {
+    while !flujo.fin.load(Relaxed) {
         // Un error es normal al cambiar la resolución o bloquear la pantalla:
         // se vuelve a empezar.
         if toma(flujo, cuadros, &mut numero).is_ok() {
             return;
         }
         fallos += 1;
+        if numero == 0 && fallos == 10 {
+            flujo.sin_video.store(true, Relaxed);
+            return;
+        }
         flujo.completo.store(true, Relaxed);
         std::thread::sleep(Duration::from_millis(500));
     }

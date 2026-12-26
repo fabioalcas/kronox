@@ -41,9 +41,11 @@
 
 ### Medido en el PC de Fabio (2026-12-26)
 - Pantalla de 2560 × 1440 con NVIDIA: comprimir un cuadro tarda unos 5 ms y descomprimirlo menos de 1 ms.
+- Abre en unos 0,35 segundos y en reposo usa 0 % del procesador.
+- Con dos copias en el mismo PC: aceptar, rechazar, clave incorrecta, Desconectar, «Sin preguntar» y desatendido funcionan y quedan en el registro. Un usuario normal no puede leerlo ni borrarlo.
 
 ### Pendiente
-- Ver una sesión completa en este PC y luego entre dos equipos.
+- Probarla entre dos equipos de verdad: imagen, posición del ratón, escribir, aceptar, rechazar y registro.
 - GitHub Actions sigue desactivado en la cuenta.
 
 ### Por saber
