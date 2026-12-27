@@ -11,6 +11,7 @@ mod acciones;
 pub mod administrador;
 pub mod bandeja;
 mod carpetas;
+pub mod ficha;
 pub mod frente;
 pub mod mando;
 mod pantallas;
@@ -20,6 +21,8 @@ pub mod registro;
 pub mod resolucion;
 pub mod secreto;
 pub mod servicio;
+pub mod teclado;
+pub mod terminal;
 pub mod ventana;
 pub mod video;
 

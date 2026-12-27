@@ -3,8 +3,8 @@ import { Boton, Campo, Casilla, Opcion, Parrafo } from "piezas.slint";
 
 // Pregunta a la persona frente al PC si deja entrar a alguien.
 export component AvisoEntrada inherits Window {
-    // Viene solo a copiar archivos.
-    in property <bool> archivos;
+    // 0 pantalla, 1 archivos, 2 ficha del equipo, 3 terminal.
+    in property <int> para;
     in property <string> quien;
     in property <string> direccion;
     in-out property <int> quedan;
@@ -27,14 +27,14 @@ export component AvisoEntrada inherits Window {
         padding: 24px;
         spacing: 16px;
         Text {
-            text: root.quien + (root.archivos ? " quiere copiar archivos" : " quiere conectarse");
+            text: root.quien + (root.para == 1 ? " quiere copiar archivos" : root.para == 2 ? " quiere ver los datos de este equipo" : root.para == 3 ? " quiere abrir una terminal" : " quiere conectarse");
             color: Tema.texto;
             font-size: 20px;
             font-weight: 600;
             wrap: word-wrap;
         }
         Parrafo {
-            text: (root.archivos ? "Podrá ver tus carpetas y copiar archivos en los dos sentidos. No verá tu pantalla." : "Verá tu pantalla, podrá usar tu ratón y tu teclado, y copiar archivos.") + " Acepta solo si conoces a esta persona.";
+            text: (root.para == 1 ? "Podrá ver tus carpetas y copiar archivos en los dos sentidos. No verá tu pantalla." : root.para == 2 ? "Verá el nombre, el usuario, la versión de Windows, la memoria, los discos y el número de serie. No verá tu pantalla." : root.para == 3 ? "Con una cuenta de administrador podrá dar órdenes a este equipo. No verá tu pantalla." : "Verá tu pantalla, podrá usar tu ratón y tu teclado, y copiar archivos.") + " Acepta solo si conoces a esta persona.";
             color: Tema.texto;
         }
         Parrafo { text: "Viene de " + root.direccion + ". Se rechaza sola en " + root.quedan + " s."; }
@@ -113,8 +113,8 @@ export component VentanaFallo inherits Window {
 export component VentanaClave inherits Window {
     in property <string> destino;
     in property <string> error;
-    // Para copiar archivos, sin ver la pantalla.
-    in property <bool> archivos;
+    // 0 pantalla, 1 archivos, 2 ficha del equipo, 3 terminal.
+    in property <int> para;
     in-out property <string> clave <=> campo.text;
     callback entrar(string, string, bool);
     callback pedir-permiso(string);
@@ -144,7 +144,7 @@ export component VentanaClave inherits Window {
             padding: 24px;
             spacing: 16px;
             Text {
-                text: (root.archivos ? "Archivos de " : "Conectar a ") + root.destino;
+                text: (root.para == 1 ? "Archivos de " : root.para == 2 ? "Ficha de " : root.para == 3 ? "Terminal de " : "Conectar a ") + root.destino;
                 color: Tema.texto;
                 font-size: 20px;
                 font-weight: 600;

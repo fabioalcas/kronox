@@ -5,7 +5,7 @@ use crate::{
     caudal::SIN_CONFIRMAR,
     compartir::{Compartir, Lado},
     datos::{self, Emparejado},
-    elevado::{self, Ayudante},
+    elevado::{self, Ayudante, Uso},
     motor::{self, Puertas},
     ventana::{AvisoEntrada, BarraSesion},
 };
@@ -17,8 +17,8 @@ use equipo::{
 use nucleo::{
     acceso::Verificador,
     mensajes::{
-        Control, Cuadro, CualClave, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Para,
-        Secreto, Tamano,
+        Accion, Control, Cuadro, CualClave, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo,
+        Para, Secreto, Tamano,
     },
 };
 use red::{Decision, Entrada, Portero, SesionAnfitrion, Suceso, Visitante, enviar, recibir};
@@ -90,10 +90,10 @@ impl Recepcion {
         }
         let _pregunta = Pregunta(self);
         let (nombre, direccion) = (quien(visitante), visitante.origen.to_string());
-        let archivos = visitante.para == Para::Archivos;
+        let para = crate::cual(visitante.para);
         let mostrado = self.aviso.upgrade_in_event_loop(move |aviso| {
             aviso.set_quien(nombre.into());
-            aviso.set_archivos(archivos);
+            aviso.set_para(para);
             aviso.set_direccion(direccion.into());
             aviso.set_quedan(PLAZO.as_secs() as i32);
             let _ = aviso.show();
@@ -142,12 +142,13 @@ impl Portero for Recepcion {
             Entrada::Clave(CualClave::Emparejada) => "Entró con: equipo emparejado, sin clave",
             Entrada::Permiso => "Entró con: autorización de la persona, sin clave",
         };
-        // No se copian archivos a escondidas: ahí la barra sale siempre.
-        let con_aviso = !desatendido || archivos;
-        let que = if archivos {
-            "Empieza una sesión solo para copiar archivos."
-        } else {
-            "Empieza una sesión."
+        // En las sesiones solo de archivos y de terminal la barra sale siempre.
+        let con_aviso = !desatendido || matches!(visitante.para, Para::Archivos | Para::Terminal);
+        let que = match visitante.para {
+            Para::Pantalla => "Empieza una sesión.",
+            Para::Archivos => "Empieza una sesión solo para copiar archivos.",
+            Para::Ficha => "Empieza una sesión solo para ver la ficha del equipo.",
+            Para::Terminal => "Empieza una sesión solo para la terminal.",
         };
         // Sin anotación no hay sesión.
         let texto = format!("{que}\n{}\n{como}\n{}", ficha(visitante), modo(con_aviso));
@@ -169,8 +170,7 @@ impl Portero for Recepcion {
         if con_aviso {
             self.poner_barra(&visitante, false);
         }
-        let archivos = visitante.para == Para::Archivos;
-        if con_aviso && !archivos {
+        if con_aviso && visitante.para == Para::Pantalla {
             self.compartido.minimizar();
         }
         let Final {
@@ -200,7 +200,8 @@ impl Portero for Recepcion {
         );
         // Soporte rápido sirve para una sola ayuda: termina y se cierra. Si se
         // cortó a mitad de una copia, espera a que vuelvan a seguirla.
-        if crate::es_soporte() && !a_medias {
+        // Mirar la ficha no es una ayuda.
+        if crate::es_soporte() && !a_medias && visitante.para != Para::Ficha {
             let _ = slint::quit_event_loop();
         }
         motivo
@@ -314,7 +315,82 @@ impl Elegido {
     }
 }
 
+type Listo = mpsc::UnboundedSender<Result<Ayudante, EstadoAdmin>>;
+
+impl Salidas {
+    /// Pide los permisos de administrador sin parar la sesión.
+    fn pedir(&self, uso: Uso, usuario: String, clave: Secreto, quien: String, listo: &Listo) {
+        let (listo, respuestas) = (listo.clone(), self.respuestas.clone());
+        let avisar = move || {
+            let espera = EstadoAdmin::EsperaPermiso;
+            let _ = respuestas.send(Control::EstadoAdministrador(espera));
+        };
+        tokio::spawn(async move {
+            let _ = listo.send(elevado::pedir(uso, usuario, clave, quien, avisar).await);
+        });
+    }
+}
+
+/// Manda los datos del equipo y deja un momento para leerlos y emparejar.
+async fn mostrar_ficha(salidas: &Salidas) -> Option<String> {
+    if let Ok(ficha) = tokio::task::spawn_blocking(equipo::ficha::leer).await {
+        let _ = salidas.respuestas.send(Control::Ficha(ficha));
+        tokio::time::sleep(Duration::from_secs(15)).await;
+    }
+    None
+}
+
 impl Recepcion {
+    /// Sesión solo de terminal: primero la cuenta y después las órdenes.
+    async fn terminal(
+        &self,
+        visitante: &Visitante,
+        llegan: &mut mpsc::UnboundedReceiver<Control>,
+        salidas: Salidas,
+    ) -> Option<String> {
+        let decir = |estado| {
+            let _ = salidas
+                .respuestas
+                .send(Control::EstadoAdministrador(estado));
+        };
+        let (listo, mut listos) = mpsc::unbounded_channel();
+        let mut pidiendo = false;
+        let ayudante = loop {
+            tokio::select! {
+                orden = llegan.recv() => match orden? {
+                    Control::Administrador { usuario, clave } if !pidiendo => {
+                        pidiendo = true;
+                        let quien = format!("{}\n{}", ficha(visitante), modo(true));
+                        salidas.pedir(Uso::Terminal, usuario, clave, quien, &listo);
+                    }
+                    _ => {}
+                },
+                Some(resultado) = listos.recv() => {
+                    pidiendo = false;
+                    match resultado {
+                        Ok(ayudante) => break ayudante,
+                        Err(estado) => decir(estado),
+                    }
+                }
+            }
+        };
+        self.poner_barra(visitante, true);
+        decir(EstadoAdmin::Activo);
+        let mut trabajo = salidas.empezar(Some(ayudante), &Elegido::default());
+        loop {
+            tokio::select! {
+                orden = llegan.recv() => {
+                    let orden = orden?;
+                    if matches!(orden, Control::Orden(_) | Control::Interrumpir) {
+                        let _ = trabajo.ordenes.send(orden);
+                    }
+                }
+                // La persona escribió `exit`, o se cerró PowerShell.
+                _ = &mut trabajo.tarea => return None,
+            }
+        }
+    }
+
     /// Da a este visitante una llave para volver a entrar sin la clave.
     async fn emparejar(&self, visitante: &Visitante) -> Option<Secreto> {
         let (compartido, visitante) = (self.compartido.clone(), visitante.clone());
@@ -341,12 +417,13 @@ impl Recepcion {
     }
 
     fn poner_barra(&self, visitante: &Visitante, administrador: bool) {
-        let como = if administrador {
-            "está conectado como administrador"
-        } else if visitante.para == Para::Archivos {
-            "está copiando archivos"
-        } else {
-            "está conectado"
+        let como = match visitante.para {
+            Para::Terminal if administrador => "usa una terminal de administrador",
+            Para::Terminal => "quiere abrir una terminal",
+            Para::Archivos => "está copiando archivos",
+            Para::Ficha => "mira los datos de este equipo",
+            Para::Pantalla if administrador => "está conectado como administrador",
+            Para::Pantalla => "está conectado",
         };
         let texto = format!("{} {como}", quien(visitante));
         let _ = self.barra.upgrade_in_event_loop(move |barra| {
@@ -362,15 +439,14 @@ impl Recepcion {
     /// Lleva la sesión hasta el final.
     async fn atender(&self, mut sesion: SesionAnfitrion, con_aviso: bool) -> Final {
         let visitante = sesion.visitante.clone();
-        // Para copiar archivos no se captura la pantalla ni se tocan el ratón,
+        // Sin ver la pantalla no se captura la pantalla ni se tocan el ratón,
         // la resolución o el portapapeles.
         let pantalla = visitante.para == Para::Pantalla;
         let compartir = Compartir::nuevo(
             sesion.conexion.clone(),
             Lado::Anfitrion {
                 compartido: self.compartido.clone(),
-                ficha: ficha(&visitante),
-                con_aviso,
+                ficha: format!("{}\n{}", ficha(&visitante), modo(con_aviso)),
             },
             |_| {},
         );
@@ -449,11 +525,21 @@ impl Recepcion {
             cuadros,
         };
         let dirigir = async {
-            if !pantalla {
+            match visitante.para {
+                Para::Pantalla => {
+                    self.dirigir(&visitante, con_aviso, &mut llegan, salidas)
+                        .await
+                }
+                Para::Archivos => std::future::pending().await,
+                Para::Ficha => mostrar_ficha(&salidas).await,
+                Para::Terminal => self.terminal(&visitante, &mut llegan, salidas).await,
+            }
+        };
+        let compartiendo = async {
+            if !pantalla && visitante.para != Para::Archivos {
                 std::future::pending::<()>().await;
             }
-            self.dirigir(&visitante, con_aviso, &mut llegan, salidas)
-                .await
+            compartir.atender().await;
         };
         let mut camino = String::from(MUY_BREVE);
         let fallo = tokio::select! {
@@ -463,10 +549,10 @@ impl Recepcion {
             () = mandar => None,
             () = escuchar => None,
             () = self.desconectar.notified() => None,
-            () = compartir.atender() => None,
+            () = compartiendo => None,
             fallo = dirigir => fallo,
         };
-        let hubo_copias = !pantalla || compartir.hubo_copias.load(Relaxed);
+        let hubo_copias = visitante.para == Para::Archivos || compartir.hubo_copias.load(Relaxed);
         let a_medias = hubo_copias && red::se_perdio(&conexion);
         let motivo = match fallo {
             Some(_) => Motivo::SinVideo,
@@ -520,16 +606,21 @@ impl Recepcion {
                         } else if !pidiendo {
                             pidiendo = true;
                             let quien = format!("{}\n{}", ficha(visitante), modo(con_aviso));
-                            let (listo, respuestas) =
-                                (listo.clone(), salidas.respuestas.clone());
-                            let avisar = move || {
-                                let espera = EstadoAdmin::EsperaPermiso;
-                                let _ = respuestas.send(Control::EstadoAdministrador(espera));
-                            };
-                            tokio::spawn(async move {
-                                let _ = listo.send(elevado::pedir(usuario, clave, quien, avisar).await);
-                            });
+                            salidas.pedir(Uso::Pantalla, usuario, clave, quien, &listo);
                         }
+                    }
+                    Control::Hacer(accion @ Accion::CtrlAltSupr) => {
+                        let puede = trabajo.administrador;
+                        let respuestas = salidas.respuestas.clone();
+                        tokio::spawn(async move {
+                            let bien = puede && elevado::ctrl_alt_supr().await;
+                            let _ = respuestas.send(Control::Hecho { accion, bien });
+                        });
+                    }
+                    // Lo hace siempre la app, que es de la persona: Windows
+                    // solo deja bloquear a quien tiene la sesión abierta.
+                    Control::Hacer(Accion::Bloquear) => {
+                        let _ = equipo::hacer(Accion::Bloquear);
                     }
                     orden => {
                         elegido.apuntar(&orden);

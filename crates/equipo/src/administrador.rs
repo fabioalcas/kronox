@@ -128,7 +128,9 @@ pub fn hacer(tarea: Tarea) -> Resultado<()> {
             .and_then(|()| completar()),
         Tarea::PararServicio => {
             bandeja::cerrar_la_otra();
-            servicio::parar()
+            let parado = servicio::parar();
+            servicio::cerrar_copias();
+            parado
         }
         Tarea::Desinstalar => desinstalar(),
     }
@@ -158,6 +160,22 @@ fn completar() -> Resultado<()> {
     let programa = ruta()?.to_string_lossy().into_owned();
     escribir_texto(AJUSTES, "Instalado", &programa, REG_SZ)?;
     servicio::instalar(&programa)
+}
+
+/// Deja el número a la vista del inventario de la empresa (GLPI). No es
+/// secreto, y nunca va la contraseña. Lo hace el servicio.
+pub fn publicar(numero: u32, emparejado: bool) -> Resultado<()> {
+    let equipo = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let emparejado = if emparejado { "Sí" } else { "No" };
+    for (nombre, valor) in [
+        ("Numero", numero.to_string().as_str()),
+        ("Equipo", &equipo),
+        ("Emparejado", emparejado),
+        ("Version", nucleo::VERSION),
+    ] {
+        escribir_texto(AJUSTES, nombre, valor, REG_SZ)?;
+    }
+    Ok(())
 }
 
 /// ¿Lo activó un administrador?
@@ -223,7 +241,12 @@ fn desinstalar() -> Resultado<()> {
     }
     bandeja::cerrar_la_otra();
     let quitado = servicio::desinstalar();
+    servicio::cerrar_copias();
     escribir_texto(AJUSTES, "Instalado", "", REG_SZ)?;
+    // El inventario no debe seguir mostrando un número que ya no responde.
+    for nombre in ["Numero", "Equipo", "Emparejado", "Version"] {
+        borrar(nombre);
+    }
     cerrar_red_local()?;
     quitado
 }
@@ -261,6 +284,17 @@ fn desatendido(activo: bool) -> Resultado<()> {
         &format!("Un administrador ({quien}) {que} el acceso desatendido sin aviso."),
     )?;
     escribir_numero(AJUSTES, "Desatendido", activo.into())
+}
+
+fn borrar(nombre: &str) {
+    // SAFETY: los textos viven toda la llamada. Si no existía, no pasa nada.
+    unsafe {
+        let _ = RegDeleteKeyValueW(
+            HKEY_LOCAL_MACHINE,
+            &HSTRING::from(AJUSTES),
+            &HSTRING::from(nombre),
+        );
+    }
 }
 
 fn escribir_numero(clave: &str, nombre: &str, valor: u32) -> Resultado<()> {

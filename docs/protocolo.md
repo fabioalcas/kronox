@@ -120,7 +120,8 @@ En los dos casos:
 - Emparejar ahorra la clave, no el permiso: en «Preguntarme siempre» se pregunta igual.
 - Si no se puede escribir en el registro de Windows, no se acepta ninguna conexión.
 - Una sola sesión a la vez.
-- Con `para: Archivos`, la barra sale **siempre**, también en desatendido, y si el dueño desactivó «copiar archivos» se rechaza.
+- `para` es `Pantalla`, `Archivos` (7.4), `Ficha` (7.5) o `Terminal` (7.6). Todas siguen las mismas reglas de clave y permiso.
+- Con `para: Archivos` y `para: Terminal`, la barra sale **siempre**, también en desatendido. Si el dueño desactivó «copiar archivos», `Archivos` se rechaza.
 
 ## 7. Video
 `Cuadro { numero: u32, completo: bool, ancho: u16, alto: u16, datos }`, con H.264 en formato Annex B, sin cuadros B.
@@ -130,7 +131,7 @@ En los dos casos:
 - Se empieza a 6 Mbit/s. Si la confirmación tarda más de lo normal, la calidad baja al momento, hasta lo que de verdad está pasando; si va bien y se usa, sube poco a poco. Límites: de 0,5 a 40 Mbit/s. En automático, por debajo de 3,5 Mbit/s la imagen baja a 1080 y por debajo de 1,5 a 720, y vuelve a subir cuando se puede. Sin tarjeta gráfica: hasta 8 Mbit/s, 2560 × 1440 y unos 30 cuadros por segundo.
 - El visor pide `CuadroCompleto` si no puede decodificar. Si solo cambió el tamaño de su ventana pide `Repintar`: basta un cuadro normal, que pesa mucho menos.
 - Sin cambios en pantalla no se envía nada.
-- Al empezar se prueba primero la tarjeta gráfica y luego el procesador, por turnos, hasta que uno dé una imagen. Tras 10 rondas sin ninguna, se avisa y se cierra.
+- Al empezar se prueba primero la tarjeta gráfica y luego el procesador, por turnos, hasta que uno dé una imagen. Tras 10 rondas sin ninguna, se avisa y se cierra. Con la pantalla bloqueada o un aviso de permiso delante no cuenta como fallo: la sesión espera.
 
 ### 7.1 Barra de sesión
 Mensajes de control que usa la barra del visor.
@@ -141,8 +142,10 @@ Mensajes de control que usa la barra del visor.
 - `ElegirAltura { maximo: u16 }` del visor: altura máxima de la **imagen**; 0 es la original. No cambia la resolución del otro PC.
 - `Calidad(Automatica | Nitida | Fluida)`. Nítida: de 8 a 40 Mbit/s. Fluida: de 0,5 a 5 Mbit/s y altura máxima de 1080. Automática: de 0,5 a 40, según la red.
 - `Tapado(Some(programa) | None)` del anfitrión, solo al cambiar: delante hay una ventana de un programa con más permisos. Fuera del modo administrador, Windows no deja usar ahí el ratón ni el teclado; el visor lo explica en la barra. Si lo que tapa no se reconoce a simple vista, o quedó delante al minimizar Mi Remoto, el anfitrión muestra el escritorio solo.
-- `Hacer(AdministradorTareas | Bloquear | TecladoPantalla | Consola | Escritorio)`. `Escritorio` equivale al botón «Mostrar escritorio» de Windows y sirve para salir de una ventana de administrador. Se abren con los permisos del usuario. En modo administrador (7.2), `AdministradorTareas` y `Consola` se abren con la cuenta que se dio; fuera de él, `Consola` no hace nada. Solo en ese modo se puede desbloquear desde lejos.
-- **Ctrl + Alt + Supr** no viaja: Windows solo se lo permite a un servicio del sistema, y esa pantalla no se podría ver ni usar.
+- `Protegida(Some(Bloqueo | Permiso) | None)` del anfitrión, solo al cambiar: Windows muestra la pantalla de bloqueo o un aviso de permiso (UAC), que un programa normal no puede ver. El visor lo explica y, con `Bloqueo`, ofrece entrar como administrador. En modo administrador no se manda, porque ahí sí se ve.
+- `Hacer(AdministradorTareas | Bloquear | Consola | Escritorio | CtrlAltSupr)`. `Escritorio` equivale al botón «Mostrar escritorio» de Windows y sirve para salir de una ventana de administrador. Se abren con los permisos del usuario. En modo administrador (7.2), `AdministradorTareas` y `Consola` se abren con la cuenta que se dio; fuera de él, `Consola` no hace nada. Solo en ese modo se puede desbloquear desde lejos.
+- `Hacer(CtrlAltSupr)` solo vale en modo administrador. Windows se lo permite nada más que a un servicio, así que la app se lo pide al suyo. Contesta `Hecho { accion, bien }`. `bien` es falso si no se está en ese modo, si la empresa lo prohibió en una directiva o si la persona está por Escritorio remoto.
+- **Teclado en pantalla:** lo dibuja el visor y manda mensajes `Tecla` (punto 8). El de Windows no obedece clics que llegan de lejos sin permisos de administrador.
 
 ### 7.2 Modo administrador
 Windows no deja que un programa normal maneje ventanas de administrador. Lo hace un servicio, y solo después de comprobar unas credenciales de administrador.
@@ -153,9 +156,14 @@ Windows no deja que un programa normal maneje ventanas de administrador. Lo hace
 Con la app instalada, dentro del anfitrión y sin salir del PC:
 
 1. La app abre el tubo local `MiRemoto.Administrador`. Antes de escribir nada comprueba con Windows que al otro lado está el proceso del servicio.
-2. Envía `Pedido { usuario, clave, quien }`. El servicio comprueba que quien llama es el programa instalado, pide a Windows que compruebe la cuenta y que sea de administrador, y lo anota. Atiende los pedidos de uno en uno; tras un fallo espera 2 segundos. Los bloqueos por intentos son los que tenga puestos Windows.
+2. Envía `Entrar(Pedido { uso, usuario, clave, quien })`, con `uso` Pantalla o Terminal. El servicio comprueba que quien llama es el programa instalado, pide a Windows que compruebe la cuenta y que sea de administrador, y lo anota. Atiende los pedidos de uno en uno; tras un fallo espera 2 segundos. Los bloqueos por intentos son los que tenga puestos Windows.
 3. El servicio abre un ayudante en la sesión de esa persona y responde con el nombre, al azar, de otro tubo. El ayudante solo acepta en él al proceso que hizo el pedido.
 4. Desde ahí el ayudante captura la pantalla y aplica ratón y teclado, siguiendo a Windows cuando cambia a la pantalla de permisos o de bloqueo. La app solo lleva mensajes de un lado al otro. Al cerrarse el tubo, el ayudante termina.
+
+Por el mismo tubo la app puede mandar otras dos cosas:
+
+- `CtrlAltSupr`: el servicio lo hace solo si esa misma app tiene un ayudante en marcha, es decir, si ya se dio una cuenta de administrador. Si Windows no lo tiene permitido, el servicio lo permite un instante y lo deja como estaba. Si una directiva lo prohíbe, la respeta.
+- `Numero { numero, emparejado }`: el servicio instalado escribe el número en el registro de Windows para el inventario de la empresa (`docs/glpi.md`). Nunca va la contraseña.
 
 El tubo no se ve desde la red. No se abre ningún puerto.
 
@@ -164,7 +172,7 @@ Sin instalar falta el servicio, así que antes del paso 1:
 1. La app copia su programa a una carpeta nueva que la otra cuenta pueda leer y lo abre con la cuenta recibida. Si Windows no acepta la contraseña, termina ahí y se anota.
 2. Ese programa pide a Windows el permiso de administrador. Windows pregunta en la pantalla y la persona pulsa «Sí» o «No». Nunca se evita esa pregunta. Con «No» se anota y se responde `Rechazado`.
 3. Con el permiso, se copia el programa a «Archivos de programa», donde solo escribe un administrador, y se enciende un servicio temporal, que queda marcado para borrarse al parar.
-4. El servicio temporal atiende un solo pedido, y solo de la app que lo pidió, por un tubo propio. Vuelve a comprobar la cuenta y lo anota igual que el instalado. Se para cuando termina el ayudante o se cierra la app. La copia se borra al reiniciar Windows o la próxima vez que se use.
+4. El servicio temporal atiende solo a la app que lo pidió, por un tubo propio. Vuelve a comprobar la cuenta y lo anota igual que el instalado. Se para cuando termina el ayudante o se cierra la app. La copia se borra al reiniciar Windows o la próxima vez que se use.
 
 ### 7.3 Resolución del anfitrión
 Cambia de verdad el monitor del anfitrión. No es lo mismo que `ElegirAltura`, que solo encoge la imagen.
@@ -192,8 +200,8 @@ Cada pedido abre un canal bidireccional propio, así que puede haber varios a la
 | `Copiados`, `Detalle`, `Leer` | sí | sí, solo lo que la persona copió con Ctrl + C |
 
 - **Permiso del dueño:** con «copiar archivos» desactivado en Ajustes, el anfitrión contesta `Negado(Desactivado)` a todo menos `Texto`, y corta lo que esté en marcha.
-- **Sin aviso no hay nada:** en una sesión desatendida sin barra, el anfitrión contesta `Negado(SinAviso)` a todo y no manda su portapapeles.
-- **Registro:** cada copia se anota en el anfitrión antes de empezar (Id 8). Si no se puede, `Negado(SinRegistro)`.
+- **Sin aviso también funciona** (lo decidió Fabio el 2026-12-27): en una sesión desatendida valen el mismo permiso del dueño y el mismo registro, que dice «sin aviso».
+- **Registro:** cada copia se anota en el anfitrión antes de empezar (Id 8). Si no se puede, `Negado(SinRegistro)`. Del texto del portapapeles se anota el sentido y cuántas letras, nunca lo que dice; si no se puede anotar, no se copia.
 - Todo se hace con los permisos de la persona que usa ese PC, también en modo administrador.
 
 **Mirar carpetas**
@@ -216,7 +224,27 @@ Cada pedido abre un canal bidireccional propio, así que puede haber varios a la
 - `Leer { id, cual, desde }` → `Bien` y los bytes de ese archivo hasta el final. `cual` es el lugar en la lista: no se puede pedir una ruta.
 - No viaja lo que el programa de origen marcó como secreto para el historial de Windows (gestores de contraseñas).
 
-`Falla`: Desactivado, SinAviso, SinRegistro, SinPermiso, NoExiste, EnUso, SinEspacio, NombreInvalido, Enlace, Cambio (cambió mientras se copiaba), Otro.
+`Falla`: Desactivado, SinRegistro, SinPermiso, NoExiste, EnUso, SinEspacio, NombreInvalido, Enlace, Cambio (cambió mientras se copiaba), Otro.
+
+### 7.5 Ficha del equipo
+Sesión con `para: Ficha`: datos del equipo sin ver la pantalla.
+
+- Anfitrión → `Ficha { equipo, usuario, windows, procesador, memoria, discos: [{ nombre, total, libre }], modelo, serie }`. Los tamaños van en bytes. Lo que Windows no diga va vacío.
+- El visor lo muestra y cierra la sesión. Si no lo hace, el anfitrión la cierra a los 15 segundos.
+- Son textos de otro equipo: el visor les quita los caracteres invisibles y los corta a 200 letras.
+
+### 7.6 Terminal
+Sesión con `para: Terminal`: PowerShell del anfitrión, sin ver la pantalla. Siempre con barra.
+
+1. Visor → `Administrador { usuario, clave }`, igual que en 7.2, y con las mismas respuestas. Sin una cuenta de administrador del anfitrión no se hace nada.
+2. El servicio lo anota (Id 6, «se abrió una terminal») y abre un ayudante con `uso` Terminal. El ayudante abre PowerShell con esa cuenta, sin ventana.
+3. Anfitrión → `Lista { carpeta }` cuando espera una orden.
+4. Visor → `Orden(texto)`. Anfitrión → varios `Salida(texto)` y otra vez `Lista`. Se muestra hasta 1 MiB por orden; lo demás se descarta.
+5. Visor → `Interrumpir`: se cierra esa terminal con todo lo que abrió, y empieza otra.
+
+- PowerShell y todo lo que abra van en un grupo de procesos de Windows que se cierra entero al terminar la sesión, por lo que sea. No queda nada abierto.
+- No sirve para programas que preguntan mientras funcionan: las órdenes van de una en una.
+- El texto de las órdenes no se anota, porque puede llevar contraseñas. Sí queda quién, cuándo, desde dónde y con qué cuenta.
 
 ## 8. Ratón y teclado
 Solo del visor al anfitrión, por control, y solo con la sesión aceptada.
@@ -245,9 +273,9 @@ En el Visor de eventos de Windows, con el origen `MiRemoto`: en el registro gene
 | 3 | conexión rechazada o sin respuesta |
 | 4 | clave incorrecta |
 | 5 | se activó o desactivó el acceso desatendido |
-| 6 | alguien pidió el modo administrador: quién, desde dónde, con qué cuenta y si se activó |
+| 6 | alguien pidió el modo administrador: quién, desde dónde, con qué cuenta y si se activó. También cuando es para la terminal |
 | 7 | se emparejó un equipo o se quitó: quién, desde dónde y su llave pública |
-| 8 | se copian archivos: quién, desde dónde, en qué sentido y qué archivos o carpetas; y al terminar, cuántos. El texto del portapapeles no se anota |
+| 8 | se copian archivos: quién, desde dónde, con o sin aviso, en qué sentido y qué archivos o carpetas; y al terminar, cuántos. Del texto del portapapeles, solo el sentido y cuántas letras |
 
 El inicio se escribe **antes** de enviar la primera imagen; si no se puede escribir, no hay sesión.
 
@@ -259,7 +287,7 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 - Los relés públicos de iroh son gratuitos y sin garantía. Para uso serio conviene uno propio.
 - Fuera del modo administrador, la app no ve la pantalla de bloqueo ni los avisos de UAC, y no controla ventanas de administrador.
 - En modo administrador, la clave y los mensajes pasan por la app, que corre con los permisos de la persona que usa ese PC. Un programa malicioso que ya esté funcionando con esa misma cuenta podría intentar aprovecharlo. Conviene usarlo solo en equipos de confianza.
-- Tiene que estar abierta para recibir conexiones.
+- Tiene que estar abierta para recibir conexiones. Si el PC se reinició y nadie ha iniciado sesión en Windows, no contesta.
 - Se ve una pantalla cada vez.
 
 ## 12. Pendiente
@@ -269,6 +297,7 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 | Fecha | Cambio |
 | --- | --- |
 | 2026-12-26 | Esqueleto inicial |
+| 2026-12-27 | Versión 11: ficha del equipo, terminal, Ctrl + Alt + Supr, aviso de pantalla protegida, y archivos y portapapeles también sin aviso |
 | 2026-12-27 | Versión 10: archivos, portapapeles y sesiones solo para archivos |
 | 2026-12-27 | Versión 9: `Tapado` lleva el nombre del programa |
 | 2026-12-27 | Versión 8 (no publicada): `Tapado` y `Hacer(Escritorio)` |

@@ -14,8 +14,6 @@ pub const TROZO: usize = 256 * 1024;
 pub enum Falla {
     /// El dueño del equipo no permite copiar archivos.
     Desactivado,
-    /// Sesión sin aviso: ahí no se copia nada.
-    SinAviso,
     SinRegistro,
     SinPermiso,
     NoExiste,
@@ -33,9 +31,6 @@ impl fmt::Display for Falla {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Desactivado => "el dueño de ese equipo no permite copiar archivos",
-            Self::SinAviso => {
-                "entraste sin aviso, y así no se copian archivos: usa el botón Archivos de la pantalla principal"
-            }
             Self::SinRegistro => "ese equipo no pudo anotarlo en su registro",
             Self::SinPermiso => "Windows no da permiso",
             Self::NoExiste => "ya no existe",

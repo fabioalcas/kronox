@@ -4,15 +4,20 @@
 use crate::{
     caudal::SIN_CONFIRMAR,
     motor::{self, Puertas},
+    terminal,
 };
 use equipo::{
     administrador,
     permiso::{self, FalloPermiso},
     registro::{self, Anotacion},
     servicio::{self, Administrador, FalloCuenta, TUBO, Vigilado},
+    terminal::Terminal,
 };
-use nucleo::mensajes::{
-    Control, Cuadro, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Secreto, codificar, decodificar,
+use nucleo::{
+    NumeroEquipo,
+    mensajes::{
+        Control, Cuadro, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Secreto, codificar, decodificar,
+    },
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{future::Future, sync::OnceLock, time::Duration};
@@ -27,9 +32,44 @@ use tokio::{
 /// Un cuadro y un poco más, por la envoltura.
 const MAXIMO: usize = MAXIMO_VIDEO + 64;
 
+/// Para qué se piden los permisos de administrador.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Uso {
+    Pantalla,
+    Terminal,
+}
+
+impl Uso {
+    fn nombre(self) -> &'static str {
+        match self {
+            Self::Pantalla => "pantalla",
+            Self::Terminal => "terminal",
+        }
+    }
+
+    fn leer(texto: &str) -> Option<Self> {
+        [Self::Pantalla, Self::Terminal]
+            .into_iter()
+            .find(|u| u.nombre() == texto)
+    }
+}
+
 /// De la app al servicio.
 #[derive(Serialize, Deserialize)]
+enum Peticion {
+    Entrar(Pedido),
+    /// Solo mientras esa app tenga un ayudante.
+    CtrlAltSupr,
+    /// El número de este equipo, para el inventario de la empresa.
+    Numero {
+        numero: u32,
+        emparejado: bool,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
 struct Pedido {
+    uso: Uso,
     usuario: String,
     clave: Secreto,
     /// Quién controla y desde dónde, para el registro.
@@ -41,6 +81,14 @@ struct Pedido {
 enum Respuesta {
     Listo { tubo: String, proceso: u32 },
     No(EstadoAdmin),
+    Hecho(bool),
+}
+
+/// Ayudante en marcha y la app para la que trabaja.
+struct Concedido {
+    app: servicio::Cliente,
+    _viva: Vigilado,
+    ayudante: Vigilado,
 }
 
 /// Del ayudante a la app. Al revés solo viajan mensajes `Control`.
@@ -116,26 +164,40 @@ async fn atender_uno(app: u32) {
     let Some(vigilada) = Vigilado::nuevo(app) else {
         return;
     };
-    let Ok(mut tubo) = servicio::crear_tubo(&permiso::tubo(app), true) else {
+    let nombre = permiso::tubo(app);
+    let Ok(mut tubo) = servicio::crear_tubo(&nombre, true) else {
         return;
     };
     let esperar = timeout(Duration::from_secs(60), esperar_a(&tubo, app));
     if !matches!(esperar.await, Ok(true)) {
         return;
     }
-    let resultado = resolver(&mut tubo, Some(app)).await;
-    let ayudante = resultado
-        .as_ref()
-        .ok()
-        .and_then(|(_, proceso)| Vigilado::nuevo(*proceso));
-    responder(tubo, resultado).await;
-    while vigilada.sigue() && ayudante.as_ref().is_some_and(Vigilado::sigue) {
-        sleep(Duration::from_secs(1)).await;
+    let mut concedidos = vec![];
+    loop {
+        let Ok(siguiente) = servicio::crear_tubo(&nombre, false) else {
+            return;
+        };
+        let respuesta = resolver(&mut tubo, Some(app), &mut concedidos).await;
+        responder(tubo, respuesta).await;
+        tubo = siguiente;
+        // Mientras dure el ayudante puede llegar un Ctrl + Alt + Supr.
+        loop {
+            concedidos.retain(|c: &Concedido| c.ayudante.sigue());
+            if !vigilada.sigue() || concedidos.is_empty() {
+                return;
+            }
+            match timeout(Duration::from_secs(1), esperar_a(&tubo, app)).await {
+                Ok(true) => break,
+                Ok(false) => return,
+                Err(_) => {}
+            }
+        }
     }
 }
 
 /// De uno en uno.
 async fn atender_pedidos() {
+    let mut concedidos = vec![];
     let mut siguiente = servicio::crear_tubo(TUBO, true);
     loop {
         let Ok(mut tubo) = siguiente else {
@@ -149,14 +211,15 @@ async fn atender_pedidos() {
         if !conectado {
             continue;
         }
-        let resultado = resolver(&mut tubo, None).await;
-        responder(tubo, resultado).await;
+        concedidos.retain(|c: &Concedido| c.ayudante.sigue());
+        let respuesta = resolver(&mut tubo, None, &mut concedidos).await;
+        responder(tubo, respuesta).await;
     }
 }
 
-async fn responder(mut tubo: NamedPipeServer, resultado: Result<(String, u32), EstadoAdmin>) {
-    let respuesta = match resultado {
-        Ok((tubo, proceso)) => Respuesta::Listo { tubo, proceso },
+async fn responder(mut tubo: NamedPipeServer, respuesta: Result<Respuesta, EstadoAdmin>) {
+    let respuesta = match respuesta {
+        Ok(respuesta) => respuesta,
         Err(estado) => {
             sleep(Duration::from_secs(2)).await;
             Respuesta::No(estado)
@@ -170,24 +233,61 @@ async fn responder(mut tubo: NamedPipeServer, resultado: Result<(String, u32), E
     .await;
 }
 
-/// Comprueba quién llama y la cuenta, lo anota y abre el ayudante. El servicio
-/// temporal solo sirve a `app`; el instalado, al programa instalado.
+/// Comprueba quién llama y hace lo que pide. El servicio temporal solo sirve a
+/// `app`; el instalado, al programa instalado.
 async fn resolver(
     tubo: &mut NamedPipeServer,
     app: Option<u32>,
-) -> Result<(String, u32), EstadoAdmin> {
+    concedidos: &mut Vec<Concedido>,
+) -> Result<Respuesta, EstadoAdmin> {
     let cliente = servicio::cliente(tubo)
         .filter(|c| app.map_or_else(|| c.es_mi_remoto(), |app| c.proceso == app))
         .ok_or(EstadoAdmin::Fallo)?;
-    let Pedido {
-        usuario,
-        clave,
-        quien,
-    } = timeout(Duration::from_secs(5), leer(tubo, MAXIMO_CONTROL))
+    let peticion = timeout(Duration::from_secs(5), leer(tubo, MAXIMO_CONTROL))
         .await
         .ok()
         .flatten()
         .ok_or(EstadoAdmin::Fallo)?;
+    let pedido = match peticion {
+        Peticion::Entrar(pedido) => pedido,
+        Peticion::CtrlAltSupr => {
+            // Quien ya demostró una cuenta de administrador, y nadie más.
+            let puede = concedidos.iter().any(|c| c.app == cliente);
+            let bien = puede && servicio::ctrl_alt_supr(cliente.sesion).is_ok();
+            return Ok(Respuesta::Hecho(bien));
+        }
+        Peticion::Numero { numero, emparejado } => {
+            // El temporal no deja nada escrito en el equipo.
+            let bien = app.is_none()
+                && NumeroEquipo::try_from(numero).is_ok()
+                && administrador::publicar(numero, emparejado).is_ok();
+            return Ok(Respuesta::Hecho(bien));
+        }
+    };
+    let (tubo, proceso) = conceder(pedido, cliente).await?;
+    if let (Some(viva), Some(ayudante)) =
+        (Vigilado::nuevo(cliente.proceso), Vigilado::nuevo(proceso))
+    {
+        concedidos.push(Concedido {
+            app: cliente,
+            _viva: viva,
+            ayudante,
+        });
+    }
+    Ok(Respuesta::Listo { tubo, proceso })
+}
+
+/// Comprueba la cuenta, lo anota y abre el ayudante.
+async fn conceder(
+    pedido: Pedido,
+    cliente: servicio::Cliente,
+) -> Result<(String, u32), EstadoAdmin> {
+    let Pedido {
+        uso,
+        usuario,
+        clave,
+        quien,
+    } = pedido;
     let cuenta = usuario.clone();
     let resultado = tokio::task::spawn_blocking(move || {
         Administrador::comprobar(&usuario, &clave.0, cliente.sesion)
@@ -195,6 +295,7 @@ async fn resolver(
     .await
     .unwrap_or(Err(FalloCuenta::Otro));
     let que = match &resultado {
+        Ok(_) if uso == Uso::Terminal => "Se abrió una terminal de administrador.",
         Ok(_) => "Se activó el modo administrador.",
         Err(FalloCuenta::ClaveIncorrecta) => "Modo administrador: cuenta o contraseña incorrecta.",
         Err(FalloCuenta::NoEsAdministrador) => {
@@ -215,7 +316,7 @@ async fn resolver(
         r"\\.\pipe\MiRemoto.Ayudante.{:032x}",
         u128::from_le_bytes(azar)
     );
-    let proceso = servicio::lanzar_ayudante(&tubo, cliente, &administrador)
+    let proceso = servicio::lanzar_ayudante(&tubo, cliente, &administrador, uso.nombre())
         .map_err(|_| EstadoAdmin::Fallo)?;
     Ok((tubo, proceso))
 }
@@ -237,7 +338,10 @@ fn anotar(que: &str, cuenta: &str, quien: &str) -> Result<(), EstadoAdmin> {
 // ---------- El ayudante ----------
 
 /// `MiRemoto.exe --ayudante …`: lo abre solo el servicio.
-pub fn ser_ayudante(argumentos: impl Iterator<Item = String>) {
+pub fn ser_ayudante(mut argumentos: impl Iterator<Item = String>) {
+    let Some(uso) = argumentos.next().and_then(|u| Uso::leer(&u)) else {
+        return;
+    };
     let Ok(motor) = Runtime::new() else { return };
     motor.block_on(async {
         let Some((tubo, proceso, vigilado, administrador)) = servicio::ser_ayudante(argumentos)
@@ -254,8 +358,17 @@ pub fn ser_ayudante(argumentos: impl Iterator<Item = String>) {
                 sleep(Duration::from_secs(2)).await;
             }
         };
+        let trabajo = async {
+            match uso {
+                Uso::Pantalla => servir(tubo, |p| motor::trabajar(p, Some(administrador))).await,
+                Uso::Terminal => {
+                    let abrir = || Terminal::abrir(Some(&administrador));
+                    servir(tubo, |p| terminal::trabajar(p, abrir)).await;
+                }
+            }
+        };
         tokio::select! {
-            () = servir(tubo, |p| motor::trabajar(p, Some(administrador))) => {}
+            () = trabajo => {}
             () = vigilar => {}
         }
     });
@@ -336,6 +449,7 @@ pub struct Ayudante(NamedPipeClient);
 /// Pide el modo administrador al servicio de este PC. Sin instalar, antes hay
 /// que encender uno temporal: `avisar` sale cuando Windows va a preguntar.
 pub async fn pedir(
+    uso: Uso,
     usuario: String,
     clave: Secreto,
     quien: String,
@@ -349,24 +463,59 @@ pub async fn pedir(
         let proceso = encender(&usuario, &clave, &quien).await?;
         (proceso, permiso::tubo(std::process::id()))
     };
-    let pedido = Pedido {
+    let pedido = Peticion::Entrar(Pedido {
+        uso,
         usuario,
         clave,
         quien,
-    };
-    let preguntar = async {
-        let mut tubo = llamar(&tubo, proceso).await?;
-        escribir(&mut tubo, &pedido, MAXIMO_CONTROL).await?;
-        leer::<Respuesta>(&mut tubo, MAXIMO_CONTROL).await
-    };
-    match timeout(Duration::from_secs(40), preguntar).await {
-        Ok(Some(Respuesta::Listo { tubo, proceso })) => llamar(&tubo, proceso)
+    });
+    match preguntar(&tubo, proceso, &pedido).await {
+        Some(Respuesta::Listo { tubo, proceso }) => llamar(&tubo, proceso)
             .await
             .map(Ayudante)
             .ok_or(EstadoAdmin::Fallo),
-        Ok(Some(Respuesta::No(estado))) => Err(estado),
+        Some(Respuesta::No(estado)) => Err(estado),
         _ => Err(EstadoAdmin::Fallo),
     }
+}
+
+async fn preguntar(tubo: &str, proceso: u32, peticion: &Peticion) -> Option<Respuesta> {
+    let preguntar = async {
+        let mut tubo = llamar(tubo, proceso).await?;
+        escribir(&mut tubo, peticion, MAXIMO_CONTROL).await?;
+        leer(&mut tubo, MAXIMO_CONTROL).await
+    };
+    timeout(Duration::from_secs(40), preguntar)
+        .await
+        .ok()
+        .flatten()
+}
+
+/// Pide Ctrl + Alt + Supr al servicio que abrió el ayudante. Dice si salió.
+pub async fn ctrl_alt_supr() -> bool {
+    let (proceso, tubo) = if administrador::instalada() {
+        (servicio::proceso(), TUBO.to_owned())
+    } else {
+        let yo = std::process::id();
+        (permiso::proceso(yo), permiso::tubo(yo))
+    };
+    let Some(proceso) = proceso else { return false };
+    matches!(
+        preguntar(&tubo, proceso, &Peticion::CtrlAltSupr).await,
+        Some(Respuesta::Hecho(true))
+    )
+}
+
+/// Deja el número a la vista del inventario. Solo con la app instalada.
+pub async fn publicar(numero: u32, emparejado: bool) -> bool {
+    let Some(proceso) = servicio::proceso() else {
+        return false;
+    };
+    let peticion = Peticion::Numero { numero, emparejado };
+    matches!(
+        preguntar(TUBO, proceso, &peticion).await,
+        Some(Respuesta::Hecho(true))
+    )
 }
 
 /// Enciende el servicio temporal, si la persona acepta. Los fallos se anotan

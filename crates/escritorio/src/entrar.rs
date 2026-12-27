@@ -6,8 +6,8 @@ use crate::{
 };
 use equipo::ventana::{Asa, Aviso, sin_boton};
 use nucleo::mensajes::{
-    Control, Cuadro, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Resolucion, Secreto,
-    Tamano, limpiar,
+    Control, Cuadro, EstadoAdmin, FichaEquipo, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Protegida,
+    Resolucion, Secreto, Tamano, limpiar,
 };
 use red::{ErrorRed, SesionVisor, enviar, recibir};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
@@ -21,6 +21,8 @@ use tokio::sync::{mpsc, oneshot};
 /// Lo que se pulsa en la barra de la sesión.
 pub enum Boton {
     Control(Control),
+    /// Teclas del teclado en pantalla, seguidas.
+    Teclas(Vec<Control>),
     Resolucion(Resolucion),
     Administrador {
         usuario: String,
@@ -162,6 +164,7 @@ impl Drop for Barra<'_> {
         abrir(&self.2.0).take();
         let _ = self.1.upgrade_in_event_loop(|admin| esconder(&admin));
         self.cambiar(|barra| {
+            barra.invoke_hacer("sin-teclado".into());
             let _ = barra.hide();
         });
     }
@@ -175,30 +178,36 @@ pub fn esconder(admin: &VentanaAdmin) {
     let _ = admin.hide();
 }
 
+/// Cómo explicar lo que pasó con la cuenta de administrador.
+pub fn texto_admin(estado: EstadoAdmin) -> &'static str {
+    match estado {
+        EstadoAdmin::Activo => "Ya eres administrador en este equipo.",
+        EstadoAdmin::Terminado => "Terminó el modo administrador.",
+        EstadoAdmin::ClaveIncorrecta => "El usuario o la contraseña no son correctos.",
+        EstadoAdmin::NoEsAdministrador => "Esa cuenta no es de administrador.",
+        EstadoAdmin::SinServicio => {
+            "El servicio de Mi Remoto no funciona en el otro equipo. Hay que instalarlo otra vez."
+        }
+        EstadoAdmin::SinRegistro => {
+            "El otro equipo no pudo anotarlo en su registro, así que no lo permitió."
+        }
+        EstadoAdmin::EsperaPermiso => {
+            "Windows pregunta en el otro equipo: la persona debe pulsar Sí. Si no ve la pregunta, está en el escudo que parpadea en su barra de tareas."
+        }
+        EstadoAdmin::Rechazado => "La otra persona no aceptó el permiso de Windows.",
+        EstadoAdmin::Fallo => "Windows no lo permitió en el otro equipo. Prueba otra vez.",
+    }
+}
+
 impl Barra<'_> {
     /// Respuesta del otro equipo al modo administrador.
     fn administrador(&self, estado: EstadoAdmin) {
-        let texto = match estado {
-            EstadoAdmin::Activo => "Ya eres administrador en este equipo.",
-            EstadoAdmin::Terminado => "Terminó el modo administrador.",
-            EstadoAdmin::ClaveIncorrecta => "El usuario o la contraseña no son correctos.",
-            EstadoAdmin::NoEsAdministrador => "Esa cuenta no es de administrador.",
-            EstadoAdmin::SinServicio => {
-                "El servicio de Mi Remoto no funciona en el otro equipo. Hay que instalarlo otra vez."
-            }
-            EstadoAdmin::SinRegistro => {
-                "El otro equipo no pudo anotarlo en su registro, así que no lo permitió."
-            }
-            EstadoAdmin::EsperaPermiso => {
-                "Windows pregunta en el otro equipo: la persona debe pulsar Sí. Si no ve la pregunta, está en el escudo que parpadea en su barra de tareas."
-            }
-            EstadoAdmin::Rechazado => "La otra persona no aceptó el permiso de Windows.",
-            EstadoAdmin::Fallo => "Windows no lo permitió en el otro equipo. Prueba otra vez.",
-        };
+        let texto = texto_admin(estado);
         let activo = estado == EstadoAdmin::Activo;
         self.cambiar(move |b| {
             b.set_administrador(activo);
             if activo {
+                b.set_protegida(0);
                 b.set_tapado(Default::default());
             }
             if matches!(estado, EstadoAdmin::Activo | EstadoAdmin::Terminado) {
@@ -233,6 +242,7 @@ async fn mostrar(barra: &Barra<'_>, nombre: &str, inicio: &Preferencias) -> Opti
         b.set_completa(false);
         b.set_plegada(false);
         b.set_administrador(false);
+        b.set_protegida(0);
         b.set_tapado(Default::default());
         b.set_aviso(nota.into());
         let _ = b.show();
@@ -287,6 +297,41 @@ pub async fn solo_archivos(
     let perdida = red::se_perdio(&sesion.conexion);
     sesion.conexion.close(Motivo::Normal.codigo().into(), b"");
     perdida
+}
+
+/// Pide los datos del equipo y termina.
+pub async fn ficha(
+    mut sesion: SesionVisor,
+    emparejar: bool,
+    recordar: &(dyn Fn(Recuerdo) + Sync),
+) -> Result<FichaEquipo, String> {
+    if emparejar {
+        let _ = enviar(&mut sesion.control, &Control::Emparejar, MAXIMO_CONTROL).await;
+    }
+    let mut falta_llave = emparejar;
+    let mut hallada = None;
+    let escuchar = async {
+        while falta_llave || hallada.is_none() {
+            match recibir(&mut sesion.control_llega, MAXIMO_CONTROL).await {
+                Ok(Control::Ficha(ficha)) => hallada = Some(ficha),
+                Ok(Control::Emparejado(llave)) => {
+                    falta_llave = false;
+                    if let Some(Secreto(llave)) = llave {
+                        recordar(Recuerdo::Llave(llave));
+                    }
+                }
+                Ok(Control::Adios(_)) | Err(_) => return,
+                Ok(_) => {}
+            }
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(20), escuchar).await;
+    let adios = Control::Adios(Motivo::Normal);
+    let _ = enviar(&mut sesion.control, &adios, MAXIMO_CONTROL).await;
+    let _ = sesion.control.finish();
+    let _ = tokio::time::timeout(Duration::from_secs(1), sesion.conexion.closed()).await;
+    sesion.conexion.close(Motivo::Normal.codigo().into(), b"");
+    hallada.ok_or_else(|| "Ese equipo no mandó sus datos.".into())
 }
 
 /// Muestra la sesión hasta que alguien la cierre. Dice si se perdió.
@@ -391,6 +436,13 @@ pub async fn mirar(
                     barra.cambiar(move |b| b.set_plegada(si));
                     continue;
                 }
+                Suceso::Boton(Boton::Teclas(teclas)) => {
+                    for tecla in teclas {
+                        // Si se cortó, lo nota el siguiente mensaje.
+                        let _ = enviar(&mut sesion.control, &tecla, MAXIMO_CONTROL).await;
+                    }
+                    continue;
+                }
                 // El teclado se queda en la ventana de la cuenta.
                 Suceso::Boton(Boton::Administrador { usuario, clave }) => {
                     Control::Administrador { usuario, clave }
@@ -424,6 +476,7 @@ pub async fn mirar(
                         Boton::Volver
                         | Boton::Traer
                         | Boton::Desconectar
+                        | Boton::Teclas(_)
                         | Boton::Administrador { .. } => {
                             continue;
                         }
@@ -459,6 +512,26 @@ pub async fn mirar(
                     let programa = programa.map(|p| limpiar(&p)).unwrap_or_default();
                     barra.cambiar(move |b| b.set_tapado(programa.into()));
                 }
+                Ok(Control::Protegida(cual)) => {
+                    let (cual, pedir) = match cual {
+                        None => (0, false),
+                        // Aquí puede contestar la persona que esté delante.
+                        Some(Protegida::Permiso) => (1, false),
+                        Some(Protegida::Bloqueo) => (2, true),
+                    };
+                    barra.cambiar(move |b| {
+                        // El aviso pudo salir justo antes del cambio.
+                        if !b.get_administrador() {
+                            b.set_protegida(cual);
+                            if pedir {
+                                b.invoke_hacer("administrador".into());
+                            }
+                        }
+                    });
+                }
+                Ok(Control::Hecho { bien: false, .. }) => barra.cambiar(|b| {
+                    b.set_aviso("Windows no dejó enviar Ctrl + Alt + Supr en ese equipo.".into());
+                }),
                 Ok(Control::Emparejado(llave)) => {
                     let aviso = match llave {
                         Some(Secreto(llave)) => {

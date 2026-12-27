@@ -60,6 +60,11 @@ pub fn tubo(proceso: u32) -> String {
     format!(r"\\.\pipe\MiRemoto.Administrador.{proceso}")
 }
 
+/// Proceso del servicio temporal que abrió esta app, si sigue.
+pub fn proceso(app: u32) -> Option<u32> {
+    proceso_de(PCWSTR(nombre(app).as_ptr()))
+}
+
 /// Copia del programa que otra cuenta puede leer. Mientras exista, nadie puede
 /// cambiarla; al soltarla se borra.
 struct Copia {

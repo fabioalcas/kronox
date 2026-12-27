@@ -63,11 +63,14 @@ export component BarraControl inherits Window {
     // Delante hay una ventana de administrador y el ratón no responde.
     // Nombre del programa; vacío si no pasa nada.
     in property <string> tapado;
+    // Windows muestra allí una pantalla que no se puede ver: 1 aviso de permiso, 2 bloqueo.
+    in property <int> protegida;
+    property <string> explica: protegida == 2 ? "Está bloqueado. Para verlo: Acciones → Entrar como administrador" : protegida == 1 ? "Windows pide un permiso allí. Para verlo: Acciones → Entrar como administrador" : tapado != "" ? "Windows bloquea el ratón por " + tapado + ". Prueba Acciones → Mostrar escritorio" : "";
     in-out property <string> aviso;
     callback elegir-pantalla(int);
     callback elegir-altura(int);
     callback elegir-calidad(int);
-    // Una de: completa, plegar, escritorio, tareas, bloquear, teclado, administrador, consola, archivos, volver, desconectar.
+    // Una de: completa, plegar, escritorio, tareas, bloquear, teclado, sin-teclado, administrador, consola, ctrl-alt-supr, archivos, volver, desconectar.
     callback hacer(string);
     property <string> latencia: ms < 0 ? "… ms" : ms + " ms";
     property <string> cuadros: fps + " FPS";
@@ -120,7 +123,7 @@ export component BarraControl inherits Window {
             Text {
                 horizontal-stretch: 1;
                 vertical-alignment: center;
-                text: root.aviso != "" ? root.aviso : root.tapado != "" ? "Windows bloquea el ratón por " + root.tapado + ". Prueba Acciones → Mostrar escritorio" : root.nombre + (root.administrador ? " · administrador" : "");
+                text: root.aviso != "" ? root.aviso : root.explica != "" ? root.explica : root.nombre + (root.administrador ? " · administrador" : "");
                 color: Tema.texto-suave;
                 font-size: 14px;
                 overflow: elide;
@@ -239,13 +242,12 @@ export component BarraControl inherits Window {
                             activated => { root.hacer("teclado"); }
                         }
                         MenuItem {
-                            title: root.administrador ? "Bloquear" : "Bloquear (no podrás desbloquearlo desde aquí)";
+                            title: "Bloquear";
                             activated => { root.hacer("bloquear"); }
                         }
-                        MenuSeparator { }
                         MenuItem {
-                            title: "Ctrl + Alt + Supr (todavía no disponible)";
-                            enabled: false;
+                            title: root.administrador ? "Enviar Ctrl + Alt + Supr" : "Enviar Ctrl + Alt + Supr (como administrador)…";
+                            activated => { root.hacer("ctrl-alt-supr"); }
                         }
                     }
                 }
@@ -311,7 +313,7 @@ export component VentanaAdmin inherits Window {
                 font-size: 20px;
                 font-weight: 600;
             }
-            Parrafo { text: "Escribe una cuenta de administrador de " + root.equipo + ". Podrás manejar las ventanas de permisos y abrir programas como administrador. No se guarda."; }
+            Parrafo { text: "Escribe una cuenta de administrador de " + root.equipo + ". Podrás ver la pantalla de bloqueo y los avisos de permiso, y abrir programas como administrador. No se guarda."; }
             cuenta := Campo {
                 placeholder: "Usuario, o DOMINIO\\usuario";
                 etiqueta: "Usuario administrador";

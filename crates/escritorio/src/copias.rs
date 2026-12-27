@@ -119,7 +119,7 @@ fn vista(entradas: Vec<Entrada>) -> Vec<Fila> {
     entradas.into_iter().map(fila).collect()
 }
 
-fn invisible(c: char) -> bool {
+pub fn invisible(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}')
 }

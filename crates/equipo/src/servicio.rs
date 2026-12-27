@@ -25,17 +25,23 @@ use windows::{
             *,
         },
         System::{
+            LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
             Pipes::{
                 GetNamedPipeClientProcessId, GetNamedPipeClientSessionId,
                 GetNamedPipeServerProcessId,
             },
+            Registry::{
+                HKEY_LOCAL_MACHINE, REG_DWORD, RRF_RT_REG_DWORD, RegDeleteKeyValueW, RegGetValueW,
+                RegSetKeyValueW,
+            },
+            RemoteDesktop::{WTSEnumerateProcessesW, WTSFreeMemory, WTSGetActiveConsoleSessionId},
             Services::*,
             StationsAndDesktops::*,
             Threading::*,
         },
         UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
     },
-    core::{HSTRING, PCWSTR, PWSTR, w},
+    core::{HSTRING, PCWSTR, PWSTR, s, w},
 };
 
 pub const TUBO: &str = r"\\.\pipe\MiRemoto.Administrador";
@@ -208,7 +214,7 @@ pub(crate) fn instalar(programa: &str) -> Resultado<()> {
             )?),
         };
         let mut texto: Vec<u16> =
-            "Permite manejar ventanas de administrador durante una sesión, tras comprobar una cuenta de administrador.\0"
+            "Permite manejar ventanas de administrador, la pantalla de bloqueo y la terminal durante una sesión, tras comprobar una cuenta de administrador.\0"
                 .encode_utf16()
                 .collect();
         let descripcion = SERVICE_DESCRIPTIONW {
@@ -338,6 +344,37 @@ fn ruta_de(proceso: u32) -> Option<String> {
     Some(String::from_utf16_lossy(&texto[..largo as usize]))
 }
 
+/// Cierra las copias de este mismo programa que sigan abiertas, también las de
+/// otras sesiones de Windows: una directiva instala desde otra sesión y no
+/// puede pedírselo a su ventana.
+pub(crate) fn cerrar_copias() {
+    let (mut lista, mut cuantos) = (std::ptr::null_mut(), 0);
+    // SAFETY: Windows reserva la lista, dice cuántos hay y se libera aquí. Las
+    // asas se cierran solas.
+    unsafe {
+        if WTSEnumerateProcessesW(None, 0, 1, &mut lista, &mut cuantos).is_err() {
+            return;
+        }
+        for proceso in std::slice::from_raw_parts(lista, cuantos as usize) {
+            let cual = Cliente {
+                proceso: proceso.ProcessId,
+                sesion: proceso.SessionId,
+            };
+            if cual.proceso == std::process::id() || !cual.es_mi_remoto() {
+                continue;
+            }
+            if let Ok(abierto) =
+                OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, cual.proceso)
+            {
+                let abierto = propia(abierto);
+                let _ = TerminateProcess(asa(&abierto), 0);
+                WaitForSingleObject(asa(&abierto), 5000);
+            }
+        }
+        WTSFreeMemory(lista.cast());
+    }
+}
+
 /// Un proceso que se vigila. Mientras exista esto, Windows no da su número a otro.
 pub struct Vigilado(OwnedHandle);
 
@@ -418,6 +455,10 @@ pub(crate) fn separar(usuario: &str) -> (Option<&str>, &str) {
 }
 
 impl Administrador {
+    pub(crate) fn asa(&self) -> HANDLE {
+        asa(&self.0)
+    }
+
     /// Pide a Windows que compruebe la cuenta. Solo funciona en el servicio.
     pub fn comprobar(usuario: &str, clave: &str, sesion: u32) -> Result<Self, FalloCuenta> {
         let otro = |_: ErrorWindows| FalloCuenta::Otro;
@@ -507,6 +548,85 @@ fn poner_sesion(ficha: &OwnedHandle, sesion: u32) -> Resultado<()> {
     }
 }
 
+// ---------- Ctrl + Alt + Supr ----------
+
+const DIRECTIVA: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System";
+const PERMITE: PCWSTR = w!("SoftwareSASGeneration");
+
+/// Lo que dice la directiva: 1 y 3 dejan que un servicio lo envíe.
+fn directiva() -> Option<u32> {
+    let (mut valor, mut largo) = (0u32, 4u32);
+    // SAFETY: `valor` tiene los 4 bytes que se anuncian en `largo`.
+    let estado = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            &HSTRING::from(DIRECTIVA),
+            PERMITE,
+            RRF_RT_REG_DWORD,
+            None,
+            Some(std::ptr::from_mut(&mut valor).cast()),
+            Some(&mut largo),
+        )
+    };
+    (estado == ERROR_SUCCESS).then_some(valor)
+}
+
+/// Permiso de un instante: al soltarse, la directiva queda como estaba.
+struct PermisoSas;
+
+impl PermisoSas {
+    /// `None` si no hace falta. Si la empresa lo prohibió, se respeta.
+    fn pedir() -> Resultado<Option<Self>> {
+        match directiva() {
+            Some(valor) if valor & 1 == 1 => return Ok(None),
+            Some(_) => return Err(E_ACCESSDENIED.into()),
+            None => {}
+        }
+        let valor = 1u32;
+        // SAFETY: Windows lee los cuatro bytes de `valor` durante la llamada.
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_LOCAL_MACHINE,
+                &HSTRING::from(DIRECTIVA),
+                PERMITE,
+                REG_DWORD.0,
+                Some(std::ptr::from_ref(&valor).cast()),
+                4,
+            )
+            .ok()?;
+        }
+        Ok(Some(Self))
+    }
+}
+
+impl Drop for PermisoSas {
+    fn drop(&mut self) {
+        // SAFETY: textos constantes.
+        unsafe {
+            let _ = RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, &HSTRING::from(DIRECTIVA), PERMITE);
+        }
+    }
+}
+
+/// Pulsa Ctrl + Alt + Supr en la pantalla del PC. Windows solo se lo permite a
+/// un servicio, y no llega a una sesión de Escritorio remoto.
+pub fn ctrl_alt_supr(sesion: u32) -> Resultado<()> {
+    type SendSas = unsafe extern "system" fn(windows::core::BOOL);
+    // SAFETY: consulta sin punteros. La librería se busca solo en la carpeta
+    // de Windows, y `SendSAS` tiene la firma que documenta Microsoft.
+    unsafe {
+        if WTSGetActiveConsoleSessionId() != sesion {
+            return Err(E_FAIL.into());
+        }
+        let libreria = LoadLibraryExW(w!("sas.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
+        let enviar = GetProcAddress(libreria, s!("SendSAS")).ok_or(E_FAIL)?;
+        let enviar: SendSas = std::mem::transmute(enviar);
+        let _permiso = PermisoSas::pedir()?;
+        enviar(false.into());
+    }
+    Ok(())
+}
+
 // ---------- El ayudante ----------
 
 /// Abre el ayudante en la sesión del cliente. Devuelve su número de proceso.
@@ -514,6 +634,7 @@ pub fn lanzar_ayudante(
     tubo: &str,
     cliente: Cliente,
     administrador: &Administrador,
+    para: &str,
 ) -> Resultado<u32> {
     let programa = std::env::current_exe().map_err(|_| E_FAIL)?;
     let programa = HSTRING::from(programa.as_os_str());
@@ -538,7 +659,7 @@ pub fn lanzar_ayudante(
 
         let cuenta = asa(&administrador.0);
         let mut orden: Vec<u16> = format!(
-            "\"{}\" --ayudante {tubo} {} {} {}\0",
+            "\"{}\" --ayudante {para} {tubo} {} {} {}\0",
             programa.to_string_lossy(),
             cliente.proceso,
             std::process::id(),

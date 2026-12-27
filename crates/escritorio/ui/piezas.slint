@@ -157,7 +157,7 @@ export struct GrupoEquipos {
 export component TarjetaEquipo inherits Pulsable {
     in property <Equipo> equipo;
     in property <bool> editable;
-    // Qué se eligió en el menú: renombrar, grupo o borrar.
+    // Qué se eligió en el menú: ficha, terminal, renombrar, grupo o borrar.
     callback menu(string);
     callback archivos();
     etiqueta: equipo.nombre + ", " + equipo.estado + ", " + equipo.detalle + (equipo.emparejado ? ", emparejado" : "");
@@ -214,6 +214,15 @@ export component TarjetaEquipo inherits Pulsable {
     opciones := ContextMenuArea {
         enabled: root.editable;
         Menu {
+            MenuItem {
+                title: "Ficha del equipo";
+                activated => { root.menu("ficha"); }
+            }
+            MenuItem {
+                title: "Terminal de administrador…";
+                activated => { root.menu("terminal"); }
+            }
+            MenuSeparator { }
             MenuItem {
                 title: "Renombrar…";
                 activated => { root.menu("renombrar"); }

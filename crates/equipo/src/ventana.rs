@@ -175,6 +175,16 @@ pub fn sin_boton(ventana: isize, dueno: Option<isize>) {
     }
 }
 
+/// Pulsarla con el ratón no le quita el teclado a la ventana de la sesión.
+pub fn sin_foco(ventana: isize) {
+    let ventana = HWND(ventana as *mut _);
+    // SAFETY: ventana de este programa; si ya no existe, no hace nada.
+    unsafe {
+        let estilo = GetWindowLongPtrW(ventana, GWL_EXSTYLE);
+        SetWindowLongPtrW(ventana, GWL_EXSTYLE, estilo | WS_EX_NOACTIVATE.0 as isize);
+    }
+}
+
 /// Abre la ventana en su propio hilo. `avisar` recibe el ratón, el teclado y,
 /// al cerrarla, un `Adios`.
 pub fn abrir(

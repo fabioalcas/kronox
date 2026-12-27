@@ -5,6 +5,7 @@
 //! protección: solo se procura que al minimizar quede delante algo normal.
 
 use crate::Resultado;
+use nucleo::mensajes::Protegida;
 use std::{
     path::Path,
     sync::{Mutex, PoisonError},
@@ -24,6 +25,10 @@ use windows::Win32::{
         Com::{
             CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
             CoUninitialize,
+        },
+        RemoteDesktop::{
+            WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSFreeMemory, WTSINFOEXW,
+            WTSQuerySessionInformationW, WTSSessionInfoEx,
         },
         StationsAndDesktops::{
             CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_SWITCHDESKTOP, OpenInputDesktop,
@@ -162,6 +167,42 @@ pub fn programa() -> Option<String> {
 pub fn recien_minimizada() -> bool {
     let ultima = *MINIMIZADA.lock().unwrap_or_else(PoisonError::into_inner);
     ultima.is_some_and(|m| m.elapsed() < Duration::from_secs(3))
+}
+
+/// Qué pantalla protegida muestra Windows, si es que hay una. Un programa
+/// normal no puede verla ni usarla.
+pub fn protegida() -> Option<Protegida> {
+    if bloqueado() {
+        Some(Protegida::Bloqueo)
+    } else {
+        (!escritorio_normal()).then_some(Protegida::Permiso)
+    }
+}
+
+/// ¿Está esta sesión de Windows en la pantalla de bloqueo?
+fn bloqueado() -> bool {
+    let (mut datos, mut largo) = (PWSTR::null(), 0);
+    // SAFETY: Windows reserva los datos y se liberan aquí. Solo se leen si
+    // traen la estructura entera.
+    unsafe {
+        if WTSQuerySessionInformationW(
+            None,
+            WTS_CURRENT_SESSION,
+            WTSSessionInfoEx,
+            &mut datos,
+            &mut largo,
+        )
+        .is_err()
+        {
+            return false;
+        }
+        let entero = largo as usize >= size_of::<WTSINFOEXW>();
+        let estado = entero.then(|| datos.0.cast::<WTSINFOEXW>().read_unaligned());
+        WTSFreeMemory(datos.0.cast());
+        estado.is_some_and(|e| {
+            e.Level == 1 && e.Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK as i32
+        })
+    }
 }
 
 /// `false` con la pantalla de permisos o de bloqueo delante.

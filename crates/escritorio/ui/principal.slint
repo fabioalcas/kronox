@@ -6,8 +6,9 @@ import { PantallaAjustes } from "ajustes.slint";
 import { AvisoEntrada, BarraSesion, VentanaClave, VentanaEquipo, VentanaFallo } from "avisos.slint";
 import { BarraControl, VentanaAdmin } from "sesion.slint";
 import { Copia, Fila, VentanaArchivos } from "archivos.slint";
+import { Dato, Tecla, VentanaFicha, VentanaTeclado, VentanaTerminal } from "equipo.slint";
 
-export { Equipo, EquipoEmparejado, GrupoEquipos, AvisoEntrada, BarraSesion, BarraControl, VentanaClave, VentanaEquipo, VentanaFallo, VentanaAdmin, Copia, Fila, VentanaArchivos }
+export { Equipo, EquipoEmparejado, GrupoEquipos, AvisoEntrada, BarraSesion, BarraControl, VentanaClave, VentanaEquipo, VentanaFallo, VentanaAdmin, Copia, Fila, VentanaArchivos, Dato, Tecla, VentanaFicha, VentanaTeclado, VentanaTerminal }
 
 enum Pantalla { principal, ajustes, acerca-de }
 
@@ -243,6 +244,8 @@ export component VentanaPrincipal inherits Window {
     callback olvidar-claves() -> string;
     callback cancelar();
     callback menu-equipo(string, string);
+    // «ficha» o «terminal», sin abrir la pantalla.
+    callback mirar-equipo(string, string);
     callback refrescar();
     callback instalar() -> string;
     callback guardar-rele(string) -> string;
@@ -369,7 +372,16 @@ export component VentanaPrincipal inherits Window {
                             equipos: grupo.equipos;
                             editables: true;
                             elegir(equipo) => { root.elegir(equipo.numero); }
-                            menu(equipo, que) => { root.menu-equipo(equipo.numero, que); }
+                            menu(equipo, que) => {
+                                if (que == "ficha" || que == "terminal") {
+                                    root.destino = equipo.numero;
+                                    if (!root.ocupado) {
+                                        root.mirar-equipo(equipo.numero, que);
+                                    }
+                                } else {
+                                    root.menu-equipo(equipo.numero, que);
+                                }
+                            }
                             archivos(equipo) => { root.archivos(equipo.numero); }
                         }
                     }

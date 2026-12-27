@@ -1,0 +1,417 @@
+import { ScrollView } from "std-widgets.slint";
+import { Tema } from "tema.slint";
+import { Boton, Campo, Pagina, Parrafo, Pulsable, Tarjeta, Titulo } from "piezas.slint";
+
+export struct Dato {
+    nombre: string,
+    valor: string,
+}
+
+// Datos del otro equipo, sin ver su pantalla.
+export component VentanaFicha inherits Window {
+    in property <string> equipo;
+    in property <[Dato]> datos;
+    pure callback copiar() -> bool;
+    callback cerrar();
+    property <string> aviso;
+    public function enfocar() { root.aviso = ""; boton.focus(); }
+
+    title: "Mi Remoto: ficha de " + equipo;
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    width: 560px;
+
+    FocusScope {
+        key-pressed(evento) => {
+            if (evento.text == Key.Escape) {
+                root.cerrar();
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Text {
+                text: "Ficha de " + root.equipo;
+                color: Tema.texto;
+                font-size: 20px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Tarjeta {
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 8px;
+                    for dato in root.datos: HorizontalLayout {
+                        spacing: 16px;
+                        Parrafo {
+                            width: 136px;
+                            text: dato.nombre;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            width: 328px;
+                            text: dato.valor;
+                            color: Tema.texto;
+                            font-size: 14px;
+                            wrap: word-wrap;
+                            accessible-role: text;
+                            accessible-label: dato.nombre + ": " + dato.valor;
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                Boton {
+                    horizontal-stretch: 1;
+                    text: root.aviso == "" ? "Copiar todo" : root.aviso;
+                    clicked => { root.aviso = root.copiar() ? "Copiado" : "No se pudo"; }
+                }
+                boton := Boton {
+                    horizontal-stretch: 1;
+                    principal: true;
+                    text: "Cerrar";
+                    clicked => { root.cerrar(); }
+                }
+            }
+        }
+    }
+}
+
+// PowerShell del otro equipo. Primero pide una cuenta de administrador.
+export component VentanaTerminal inherits Window {
+    in property <string> equipo;
+    in property <string> mensaje;
+    in property <bool> ocupado;
+    // Ya se entró con la cuenta.
+    in property <bool> dentro;
+    in property <bool> corriendo;
+    in property <string> texto;
+    in property <string> carpeta;
+    in-out property <string> usuario;
+    in-out property <string> clave;
+    callback entrar(string, string);
+    callback orden(string);
+    callback detener();
+    // Orden de antes (-1) o de después (1).
+    callback anterior(int, string) -> string;
+    callback cerrar();
+    public function enfocar() { foco.focus(); root.turno += 1; }
+    // Cambia cada vez que hay que volver al primer campo.
+    property <int> turno;
+    function intentar() {
+        if (!root.ocupado && root.usuario != "" && root.clave != "") {
+            root.entrar(root.usuario, root.clave);
+        }
+    }
+
+    title: "Mi Remoto: terminal de " + equipo;
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    preferred-width: 960px;
+    preferred-height: 600px;
+    min-width: 560px;
+    min-height: 400px;
+
+    foco := FocusScope {
+        key-pressed(evento) => {
+            if (evento.text == Key.Escape && !root.dentro) {
+                root.cerrar();
+                return accept;
+            }
+            return reject;
+        }
+        if !root.dentro: VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    width: 480px;
+                    padding: 24px;
+                    spacing: 16px;
+                    Text {
+                        text: "Terminal de " + root.equipo;
+                        color: Tema.texto;
+                        font-size: 20px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                    Parrafo { text: "Escribe una cuenta de administrador de ese equipo. No se guarda. La conexión queda en su registro de Windows."; }
+                    Campo {
+                        placeholder: "Usuario, o DOMINIO\\usuario";
+                        etiqueta: "Usuario administrador";
+                        property <int> turno: root.turno;
+                        init => { self.focus(); }
+                        changed turno => { self.focus(); }
+                        text <=> root.usuario;
+                        accepted => { campo.focus(); }
+                    }
+                    campo := Campo {
+                        placeholder: "Contraseña de Windows";
+                        etiqueta: "Contraseña de administrador";
+                        secreto: true;
+                        text <=> root.clave;
+                        accepted => { root.intentar(); }
+                    }
+                    if root.mensaje != "": Parrafo {
+                        text: root.mensaje;
+                        color: Tema.texto;
+                        accessible-role: text;
+                    }
+                    HorizontalLayout {
+                        spacing: 16px;
+                        Boton {
+                            horizontal-stretch: 1;
+                            text: "Cancelar";
+                            clicked => { root.cerrar(); }
+                        }
+                        Boton {
+                            horizontal-stretch: 1;
+                            principal: true;
+                            text: "Entrar";
+                            clicked => { root.intentar(); }
+                        }
+                    }
+                }
+            }
+        }
+        if root.dentro: VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            Tarjeta {
+                vertical-stretch: 1;
+                clip: true;
+                pantalla := ScrollView {
+                    x: 8px;
+                    y: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height - 16px;
+                    horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width;
+                    content-height: max(self.visible-height, letras.preferred-height);
+                    // Siempre a la vista lo último que se escribió.
+                    changed content-height => { self.content-y = self.visible-height - self.content-height; }
+                    letras := TextInput {
+                        width: pantalla.visible-width - 8px;
+                        text: root.texto;
+                        read-only: true;
+                        single-line: false;
+                        wrap: char-wrap;
+                        color: Tema.texto;
+                        selection-background-color: Tema.acento;
+                        selection-foreground-color: Tema.sobre-acento;
+                        font-family: "Consolas";
+                        font-size: 14px;
+                        accessible-role: text-input;
+                        accessible-label: "Lo que escribió la terminal";
+                        accessible-value: self.text;
+                        accessible-read-only: true;
+                    }
+                }
+            }
+            Text {
+                text: root.mensaje != "" ? root.mensaje : root.corriendo ? "Trabajando…" : root.carpeta;
+                color: Tema.texto-suave;
+                font-size: 14px;
+                overflow: elide;
+                accessible-role: text;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 40px;
+                    background: Tema.tarjeta;
+                    border-radius: Tema.radio;
+                    border-width: linea.has-focus ? 2px : 1px;
+                    border-color: linea.has-focus ? Tema.acento : Tema.borde-campo;
+                    clip: true;
+                    if linea.text == "": Text {
+                        x: 12px;
+                        text: "Escribe una orden de PowerShell y pulsa Enter";
+                        color: Tema.texto-suave;
+                        font-size: 14px;
+                    }
+                    linea := TextInput {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: 100%;
+                        vertical-alignment: center;
+                        single-line: true;
+                        color: Tema.texto;
+                        selection-background-color: Tema.acento;
+                        selection-foreground-color: Tema.sobre-acento;
+                        font-family: "Consolas";
+                        font-size: 14px;
+                        accessible-role: text-input;
+                        accessible-label: "Orden para la terminal";
+                        accessible-value: self.text;
+                        accessible-action-set-value(valor) => { self.text = valor; }
+                        init => { self.focus(); }
+                        accepted => {
+                            if (!root.corriendo) {
+                                root.orden(self.text);
+                                self.text = "";
+                            }
+                        }
+                        key-pressed(evento) => {
+                            if (evento.text == Key.UpArrow) {
+                                self.text = root.anterior(-1, self.text);
+                                self.set-selection-offsets(10000, 10000);
+                                return accept;
+                            }
+                            if (evento.text == Key.DownArrow) {
+                                self.text = root.anterior(1, self.text);
+                                self.set-selection-offsets(10000, 10000);
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
+                }
+                if root.corriendo: Boton {
+                    text: "Detener";
+                    clicked => { root.detener(); linea.focus(); }
+                }
+                Boton {
+                    text: "Cerrar";
+                    clicked => { root.cerrar(); }
+                }
+            }
+        }
+    }
+}
+
+export struct Tecla {
+    codigo: int,
+    normal: string,
+    mayus: string,
+    altgr: string,
+}
+
+component BotonTecla inherits Rectangle {
+    in property <string> text;
+    in property <string> etiqueta: text;
+    in property <bool> puesta;
+    callback clicked;
+    height: 48px;
+    min-width: 48px;
+    preferred-width: 48px;
+    border-radius: Tema.radio;
+    border-width: 1px;
+    border-color: Tema.borde-campo;
+    background: puesta ? Tema.acento : toque.pressed ? Tema.borde : toque.has-hover ? Tema.encima : Tema.tarjeta;
+    accessible-role: button;
+    accessible-label: etiqueta;
+    accessible-action-default => { root.clicked(); }
+    Text {
+        text: root.text;
+        color: root.puesta ? Tema.sobre-acento : Tema.texto;
+        font-size: 16px;
+    }
+    toque := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Teclado para escribir en el otro equipo solo con el ratón.
+export component VentanaTeclado inherits Window {
+    in property <[Tecla]> numeros;
+    in property <[Tecla]> alta;
+    in property <[Tecla]> media;
+    in property <[Tecla]> baja;
+    // Código, si es extendida, y qué va pulsado con ella: Ctrl, Alt, Mayús, Alt Gr, Windows.
+    callback pulsar(int, bool, bool, bool, bool, bool, bool);
+    callback cerrar();
+    property <bool> ctrl;
+    property <bool> alt;
+    property <bool> mayus;
+    property <bool> altgr;
+    property <bool> win;
+    function tecla(codigo: int, extendida: bool) {
+        root.pulsar(codigo, extendida, root.ctrl, root.alt, root.mayus, root.altgr, root.win);
+        root.limpiar();
+    }
+    public function limpiar() {
+        root.ctrl = false;
+        root.alt = false;
+        root.mayus = false;
+        root.altgr = false;
+        root.win = false;
+    }
+    pure function letra(cual: Tecla) -> string {
+        return root.altgr ? cual.altgr : root.mayus ? cual.mayus : cual.normal;
+    }
+
+    title: "Mi Remoto: teclado en pantalla";
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    preferred-width: 880px;
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 4px;
+            BotonTecla { horizontal-stretch: 1; text: "Esc"; clicked => { root.tecla(1, false); } }
+            for i in 12: BotonTecla {
+                horizontal-stretch: 1;
+                text: "F" + (i + 1);
+                clicked => { root.tecla(i < 10 ? 59 + i : 77 + i, false); }
+            }
+            BotonTecla { horizontal-stretch: 1; text: "Supr"; clicked => { root.tecla(83, true); } }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            for t in root.numeros: BotonTecla { horizontal-stretch: 1; text: root.letra(t); clicked => { root.tecla(t.codigo, false); } }
+            BotonTecla { horizontal-stretch: 2; preferred-width: 96px; text: "Borrar"; clicked => { root.tecla(14, false); } }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            BotonTecla { horizontal-stretch: 2; preferred-width: 72px; text: "Tab"; clicked => { root.tecla(15, false); } }
+            for t in root.alta: BotonTecla { horizontal-stretch: 1; text: root.letra(t); clicked => { root.tecla(t.codigo, false); } }
+            BotonTecla { horizontal-stretch: 2; preferred-width: 72px; text: "Inicio"; clicked => { root.tecla(71, true); } }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            BotonTecla { horizontal-stretch: 2; preferred-width: 88px; text: "Bloq Mayús"; clicked => { root.tecla(58, false); } }
+            for t in root.media: BotonTecla { horizontal-stretch: 1; text: root.letra(t); clicked => { root.tecla(t.codigo, false); } }
+            BotonTecla { horizontal-stretch: 2; preferred-width: 88px; text: "Enter"; clicked => { root.tecla(28, false); } }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            BotonTecla { horizontal-stretch: 2; preferred-width: 80px; text: "Mayús"; puesta: root.mayus; clicked => { root.mayus = !root.mayus; } }
+            for t in root.baja: BotonTecla { horizontal-stretch: 1; text: root.letra(t); clicked => { root.tecla(t.codigo, false); } }
+            BotonTecla { horizontal-stretch: 1; text: "↑"; etiqueta: "Flecha arriba"; clicked => { root.tecla(72, true); } }
+            BotonTecla { horizontal-stretch: 1; text: "Fin"; clicked => { root.tecla(79, true); } }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            BotonTecla { horizontal-stretch: 1; preferred-width: 64px; text: "Ctrl"; puesta: root.ctrl; clicked => { root.ctrl = !root.ctrl; } }
+            BotonTecla {
+                horizontal-stretch: 1;
+                preferred-width: 80px;
+                text: "Windows";
+                puesta: root.win;
+                // Dos veces seguidas: la tecla sola, que abre el menú Inicio.
+                clicked => {
+                    if (root.win) {
+                        root.win = false;
+                        root.tecla(91, true);
+                    } else {
+                        root.win = true;
+                    }
+                }
+            }
+            BotonTecla { horizontal-stretch: 1; preferred-width: 64px; text: "Alt"; puesta: root.alt; clicked => { root.alt = !root.alt; } }
+            BotonTecla { horizontal-stretch: 6; preferred-width: 280px; text: "Espacio"; clicked => { root.tecla(57, false); } }
+            BotonTecla { horizontal-stretch: 1; preferred-width: 64px; text: "Alt Gr"; puesta: root.altgr; clicked => { root.altgr = !root.altgr; } }
+            BotonTecla { horizontal-stretch: 1; text: "←"; etiqueta: "Flecha izquierda"; clicked => { root.tecla(75, true); } }
+            BotonTecla { horizontal-stretch: 1; text: "↓"; etiqueta: "Flecha abajo"; clicked => { root.tecla(80, true); } }
+            BotonTecla { horizontal-stretch: 1; text: "→"; etiqueta: "Flecha derecha"; clicked => { root.tecla(77, true); } }
+        }
+    }
+}

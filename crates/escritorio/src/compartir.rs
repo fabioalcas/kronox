@@ -42,8 +42,6 @@ pub enum Lado {
         compartido: Arc<Compartido>,
         /// Quién y desde dónde, para el registro.
         ficha: String,
-        /// La persona ve la barra. Sin ella no se comparte nada.
-        con_aviso: bool,
     },
 }
 
@@ -85,6 +83,14 @@ fn nombrar<'a>(rutas: impl ExactSizeIterator<Item = &'a str>) -> String {
     texto
 }
 
+/// Para el registro: cuánto texto se copió, no cuál.
+fn texto_copiado(sentido: &str, texto: &str) -> String {
+    format!(
+        "Se copió texto del portapapeles, {sentido}.\nLetras: {}",
+        texto.chars().count()
+    )
+}
+
 pub fn medir(bytes: u64) -> String {
     const K: f64 = 1024.0;
     let b = bytes as f64;
@@ -123,9 +129,6 @@ impl Compartir {
     /// Por qué no se comparten archivos, si es que no.
     fn impedimento(&self) -> Option<Falla> {
         match &self.lado {
-            Lado::Anfitrion {
-                con_aviso: false, ..
-            } => Some(Falla::SinAviso),
             Lado::Anfitrion { compartido, .. } if compartido.datos().sin_archivos => {
                 Some(Falla::Desactivado)
             }
@@ -148,27 +151,17 @@ impl Compartir {
 
     /// Comparte el portapapeles hasta que se suelte `Encendido`.
     pub fn encender(self: &Arc<Self>) -> Encendido<'_> {
-        let aviso = matches!(
-            self.lado,
-            Lado::Visor
-                | Lado::Anfitrion {
-                    con_aviso: true,
-                    ..
-                }
-        );
-        if aviso {
-            let yo = Arc::downgrade(self);
-            // Al empezar solo manda lo suyo quien entra: del otro equipo no
-            // sale lo que su dueño copió antes.
-            let lo_de_antes = matches!(self.lado, Lado::Visor);
-            let portapapeles = Portapapeles::abrir(lo_de_antes, move |copiado| {
-                if let Some(yo) = yo.upgrade() {
-                    let motor = yo.motor.clone();
-                    motor.spawn(async move { yo.contar(copiado).await });
-                }
-            });
-            *abrir(&self.portapapeles) = Some(portapapeles);
-        }
+        let yo = Arc::downgrade(self);
+        // Al empezar solo manda lo suyo quien entra: del otro equipo no
+        // sale lo que su dueño copió antes.
+        let lo_de_antes = matches!(self.lado, Lado::Visor);
+        let portapapeles = Portapapeles::abrir(lo_de_antes, move |copiado| {
+            if let Some(yo) = yo.upgrade() {
+                let motor = yo.motor.clone();
+                motor.spawn(async move { yo.contar(copiado).await });
+            }
+        });
+        *abrir(&self.portapapeles) = Some(portapapeles);
         Encendido(self)
     }
 
@@ -180,6 +173,9 @@ impl Compartir {
                     (self.decir)("Ese texto es demasiado largo para copiarlo al otro equipo.");
                     return None;
                 }
+                // Queda anotado que se copió, pero nunca qué decía.
+                self.anotar(texto_copiado("de este equipo al otro", &texto))
+                    .ok()?;
                 let turno = self.sale.fetch_add(1, Relaxed) + 1;
                 let largo = texto.len() as u32;
                 let (mut salida, _llega) = red::pedir(&self.conexion).await.ok()?;
@@ -348,6 +344,9 @@ impl Compartir {
         // Cada uno viaja por su canal: el más nuevo pudo llegar antes.
         if self.llega.fetch_max(turno, Relaxed) < turno
             && let Some(portapapeles) = &*abrir(&self.portapapeles)
+            && self
+                .anotar(texto_copiado("del otro equipo a este", &texto))
+                .is_ok()
         {
             portapapeles.poner_texto(texto);
         }
@@ -666,6 +665,8 @@ mod tests {
         }
         let muchos: Vec<_> = (0..12).map(|i| format!("a\n{i}")).collect();
         let texto = nombrar(muchos.iter().map(String::as_str));
+        // El registro nunca lleva lo copiado.
+        assert!(!texto_copiado("de aquí", "secreto").contains("secreto"));
         // Un nombre con salto de línea no puede inventar otra anotación.
         assert!(texto.starts_with("\n- a0\n- a1") && texto.ends_with("\n- y 2 más"));
     }

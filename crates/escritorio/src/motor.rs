@@ -216,10 +216,17 @@ pub async fn trabajar(puertas: Puertas, administrador: Option<Administrador>) ->
         }
     };
     let (mut dicho, mut visto, mut veces) = (None, Frente::Libre, 0u32);
+    let mut protegida = None;
     // Cuando Windows no deja usar el ratón, lo recupera si puede y si no avisa.
     let mut mirar_frente = || {
         if privilegiado {
             return;
+        }
+        // Aquí no se puede filmar: se explica por qué no hay imagen.
+        let delante = frente::protegida();
+        if delante != protegida {
+            protegida = delante;
+            let _ = respuestas.send(Control::Protegida(delante));
         }
         let ahora = frente::estado();
         veces = if ahora == visto { veces + 1 } else { 1 };
@@ -331,6 +338,12 @@ fn filmar(flujo: &Flujo, cuadros: &mpsc::Sender<Cuadro>) {
         if flujo.privilegiado && seguir_escritorio() {
             // Windows cambió de pantalla: se filma la nueva enseguida.
             (elegido, base) = (None, numero);
+            continue;
+        }
+        if !flujo.privilegiado && frente::protegida().is_some() {
+            // No es un fallo: habrá imagen al desbloquear, contestar el aviso
+            // de permiso o entrar como administrador.
+            std::thread::sleep(Duration::from_millis(300));
             continue;
         }
         ronda += 1;

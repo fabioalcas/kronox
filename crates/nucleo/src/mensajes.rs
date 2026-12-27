@@ -4,7 +4,7 @@
 use crate::acceso::{Prueba, Reto};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION_PROTOCOLO: u8 = 10;
+pub const VERSION_PROTOCOLO: u8 = 11;
 pub const ALPN: &[u8] = b"miremoto/1";
 pub const ETIQUETA_CANAL: &[u8] = b"EXPORTER-miremoto-srp";
 pub const PUERTO: u16 = 47820;
@@ -45,6 +45,10 @@ pub enum Para {
     Pantalla,
     /// Solo copiar archivos, sin ver la pantalla.
     Archivos,
+    /// Solo los datos del equipo. Termina enseguida.
+    Ficha,
+    /// PowerShell de administrador, sin ver la pantalla.
+    Terminal,
 }
 
 impl Motivo {
@@ -125,11 +129,41 @@ pub enum Calidad {
 pub enum Accion {
     AdministradorTareas,
     Bloquear,
-    TecladoPantalla,
     /// Símbolo del sistema, solo en modo administrador.
     Consola,
     /// Mostrar el escritorio.
     Escritorio,
+    /// Solo en modo administrador.
+    CtrlAltSupr,
+}
+
+/// Pantalla de Windows que un programa normal no puede ver ni usar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Protegida {
+    /// La de bloqueo.
+    Bloqueo,
+    /// Un aviso de permiso (UAC).
+    Permiso,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Disco {
+    pub nombre: String,
+    pub total: u64,
+    pub libre: u64,
+}
+
+/// Datos del anfitrión. Los tamaños van en bytes; lo que no se sabe, vacío.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FichaEquipo {
+    pub equipo: String,
+    pub usuario: String,
+    pub windows: String,
+    pub procesador: String,
+    pub memoria: u64,
+    pub discos: Vec<Disco>,
+    pub modelo: String,
+    pub serie: String,
 }
 
 /// Qué resolución se quiere en la pantalla del anfitrión.
@@ -248,6 +282,24 @@ pub enum Control {
     /// Delante hay una ventana con más permisos, de este programa, y el ratón
     /// no responde. Con `None` ya responde.
     Tapado(Option<String>),
+    /// Windows muestra una pantalla protegida. Con `None` ya no.
+    Protegida(Option<Protegida>),
+    /// Si se pudo hacer lo que se pidió. Solo para `CtrlAltSupr`.
+    Hecho {
+        accion: Accion,
+        bien: bool,
+    },
+    Ficha(FichaEquipo),
+    /// Una orden para la terminal.
+    Orden(String),
+    /// Corta la orden en marcha y abre una terminal nueva.
+    Interrumpir,
+    /// Lo que escribió la terminal.
+    Salida(String),
+    /// La terminal espera otra orden, en esta carpeta.
+    Lista {
+        carpeta: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

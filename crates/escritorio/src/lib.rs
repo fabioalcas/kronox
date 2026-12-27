@@ -11,6 +11,8 @@ mod entrar;
 mod instalar;
 mod motor;
 mod recibir;
+mod teclado;
+mod terminal;
 mod vecindario;
 
 use compartir::{Compartir, Lado};
@@ -26,7 +28,7 @@ use equipo::{
 use nucleo::{
     ClaveTemporal, NumeroEquipo,
     acceso::Verificador,
-    mensajes::{Accion, Calidad, Control, CualClave, Motivo, PUERTO, Para, Secreto},
+    mensajes::{Accion, Calidad, Control, CualClave, FichaEquipo, Motivo, PUERTO, Para, Secreto},
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use recibir::Recepcion;
@@ -34,13 +36,14 @@ use red::{
     AjustesRed, Credencial, Destino, ErrorDirectorio, ErrorRed, Llave, Quien, Red, Rele, Vecino,
     leer_url,
 };
-use slint::{ComponentHandle, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::{
     collections::HashMap,
     error::Error,
     sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::Duration,
 };
+use terminal::Consola;
 use tokio::{
     runtime::Runtime,
     sync::{Notify, OnceCell},
@@ -52,8 +55,9 @@ mod ventana {
     slint::include_modules!();
 }
 use ventana::{
-    AvisoEntrada, BarraControl, BarraSesion, Equipo, EquipoEmparejado, GrupoEquipos, VentanaAdmin,
-    VentanaArchivos, VentanaClave, VentanaEquipo, VentanaPrincipal,
+    AvisoEntrada, BarraControl, BarraSesion, Dato, Equipo, EquipoEmparejado, GrupoEquipos,
+    VentanaAdmin, VentanaArchivos, VentanaClave, VentanaEquipo, VentanaFicha, VentanaPrincipal,
+    VentanaTeclado, VentanaTerminal,
 };
 
 static SOPORTE: OnceLock<bool> = OnceLock::new();
@@ -109,6 +113,13 @@ impl Temporal {
     }
 }
 
+/// Para qué es una sesión, como lo dicen las ventanas.
+const PARAS: [Para; 4] = [Para::Pantalla, Para::Archivos, Para::Ficha, Para::Terminal];
+
+fn cual(para: Para) -> i32 {
+    PARAS.iter().position(|p| *p == para).unwrap_or_default() as i32
+}
+
 /// Lo que usan a la vez la ventana y la red.
 pub struct Compartido {
     /// Verificador que nadie puede pasar, para quien no está emparejado.
@@ -126,6 +137,8 @@ pub struct Compartido {
     preguntar: Notify,
     /// Cambió la dirección del directorio.
     registrar: Notify,
+    /// Cambió algo de lo que se deja al inventario de la empresa.
+    publicar: Notify,
     ventana: Weak<VentanaPrincipal>,
     icono: Mutex<Option<std::sync::Weak<Bandeja>>>,
 }
@@ -216,6 +229,7 @@ impl Compartido {
         cambio(&mut nuevos);
         nuevos.guardar()?;
         *datos = nuevos;
+        self.publicar.notify_one();
         Ok(())
     }
 
@@ -400,6 +414,9 @@ fn abrir_app() -> Result<(), Fallo> {
     let controles = BarraControl::new()?;
     let admin = VentanaAdmin::new()?;
     let carpetas = VentanaArchivos::new()?;
+    let consola = VentanaTerminal::new()?;
+    let datos_equipo = VentanaFicha::new()?;
+    let teclado = VentanaTeclado::new()?;
     let mut datos = Datos::cargar()?;
     if es_soporte() {
         // Aquí solo vale la temporal, y por tanto nunca se entra sin aviso.
@@ -418,12 +435,15 @@ fn abrir_app() -> Result<(), Fallo> {
         estados: Mutex::default(),
         preguntar: Notify::new(),
         registrar: Notify::new(),
+        publicar: Notify::new(),
         ventana: ventana.as_weak(),
         icono: Mutex::default(),
     });
     let motor = Arc::new(Runtime::new()?);
     let red: Arc<OnceCell<Red>> = Arc::default();
     let panel = Panel::nuevo(&carpetas, motor.handle().clone());
+    let terminal = Consola::nueva(&consola);
+    unir_ficha(&datos_equipo);
 
     mostrar_estado(&ventana, &compartido)?;
     unir_ventana(&ventana, &compartido);
@@ -431,10 +451,10 @@ fn abrir_app() -> Result<(), Fallo> {
     unir_internet(&ventana, &compartido, &motor, &red);
     unir_equipos(&ventana, &ficha, &compartido);
     let botonera = unir_conexion(
-        &ventana,
-        &popup,
+        (&ventana, &popup),
         &controles,
         (&admin, &carpetas, &panel),
+        (&terminal, &datos_equipo, &teclado),
         &compartido,
         &motor,
         &red,
@@ -459,7 +479,7 @@ fn abrir_app() -> Result<(), Fallo> {
     // `notify_waiters` no deja avisos guardados para la próxima sesión.
     barra.on_desconectar(move || desconectar.notify_waiters());
 
-    let icono = poner_icono(&compartido, &botonera, &panel);
+    let icono = poner_icono(&compartido, &botonera, &panel, &terminal);
     motor.spawn(vivir(compartido, recepcion, red.clone()));
     // Instalada, la X la deja junto al reloj. Sin instalar, la cierra.
     let se_queda = icono.is_some() && administrador::instalada();
@@ -490,14 +510,16 @@ fn poner_icono(
     compartido: &Arc<Compartido>,
     botonera: &Arc<Botonera>,
     panel: &Arc<Panel>,
+    terminal: &Arc<Consola>,
 ) -> Option<Arc<Bandeja>> {
     if es_soporte() {
         return None;
     }
     let (c, b, p) = (compartido.clone(), botonera.clone(), panel.clone());
+    let t = terminal.clone();
     let icono = Bandeja::poner(compartido.rotulo(), move |toque| match toque {
         // Con una conexión en marcha, lo que se busca es esa ventana.
-        Toque::Abrir if b.pulsar(Boton::Traer) || p.traer() => {}
+        Toque::Abrir if b.pulsar(Boton::Traer) || p.traer() || t.traer() => {}
         Toque::Abrir => c.mostrar_ventana(),
         Toque::Salir => {
             let _ = slint::quit_event_loop();
@@ -552,6 +574,34 @@ async fn vivir(compartido: Arc<Compartido>, recepcion: Arc<Recepcion>, red: Arc<
         () = explorar(&compartido, red) => {}
         () = anunciar(&compartido, red) => {}
         () = vigilar(&compartido, red) => {}
+        () = publicar(&compartido) => {}
+    }
+}
+
+/// Deja el número donde lo lee el inventario de la empresa (GLPI). Solo la app
+/// instalada: escribir ahí lo hace su servicio. Ver docs/glpi.md.
+async fn publicar(compartido: &Compartido) {
+    if !administrador::instalada() {
+        return std::future::pending().await;
+    }
+    let mut dicho = None;
+    loop {
+        let ahora = {
+            let datos = compartido.datos();
+            let numero = datos.numero().ok();
+            numero.map(|n| (n.valor(), !datos.emparejados.is_empty()))
+        };
+        if let Some((numero, emparejado)) = ahora
+            && ahora != dicho
+            && elevado::publicar(numero, emparejado).await
+        {
+            dicho = ahora;
+        }
+        // Al arrancar Windows, el servicio puede tardar más que la app.
+        tokio::select! {
+            () = tokio::time::sleep(LATIDO), if dicho != ahora => {}
+            () = compartido.publicar.notified() => {}
+        }
     }
 }
 
@@ -1018,6 +1068,8 @@ struct Conector {
     botonera: Arc<Botonera>,
     intento: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
     panel: Arc<Panel>,
+    terminal: Arc<Consola>,
+    ficha: Weak<VentanaFicha>,
 }
 
 /// Veces que se intenta volver a conectar, cada cinco segundos.
@@ -1051,7 +1103,7 @@ impl Conector {
         let _ = self.popup.upgrade_in_event_loop(move |popup| {
             popup.set_destino(destino.into());
             popup.set_error(error.into());
-            popup.set_archivos(para == Para::Archivos);
+            popup.set_para(cual(para));
             popup.set_clave(Default::default());
             let _ = popup.show();
             if let Some(ventana) = ventana.upgrade() {
@@ -1088,6 +1140,7 @@ impl Conector {
                 fin = yo.volver(&destino).await;
             }
             let fin = match fin {
+                Ok(_) if para == Para::Ficha => String::new(),
                 Ok(_) => "La conexión terminó.".into(),
                 Err(Fin::Otro(texto)) => texto,
                 Err(Fin::Clave) => {
@@ -1219,8 +1272,6 @@ impl Conector {
         let (sesion, nombre, inicio) = self.entrar(texto, forma, para).await?;
         self.compartido
             .mensaje(format!("Conectado a {nombre}."), true);
-        // Durante la sesión solo queda a la vista la ventana del otro equipo.
-        let _vuelve = Aparte::nueva(&self.compartido);
         let recordar = |recuerdo| {
             let _ = self.compartido.cambiar(|d| match &recuerdo {
                 Recuerdo::Llave(llave) => {
@@ -1231,6 +1282,19 @@ impl Conector {
             });
             self.compartido.refrescar();
         };
+        if para == Para::Ficha {
+            let ficha = entrar::ficha(sesion, inicio.emparejar, &recordar);
+            self.mostrar_ficha(nombre, ficha.await.map_err(Fin::Otro)?);
+            return Ok(false);
+        }
+        // Durante la sesión solo queda a la vista la ventana del otro equipo.
+        let _vuelve = Aparte::nueva(&self.compartido);
+        if para == Para::Terminal {
+            let atender = self
+                .terminal
+                .atender(sesion, &nombre, inicio.emparejar, &recordar);
+            return Ok(atender.await);
+        }
         let conexion = sesion.conexion.clone();
         let barra = self.barra.clone();
         let compartir = Compartir::nuevo(conexion.clone(), Lado::Visor, move |texto| {
@@ -1261,6 +1325,82 @@ impl Conector {
     }
 }
 
+impl Conector {
+    fn mostrar_ficha(&self, nombre: String, ficha: FichaEquipo) {
+        let ventana = self.compartido.ventana.clone();
+        let _ = self.ficha.upgrade_in_event_loop(move |v| {
+            v.set_equipo(nombre.into());
+            v.set_datos(ModelRc::new(VecModel::from(renglones(&ficha))));
+            let _ = v.show();
+            if let Some(ventana) = ventana.upgrade() {
+                centrar_en(ventana.window(), v.window());
+                anclar(v.window(), ventana.window());
+            }
+            v.invoke_enfocar();
+        });
+    }
+}
+
+/// La ficha, dato por dato. Lo escribió el otro equipo: sin caracteres raros.
+fn renglones(ficha: &FichaEquipo) -> Vec<Dato> {
+    let limpio = |texto: &str| {
+        let limpio: String = texto
+            .chars()
+            .filter(|c| !copias::invisible(*c))
+            .take(200)
+            .collect();
+        if limpio.trim().is_empty() {
+            "No lo dice".into()
+        } else {
+            limpio.trim().to_owned()
+        }
+    };
+    let discos: Vec<_> = ficha
+        .discos
+        .iter()
+        .take(26)
+        .map(|d| {
+            let (libre, total) = (compartir::medir(d.libre), compartir::medir(d.total));
+            format!("{} {libre} libres de {total}", limpio(&d.nombre))
+        })
+        .collect();
+    [
+        ("Nombre del equipo", limpio(&ficha.equipo)),
+        ("Usuario conectado", limpio(&ficha.usuario)),
+        ("Windows", limpio(&ficha.windows)),
+        ("Procesador", limpio(&ficha.procesador)),
+        ("Memoria RAM", compartir::medir(ficha.memoria)),
+        ("Discos", discos.join("\n")),
+        ("Modelo", limpio(&ficha.modelo)),
+        ("Número de serie", limpio(&ficha.serie)),
+    ]
+    .into_iter()
+    .map(|(nombre, valor)| Dato {
+        nombre: nombre.into(),
+        valor: valor.into(),
+    })
+    .collect()
+}
+
+fn unir_ficha(ficha: &VentanaFicha) {
+    let v = ficha.as_weak();
+    ficha.on_copiar(move || {
+        let Some(v) = v.upgrade() else { return false };
+        let datos: Vec<_> = v
+            .get_datos()
+            .iter()
+            .map(|d| format!("{}: {}", d.nombre, d.valor.replace('\n', "; ")))
+            .collect();
+        copiar(&datos.join("\r\n"), false)
+    });
+    let v = ficha.as_weak();
+    ficha.on_cerrar(move || {
+        if let Some(v) = v.upgrade() {
+            let _ = v.hide();
+        }
+    });
+}
+
 /// Esconde la ventana principal y la devuelve al terminar, pase lo que pase.
 struct Aparte<'a>(&'a Compartido);
 
@@ -1286,10 +1426,10 @@ enum Fin {
 }
 
 fn unir_conexion(
-    ventana: &VentanaPrincipal,
-    popup: &VentanaClave,
+    (ventana, popup): (&VentanaPrincipal, &VentanaClave),
     barra: &BarraControl,
     (admin, carpetas, panel): (&VentanaAdmin, &VentanaArchivos, &Arc<Panel>),
+    (terminal, ficha, teclado): (&Arc<Consola>, &VentanaFicha, &VentanaTeclado),
     compartido: &Arc<Compartido>,
     motor: &Arc<Runtime>,
     red: &Arc<OnceCell<Red>>,
@@ -1305,6 +1445,8 @@ fn unir_conexion(
         popup: popup.as_weak(),
         intento: Arc::default(),
         panel: panel.clone(),
+        terminal: terminal.clone(),
+        ficha: ficha.as_weak(),
     };
     let c = conector.clone();
     let ir = move |texto: &str, para| match c.compartido.leer_destino(texto) {
@@ -1316,14 +1458,23 @@ fn unir_conexion(
     };
     let i = ir.clone();
     ventana.on_conectar(move |texto| i(&texto, Para::Pantalla));
-    ventana.on_copiar_archivos(move |texto| ir(&texto, Para::Archivos));
+    let i = ir.clone();
+    ventana.on_copiar_archivos(move |texto| i(&texto, Para::Archivos));
+    ventana.on_mirar_equipo(move |texto, que| {
+        let para = if que == "ficha" {
+            Para::Ficha
+        } else {
+            Para::Terminal
+        };
+        ir(&texto, para);
+    });
     let c = conector.clone();
     carpetas.on_reconectar(move || {
         if let Some(destino) = c.panel.pendiente() {
             c.empezar(destino, Para::Archivos);
         }
     });
-    unir_barra(barra, admin, panel, &conector.botonera);
+    unir_barra(barra, admin, panel, teclado, &conector.botonera);
     let c = conector.clone();
     ventana.on_cancelar(move || {
         if let Some(tarea) = abrir(&c.intento).take() {
@@ -1331,9 +1482,9 @@ fn unir_conexion(
         }
         c.compartido.mensaje("", false);
     });
-    let para = |p: &Weak<VentanaClave>| match p.upgrade() {
-        Some(p) if p.get_archivos() => Para::Archivos,
-        _ => Para::Pantalla,
+    let para = |p: &Weak<VentanaClave>| {
+        let cual = p.upgrade().map_or(0, |p| p.get_para());
+        PARAS.get(cual as usize).copied().unwrap_or_default()
     };
     let (c, p) = (conector.clone(), popup.as_weak());
     popup.on_entrar(move |destino, clave, recordar| {
@@ -1381,7 +1532,11 @@ fn unir_admin(barra: &BarraControl, admin: &VentanaAdmin, botonera: &Arc<Botoner
     });
 }
 
-fn pedir_cuenta(barra: &BarraControl, admin: &VentanaAdmin) {
+fn pedir_cuenta(barra: &BarraControl, admin: &VentanaAdmin, mensaje: &str) {
+    if admin.window().is_visible() {
+        return;
+    }
+    admin.set_mensaje(mensaje.into());
     admin.set_equipo(barra.get_nombre());
     let _ = admin.show();
     centrar_bajo(barra.window(), admin.window());
@@ -1394,9 +1549,11 @@ fn unir_barra(
     barra: &BarraControl,
     admin: &VentanaAdmin,
     panel: &Arc<Panel>,
+    teclado: &VentanaTeclado,
     botonera: &Arc<Botonera>,
 ) {
     unir_admin(barra, admin, botonera);
+    teclado::unir(teclado, botonera);
     let (b, v) = (botonera.clone(), barra.as_weak());
     barra.on_elegir_pantalla(move |cual| {
         if let (Some(v), Ok(cual)) = (v.upgrade(), u8::try_from(cual)) {
@@ -1431,23 +1588,48 @@ fn unir_barra(
             b.pulsar(Boton::Control(Control::Calidad(calidad)));
         }
     });
-    let (b, v, a, p) = (
+    let (b, v, a, p, t) = (
         botonera.clone(),
         barra.as_weak(),
         admin.as_weak(),
         panel.clone(),
+        teclado.as_weak(),
     );
     barra.on_hacer(move |que| {
         let accion = |a| Boton::Control(Control::Hacer(a));
         b.pulsar(match que.as_str() {
             "tareas" => accion(Accion::AdministradorTareas),
             "bloquear" => accion(Accion::Bloquear),
-            "teclado" => accion(Accion::TecladoPantalla),
+            "teclado" | "sin-teclado" => {
+                if let (Some(t), Some(v)) = (t.upgrade(), v.upgrade()) {
+                    if que == "teclado" && !t.window().is_visible() {
+                        teclado::mostrar(&t, &v);
+                        // Al abrirse queda delante: el teclado de verdad debe
+                        // seguir en la pantalla del otro equipo.
+                        b.pulsar(Boton::Traer);
+                    } else {
+                        let _ = t.hide();
+                    }
+                }
+                return;
+            }
             "escritorio" => accion(Accion::Escritorio),
             "consola" => accion(Accion::Consola),
-            "administrador" => {
+            "ctrl-alt-supr" if v.upgrade().is_some_and(|v| v.get_administrador()) => {
+                accion(Accion::CtrlAltSupr)
+            }
+            "administrador" | "ctrl-alt-supr" => {
                 if let (Some(v), Some(a)) = (v.upgrade(), a.upgrade()) {
-                    pedir_cuenta(&v, &a);
+                    let mensaje = match que.as_str() {
+                        "ctrl-alt-supr" => {
+                            "Windows solo admite Ctrl + Alt + Supr después de entrar así."
+                        }
+                        _ if v.get_protegida() == 2 => {
+                            "Ese equipo está bloqueado. Con esta cuenta podrás ver su pantalla."
+                        }
+                        _ => "",
+                    };
+                    pedir_cuenta(&v, &a, mensaje);
                 }
                 return;
             }
