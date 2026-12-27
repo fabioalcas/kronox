@@ -114,7 +114,7 @@
 - `cargo audit`: sin fallos conocidos; 7 avisos de librerías sin mantenimiento.
 
 ### Pendiente
-- Armar y probar el instalador: necesita Inno Setup.
+- Probar el asistente de instalación: ya está armado, pero nadie lo ha ejecutado todavía.
 - Probar «Teclado en pantalla» y «Bloquear».
 - Que Fabio instale en `pc-pruebas`, compruebe el arranque con Windows y abra un túnel real.
 - GitHub Actions sigue sin arrancar: los trabajos quedan en cola.
