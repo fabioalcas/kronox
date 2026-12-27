@@ -9,10 +9,6 @@ publish.workspace = true
 name = "MiRemoto"
 path = "src/main.rs"
 
-[[bin]]
-name = "MiRemotoSoporte"
-path = "src/soporte.rs"
-
 [dependencies]
 nucleo = { path = "../nucleo" }
 red = { path = "../red" }

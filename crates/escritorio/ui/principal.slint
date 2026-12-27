@@ -78,6 +78,9 @@ component TuEquipo inherits Rectangle {
     pure callback copiar-direccion() -> bool;
     callback regenerar();
     callback ajustes();
+    callback instalar() -> string;
+    callback acerca-de();
+    property <string> mensaje-instalar;
     background: Tema.tarjeta;
 
     VerticalLayout {
@@ -167,6 +170,19 @@ component TuEquipo inherits Rectangle {
             if !root.con-red-local: Parrafo { text: "Para entrar con ella, instala la app"; }
         }
         Rectangle { vertical-stretch: 1; }
+        if root.soporte: VerticalLayout {
+            spacing: 8px;
+            Boton {
+                principal: true;
+                text: "Instalar en este equipo";
+                clicked => { root.mensaje-instalar = root.instalar(); }
+            }
+            Parrafo { text: root.mensaje-instalar != "" ? root.mensaje-instalar : "Instalado también podrás conectarte a otros equipos y cambiar los ajustes."; }
+            Boton {
+                text: "Acerca de";
+                clicked => { root.acerca-de(); }
+            }
+        }
         if !root.soporte: Pulsable {
             height: 40px;
             etiqueta: "Ajustes";
@@ -194,7 +210,7 @@ component TuEquipo inherits Rectangle {
 }
 
 export component VentanaPrincipal inherits Window {
-    // Versión de Soporte rápido: solo deja entrar.
+    // Sin instalar: solo deja entrar.
     in property <bool> soporte;
     in property <string> version;
     in property <string> nombre;
@@ -214,7 +230,6 @@ export component VentanaPrincipal inherits Window {
     in property <bool> hay-permanente;
     in-out property <bool> preguntar-siempre;
     in property <string> mensaje-admin;
-    in property <bool> puede-instalar;
     pure callback copiar-numero() -> bool;
     pure callback copiar-clave() -> bool;
     pure callback copiar-direccion() -> bool;
@@ -244,19 +259,21 @@ export component VentanaPrincipal inherits Window {
         self.mensaje = "Enviar archivos llegará en una próxima versión.";
     }
 
-    title: soporte ? "Mi Remoto: soporte rápido" : "Mi Remoto";
+    title: "Mi Remoto";
     icon: @image-url("../recursos/icono.png");
     background: Tema.fondo;
     default-font-family: Tema.fuente;
     default-font-size: 14px;
     preferred-width: soporte ? 360px : 1040px;
-    preferred-height: soporte ? 400px : 720px;
+    preferred-height: soporte ? 584px : 720px;
     min-width: soporte ? 336px : 880px;
-    min-height: soporte ? 400px : 640px;
+    min-height: soporte ? 584px : 640px;
 
-    if root.soporte: TuEquipo {
+    if root.soporte && pantalla == Pantalla.principal: TuEquipo {
         soporte: true;
-        nombre: "Soporte rápido";
+        nombre: root.nombre;
+        instalar => { root.instalar() }
+        acerca-de => { root.pantalla = Pantalla.acerca-de; }
         listo: root.listo;
         estado-red: root.estado-red;
         numero: root.numero;
@@ -383,7 +400,6 @@ export component VentanaPrincipal inherits Window {
         preguntar-siempre <=> root.preguntar-siempre;
         rele: root.rele;
         directorio: root.directorio;
-        puede-instalar: root.puede-instalar;
         guardar-rele(url) => { root.guardar-rele(url) }
         guardar-directorio(url) => { root.guardar-directorio(url) }
         mensaje-admin: root.mensaje-admin;
@@ -395,13 +411,12 @@ export component VentanaPrincipal inherits Window {
         elegir-preguntar-siempre(si) => { root.elegir-preguntar-siempre(si) }
         administrar(que) => { root.administrar(que); }
         olvidar-claves => { root.olvidar-claves() }
-        instalar => { root.instalar() }
     }
 
     if pantalla == Pantalla.acerca-de: FocusScope {
         key-pressed(evento) => {
             if (evento.text == Key.Escape) {
-                root.pantalla = Pantalla.ajustes;
+                root.pantalla = root.soporte ? Pantalla.principal : Pantalla.ajustes;
                 return accept;
             }
             return reject;
@@ -413,7 +428,7 @@ export component VentanaPrincipal inherits Window {
                 alignment: start;
                 Boton {
                     text: "Volver";
-                    clicked => { root.pantalla = Pantalla.ajustes; }
+                    clicked => { root.pantalla = root.soporte ? Pantalla.principal : Pantalla.ajustes; }
                     init => { self.focus(); }
                 }
             }

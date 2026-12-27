@@ -48,10 +48,7 @@ export component PantallaAjustes inherits FocusScope {
     callback guardar-rele(string) -> string;
     callback guardar-directorio(string) -> string;
     in property <string> mensaje-admin;
-    in property <bool> puede-instalar;
     callback acerca-de();
-    callback instalar() -> string;
-    property <string> mensaje-instalar;
     callback volver();
     callback regenerar();
     callback guardar-permanente(string) -> string;
@@ -92,27 +89,6 @@ export component PantallaAjustes inherits FocusScope {
                 Boton {
                     text: "Acerca de";
                     clicked => { root.acerca-de(); }
-                }
-            }
-            if root.puede-instalar: Tarjeta {
-                HorizontalLayout {
-                    padding: 16px;
-                    spacing: 16px;
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        spacing: 4px;
-                        Titulo { text: "Instalar en este equipo"; }
-                        Parrafo { text: root.mensaje-instalar != "" ? root.mensaje-instalar : "Podrá arrancar con Windows y recibir desde esta red. Pide permiso de administrador una vez."; }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        Boton {
-                            text: "Instalar";
-                            etiqueta: "Instalar en este equipo";
-                            clicked => { root.mensaje-instalar = root.instalar(); }
-                        }
-                    }
                 }
             }
             Titulo {

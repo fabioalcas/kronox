@@ -143,7 +143,7 @@ Con la app instalada, dentro del anfitrión y sin salir del PC:
 
 El tubo no se ve desde la red. No se abre ningún puerto.
 
-Sin instalar y en Soporte rápido falta el servicio, así que antes del paso 1:
+Sin instalar falta el servicio, así que antes del paso 1:
 
 1. La app copia su programa a una carpeta nueva que la otra cuenta pueda leer y lo abre con la cuenta recibida. Si Windows no acepta la contraseña, termina ahí y se anota.
 2. Ese programa pide a Windows el permiso de administrador. Windows pregunta en la pantalla y la persona pulsa «Sí» o «No». Nunca se evita esa pregunta. Con «No» se anota y se responde `Rechazado`.

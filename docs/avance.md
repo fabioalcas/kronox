@@ -138,3 +138,18 @@
 - Sin instalar y en Soporte rápido, el modo administrador necesita que la persona pulse «Sí» una vez. Windows no deja otra forma correcta.
 - Ctrl + Alt + Supr todavía no se puede enviar.
 - «Archivos» llega en la fase 6.
+
+## Fase 4: un solo programa y app Android
+**Estado:** en curso. Fabio pidió empezar por el programa único.
+
+### Hecho
+- Un solo `MiRemoto.exe`: sin instalar es la pantalla de soporte, con el botón «Instalar en este equipo». Instalado, la app completa.
+- Al instalar se conserva el número que tenía sin instalar.
+
+### Cambió respecto a la fase 3
+- Sin instalar ya no se puede conectar a otros equipos ni abrir Ajustes: para eso se instala.
+- Ya no hay `MiRemoto-Soporte.exe` ni `MiRemoto-Instalador.exe` por separado.
+
+### Pendiente
+- Que Fabio pruebe el botón Instalar en un equipo donde nunca estuvo la app.
+- La app Android.

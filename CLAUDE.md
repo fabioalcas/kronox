@@ -83,7 +83,7 @@ La versión sin instalar no debe pedir permiso de administrador para el uso norm
 | 1 | Ver y controlar otro PC por red local o Tailscale; el otro lado acepta | Fabio controla su PC de la oficina desde la suya |
 | 2 | Por internet sin Tailscale: directorio en Cloudflare (número ligado a la llave, TTL, rate limiting, sin IPs), relés de iroh configurables, Mis equipos con renombrar/agrupar/borrar; permisos al mínimo (salida sin firewall, registro general de Windows) | Fabio entra a un PC en otra casa sin Tailscale |
 | 3 | Interfaz de dos columnas como la captura; instalador Siguiente-Siguiente, arranque con Windows, versión Soporte rápido; icono junto al reloj; modo administrador | Un usuario lo instala sin ayuda y Fabio abre algo con permisos de administrador en el otro PC |
-| 4 | App Android: modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos | Fabio usa el Explorador del PC solo con el dedo |
+| 4 | Primero, un solo `MiRemoto.exe` para dar soporte sin instalar y para instalar. Después, app Android: modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos | Fabio usa el Explorador del PC solo con el dedo |
 | 5 | Recordar la clave emparejando equipos; resolución automática (2K, celular) | Entra sin clave a un equipo emparejado y la resolución se ajusta sola |
 | 6 | Archivos y portapapeles en los dos sentidos, también desde el celular | Envía una foto del celular al PC y la recibe |
 | 7 | Seguridad y empresa: código de 6 dígitos, registro de conexiones, relé propio, .msi, ficha del equipo, terminal, GLPI | Lista definida con Fabio al llegar |
@@ -99,6 +99,13 @@ Fabio lo pidió el 2026-12-26, junto con quitar el túnel TCP. No hay túneles n
 - Termina con la sesión. La contraseña no se guarda ni se anota nunca.
 - Cada intento queda en el registro: quién, desde dónde, con qué cuenta y si entró. Si no se puede anotar, no se activa.
 - La barra del otro PC lo dice: «está conectado como administrador».
+
+## Un solo programa (fase 4)
+
+Lo pidió Fabio el 2026-12-26: se baja un único `MiRemoto.exe`, y sirve para todo.
+
+- **Sin instalar:** la pantalla de soporte. Muestra el número y la contraseña temporal, solo deja entrar, nunca entra sin aviso y se cierra al terminar. Trae el botón «Instalar en este equipo».
+- **Instalado:** la app completa, con conectar a otros, «Tus equipos» y Ajustes. Conserva el número que tenía sin instalar.
 
 ## Icono junto al reloj (fase 3)
 

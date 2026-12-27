@@ -6,11 +6,8 @@ App propia de escritorio remoto. Un solo programa para Windows que sirve para co
 
 ## Descargar
 1. Entra a [Releases](https://github.com/fabioalcas/mi-remoto/releases) con tu cuenta de GitHub (el repositorio es privado).
-2. En la versión más reciente, baja el que necesites:
-   - `MiRemoto-Instalador.exe`: para dejarlo instalado.
-   - `MiRemoto.exe`: sin instalar.
-   - `MiRemoto-Soporte.exe`: para quien solo va a recibir ayuda.
-3. Ábrelo.
+2. En la versión más reciente, baja `MiRemoto.exe`. Es el único archivo.
+3. Ábrelo. Sin instalar ya sirve para recibir ayuda. Con el botón «Instalar en este equipo» tendrás todo lo demás.
 
 Windows puede mostrar un aviso azul, porque el programa aún no tiene firma digital. Si lo bajaste de aquí, pulsa «Más información» y «Ejecutar de todas formas».
 
@@ -34,14 +31,14 @@ cargo test
 ## Publicar una versión
 Cambia `version` en `Cargo.toml`, sube el cambio y crea una etiqueta igual, por ejemplo `v0.0.2`. GitHub compila y publica el Release solo.
 
-Para armar los tres archivos en este PC hace falta [Inno Setup](https://jrsoftware.org/isinfo.php):
+Para armar el archivo que se publica en este PC hace falta [Inno Setup](https://jrsoftware.org/isinfo.php):
 
 ```powershell
 cargo build --locked --release
 .\instalador\armar.ps1
 ```
 
-Quedan en `target\entregables`.
+Queda en `target\entregables`.
 
 ## Partes
 - `crates/nucleo`: mensajes, claves y número de equipo.

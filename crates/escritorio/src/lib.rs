@@ -1,5 +1,5 @@
-//! La app de Mi Remoto para Windows. La usan dos programas: el completo y
-//! el de Soporte rápido.
+//! La app de Mi Remoto para Windows. Es un solo programa: recién bajado solo
+//! deja entrar, para dar soporte; instalado trae todo lo demás.
 #![deny(unsafe_code)]
 
 mod caudal;
@@ -51,18 +51,12 @@ use ventana::{
     VentanaEquipo, VentanaPrincipal,
 };
 
-/// Cuál de los dos programas es este.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Modo {
-    Completa,
-    /// Soporte rápido: solo deja entrar, y se cierra al terminar.
-    Soporte,
-}
+static SOPORTE: OnceLock<bool> = OnceLock::new();
 
-static MODO: OnceLock<Modo> = OnceLock::new();
-
+/// Sin instalar: solo deja entrar, y se cierra al terminar. El programa que
+/// se baja trae pegado el instalador; el instalado no.
 fn es_soporte() -> bool {
-    MODO.get() == Some(&Modo::Soporte)
+    *SOPORTE.get_or_init(|| !administrador::instalada() && instalar::disponible())
 }
 
 type Fallo = Box<dyn Error + Send + Sync>;
@@ -311,9 +305,8 @@ impl Compartido {
     }
 }
 
-/// Punto de entrada de los dos programas.
-pub fn arrancar(modo: Modo) {
-    let _ = MODO.set(modo);
+/// Punto de entrada.
+pub fn arrancar() {
     // Lo que abren Windows y el servicio, nunca una persona.
     let mut argumentos = std::env::args().skip(1);
     match argumentos.next().as_deref() {
@@ -671,7 +664,6 @@ fn mostrar_estado(ventana: &VentanaPrincipal, compartido: &Compartido) -> Result
     ventana.set_con_red_local(puerto_local().is_some());
     ventana.set_soporte(es_soporte());
     ventana.set_nombre(nombre_equipo().into());
-    ventana.set_puede_instalar(!es_soporte() && instalar::disponible());
     let datos = compartido.datos();
     ventana.set_numero(datos.numero()?.to_string().into());
     ventana.set_hay_permanente(datos.hay_permanente);

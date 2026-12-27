@@ -6,7 +6,7 @@ Fácil, rápida, bonita y sobria. Los valores viven en `crates/escritorio/ui/tem
 Dos columnas. La descripción completa está en `CLAUDE.md`, en «Interfaz».
 - Izquierda, «Tu equipo»: nombre, estado, número, contraseña temporal, dirección y Ajustes.
 - Derecha: conectar a otro equipo, tus equipos y los de la red.
-- Soporte rápido usa solo la columna izquierda, sin Ajustes ni dirección.
+- Sin instalar, solo la columna izquierda, sin Ajustes ni dirección. Abajo, «Instalar en este equipo» y «Acerca de».
 
 ## Barra de la sesión
 - Va pegada arriba de la pantalla remota y le reserva su sitio: no tapa nada.

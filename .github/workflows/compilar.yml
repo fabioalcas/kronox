@@ -68,7 +68,7 @@ jobs:
         working-directory: directorio
 
   compilar:
-    name: Crear los programas y el instalador
+    name: Crear el programa
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -78,7 +78,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --locked --release
-      - name: Armar el instalador
+      - name: Pegarle el instalador
         run: |
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup --version 6.7.3 -y --no-progress
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: MiRemoto
-          path: target/entregables/*.exe
+          path: target/entregables/MiRemoto.exe
           if-no-files-found: error
 
   publicar:
@@ -107,4 +107,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ETIQUETA: ${{ github.ref_name }}
-        run: gh release create "$ETIQUETA" MiRemoto-Instalador.exe MiRemoto.exe MiRemoto-Soporte.exe --verify-tag --generate-notes --title "Mi Remoto $ETIQUETA"
+        run: gh release create "$ETIQUETA" MiRemoto.exe --verify-tag --generate-notes --title "Mi Remoto $ETIQUETA"

@@ -138,12 +138,15 @@ impl From<DatosV1> for DatosV2 {
 type Resultado<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
 fn archivo() -> Resultado<PathBuf> {
-    // Soporte rápido tiene los suyos: pueden estar abiertas las dos apps.
-    let nombre = if crate::es_soporte() {
+    // Sin instalar tiene los suyos: pueden estar abiertas las dos copias.
+    archivo_llamado(if crate::es_soporte() {
         "soporte.dat"
     } else {
         "equipo.dat"
-    };
+    })
+}
+
+fn archivo_llamado(nombre: &str) -> Resultado<PathBuf> {
     // Solo en desarrollo: permite abrir dos copias en el mismo PC.
     #[cfg(debug_assertions)]
     if let Some(carpeta) = std::env::var_os("MIREMOTO_DATOS") {
@@ -156,6 +159,10 @@ fn archivo() -> Resultado<PathBuf> {
 impl Datos {
     /// Lee los datos o los crea la primera vez.
     pub fn cargar() -> Resultado<Self> {
+        if !crate::es_soporte() && !archivo()?.exists() {
+            // Recién instalada: conserva el número que ya tenía sin instalar.
+            let _ = fs::rename(archivo_llamado("soporte.dat")?, archivo()?);
+        }
         match fs::read(archivo()?) {
             Ok(bytes) => {
                 let claro = secreto::desproteger(&bytes)?;
