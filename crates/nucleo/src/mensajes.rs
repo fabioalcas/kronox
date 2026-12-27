@@ -4,7 +4,7 @@
 use crate::acceso::{Prueba, Reto};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION_PROTOCOLO: u8 = 5;
+pub const VERSION_PROTOCOLO: u8 = 6;
 pub const ALPN: &[u8] = b"miremoto/1";
 pub const ETIQUETA_CANAL: &[u8] = b"EXPORTER-miremoto-srp";
 pub const PUERTO: u16 = 47820;
@@ -129,10 +129,14 @@ pub enum EstadoAdmin {
     Terminado,
     ClaveIncorrecta,
     NoEsAdministrador,
-    /// La app no está instalada en ese equipo.
+    /// Está instalada, pero su servicio no funciona.
     SinServicio,
     SinRegistro,
     Fallo,
+    /// Windows está preguntando a la persona. Después llega el resultado.
+    EsperaPermiso,
+    /// La persona no aceptó, o no contestó.
+    Rechazado,
 }
 
 /// Mensajes de control de una sesión aceptada.

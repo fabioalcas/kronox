@@ -92,8 +92,9 @@ La versión sin instalar no debe pedir permiso de administrador para el uso norm
 
 Fabio lo pidió el 2026-12-26, junto con quitar el túnel TCP. No hay túneles ni acceso a la red del otro equipo salvo que Fabio lo vuelva a pedir.
 
-- **Solo en la versión instalada.** El instalador crea un servicio de Windows. Sin instalar, la opción explica que hace falta instalar.
-- **Dentro de una sesión ya aceptada**, en Acciones → «Entrar como administrador», quien controla escribe un usuario y una contraseña de administrador **del otro PC**. Windows los comprueba. Sin ellos, el servicio no hace nada.
+- **Instalada:** el instalador crea un servicio de Windows y no hace falta que nadie acepte nada más.
+- **Sin instalar y en Soporte rápido** (lo pidió Fabio el 2026-12-26): con la misma cuenta, Windows pregunta en el otro PC y la persona pulsa «Sí» una vez. Eso no se salta nunca. Se usa un servicio temporal, que desaparece al terminar la sesión.
+- **Dentro de una sesión ya aceptada**, en Acciones → «Entrar como administrador», quien controla escribe un usuario y una contraseña de administrador **del otro PC**. Windows los comprueba. Sin ellos no se hace nada.
 - Con eso se ven y manejan las ventanas de administrador, los avisos de permiso (UAC) y la pantalla de bloqueo, y se abren el Administrador de tareas y el Símbolo del sistema como administrador.
 - Termina con la sesión. La contraseña no se guarda ni se anota nunca.
 - Cada intento queda en el registro: quién, desde dónde, con qué cuenta y si entró. Si no se puede anotar, no se activa.

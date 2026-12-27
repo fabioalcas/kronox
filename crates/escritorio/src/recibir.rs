@@ -367,9 +367,14 @@ impl Recepcion {
                         } else if !pidiendo {
                             pidiendo = true;
                             let quien = format!("{}\n{}", ficha(visitante), modo(con_aviso));
-                            let listo = listo.clone();
+                            let (listo, respuestas) =
+                                (listo.clone(), salidas.respuestas.clone());
+                            let avisar = move || {
+                                let espera = EstadoAdmin::EsperaPermiso;
+                                let _ = respuestas.send(Control::EstadoAdministrador(espera));
+                            };
                             tokio::spawn(async move {
-                                let _ = listo.send(elevado::pedir(usuario, clave, quien).await);
+                                let _ = listo.send(elevado::pedir(usuario, clave, quien, avisar).await);
                             });
                         }
                     }

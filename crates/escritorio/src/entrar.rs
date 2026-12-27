@@ -20,10 +20,15 @@ use tokio::sync::{mpsc, oneshot};
 /// Lo que se pulsa en la barra de la sesión.
 pub enum Boton {
     Control(Control),
-    Administrador { usuario: String, clave: Secreto },
+    Administrador {
+        usuario: String,
+        clave: Secreto,
+    },
     Plegar,
     Completa,
     Volver,
+    /// Muestra la ventana de la sesión, aunque esté minimizada.
+    Traer,
     Desconectar,
 }
 
@@ -37,10 +42,12 @@ enum Suceso {
 pub struct Botonera(Mutex<Option<mpsc::UnboundedSender<Suceso>>>);
 
 impl Botonera {
-    pub fn pulsar(&self, boton: Boton) {
-        if let Some(sesion) = &*abrir(&self.0) {
-            let _ = sesion.send(Suceso::Boton(boton));
-        }
+    /// `false` si no hay ninguna sesión en curso.
+    pub fn pulsar(&self, boton: Boton) -> bool {
+        let sesion = abrir(&self.0);
+        sesion
+            .as_ref()
+            .is_some_and(|s| s.send(Suceso::Boton(boton)).is_ok())
     }
 }
 
@@ -117,11 +124,15 @@ impl Barra<'_> {
             EstadoAdmin::ClaveIncorrecta => "El usuario o la contraseña no son correctos.",
             EstadoAdmin::NoEsAdministrador => "Esa cuenta no es de administrador.",
             EstadoAdmin::SinServicio => {
-                "Hace falta que el otro equipo tenga Mi Remoto instalado, no solo abierto."
+                "El servicio de Mi Remoto no funciona en el otro equipo. Hay que instalarlo otra vez."
             }
             EstadoAdmin::SinRegistro => {
                 "El otro equipo no pudo anotarlo en su registro, así que no lo permitió."
             }
+            EstadoAdmin::EsperaPermiso => {
+                "Windows pregunta en el otro equipo: la persona debe pulsar Sí. Si no ve la pregunta, está en el escudo que parpadea en su barra de tareas."
+            }
+            EstadoAdmin::Rechazado => "La otra persona no aceptó el permiso de Windows.",
             EstadoAdmin::Fallo => "Windows no lo permitió en el otro equipo. Prueba otra vez.",
         };
         let activo = estado == EstadoAdmin::Activo;
@@ -136,7 +147,7 @@ impl Barra<'_> {
                 return esconder(&admin);
             }
             admin.set_clave(Default::default());
-            admin.set_ocupado(false);
+            admin.set_ocupado(estado == EstadoAdmin::EsperaPermiso);
             admin.set_mensaje(texto.into());
         });
     }
@@ -259,6 +270,10 @@ pub async fn mirar(
                 Suceso::Boton(Boton::Administrador { usuario, clave }) => {
                     Control::Administrador { usuario, clave }
                 }
+                Suceso::Boton(Boton::Traer) => {
+                    ventana.traer();
+                    continue;
+                }
                 Suceso::Boton(Boton::Desconectar) => Control::Adios(Motivo::Normal),
                 Suceso::Boton(boton) => {
                     // Tras pulsar un botón, el teclado vuelve al otro equipo.
@@ -273,7 +288,10 @@ pub async fn mirar(
                             ventana.pantalla_completa();
                             continue;
                         }
-                        Boton::Volver | Boton::Desconectar | Boton::Administrador { .. } => {
+                        Boton::Volver
+                        | Boton::Traer
+                        | Boton::Desconectar
+                        | Boton::Administrador { .. } => {
                             continue;
                         }
                     }

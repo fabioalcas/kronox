@@ -144,6 +144,10 @@ pub fn red_local_permitida() -> bool {
 
 /// ¿Es esta la copia que puso el instalador?
 pub fn instalada() -> bool {
+    // Solo en desarrollo: portarse como instalada, sin estarlo.
+    if cfg!(debug_assertions) && std::env::var_os("MIREMOTO_INSTALADA").is_some() {
+        return true;
+    }
     ruta().is_ok_and(|ruta| {
         leer_texto("Instalado").is_some_and(|p| p.eq_ignore_ascii_case(&ruta.to_string_lossy()))
     })

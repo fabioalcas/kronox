@@ -57,6 +57,7 @@ enum Orden {
     Cuadro(Cuadro),
     /// Ventana de la barra, que va pegada arriba.
     Barra(isize),
+    Traer,
     Plegar(bool),
     Completa,
     Enfocar,
@@ -85,6 +86,11 @@ impl Asa {
 
     pub fn pantalla_completa(&self) {
         self.mandar(Orden::Completa);
+    }
+
+    /// La pone delante, aunque esté minimizada.
+    pub fn traer(&self) {
+        self.mandar(Orden::Traer);
     }
 
     /// El teclado vuelve al otro equipo.
@@ -524,6 +530,17 @@ impl Visor {
         while let Ok(orden) = llegan.try_recv() {
             let cuadro = match orden {
                 Orden::Cuadro(cuadro) => cuadro,
+                Orden::Traer => {
+                    // SAFETY: ventana propia, en su hilo.
+                    unsafe {
+                        if IsIconic(self.ventana).as_bool() {
+                            let _ = ShowWindow(self.ventana, SW_RESTORE);
+                        }
+                        let _ = SetForegroundWindow(self.ventana);
+                    }
+                    avisar(Aviso::Control(Control::Repintar));
+                    continue;
+                }
                 Orden::Barra(barra) => {
                     BARRA.set((barra, false));
                     // SAFETY: las dos ventanas son de este programa. Con dueño,

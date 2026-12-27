@@ -16,6 +16,7 @@ use entrar::{Boton, Botonera};
 use equipo::{
     administrador::{self, Tarea},
     bandeja::{self, Bandeja, Toque},
+    permiso,
 };
 use nucleo::{
     ClaveTemporal, NumeroEquipo,
@@ -317,8 +318,12 @@ pub fn arrancar(modo: Modo) {
     let mut argumentos = std::env::args().skip(1);
     match argumentos.next().as_deref() {
         Some("--servicio") => return elevado::ser_servicio(),
+        Some(permiso::SERVICIO) => return elevado::ser_servicio_temporal(argumentos.next()),
         Some("--ayudante") => return elevado::ser_ayudante(argumentos),
         _ => {}
+    }
+    if let Some(codigo) = permiso::de_argumentos(std::env::args().skip(1)) {
+        std::process::exit(codigo as i32);
     }
     // Con permiso de administrador hace una sola cosa y termina.
     if let Some(tarea) = Tarea::de_argumentos(std::env::args()) {
@@ -380,7 +385,7 @@ fn abrir_app() -> Result<(), Fallo> {
     unir_ajustes(&ventana, &compartido);
     unir_internet(&ventana, &compartido, &motor, &red);
     unir_equipos(&ventana, &ficha, &compartido);
-    unir_conexion(
+    let botonera = unir_conexion(
         &ventana,
         &popup,
         &controles,
@@ -409,7 +414,7 @@ fn abrir_app() -> Result<(), Fallo> {
     // `notify_waiters` no deja avisos guardados para la próxima sesión.
     barra.on_desconectar(move || desconectar.notify_waiters());
 
-    let icono = poner_icono(&compartido);
+    let icono = poner_icono(&compartido, &botonera);
     motor.spawn(vivir(compartido, recepcion, red.clone()));
     // Instalada, la X la deja junto al reloj. Sin instalar, la cierra.
     let se_queda = icono.is_some() && administrador::instalada();
@@ -434,12 +439,14 @@ fn abrir_app() -> Result<(), Fallo> {
 }
 
 /// Icono junto al reloj. Si Windows no lo pone, la app sigue sin él.
-fn poner_icono(compartido: &Arc<Compartido>) -> Option<Arc<Bandeja>> {
+fn poner_icono(compartido: &Arc<Compartido>, botonera: &Arc<Botonera>) -> Option<Arc<Bandeja>> {
     if es_soporte() {
         return None;
     }
-    let c = compartido.clone();
+    let (c, b) = (compartido.clone(), botonera.clone());
     let icono = Bandeja::poner(compartido.rotulo(), move |toque| match toque {
+        // Con una conexión en marcha, lo que se busca es esa ventana.
+        Toque::Abrir if b.pulsar(Boton::Traer) => {}
         Toque::Abrir => c.mostrar_ventana(),
         Toque::Salir => {
             let _ = slint::quit_event_loop();
@@ -1108,10 +1115,11 @@ fn unir_conexion(
     compartido: &Arc<Compartido>,
     motor: &Arc<Runtime>,
     red: &Arc<OnceCell<Red>>,
-) {
+) -> Arc<Botonera> {
+    let botonera = Arc::new(Botonera::default());
     let conector = Conector {
         barra: barra.as_weak(),
-        botonera: Arc::default(),
+        botonera: botonera.clone(),
         admin: admin.as_weak(),
         compartido: compartido.clone(),
         motor: motor.clone(),
@@ -1148,6 +1156,7 @@ fn unir_conexion(
     });
     let p = popup.as_weak();
     popup.on_cancelar(move || ocultar(&p));
+    botonera
 }
 
 /// Ventana que pide la cuenta de administrador del otro equipo.

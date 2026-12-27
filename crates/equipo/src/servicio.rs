@@ -43,12 +43,12 @@ const SERVICIO: PCWSTR = w!("MiRemoto");
 /// Sistema: todo. Personas con sesión en este PC: leer y escribir. Red: nada.
 const PERMISOS_TUBO: PCWSTR = w!("D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GRGW;;;IU)");
 
-fn propia(asa: HANDLE) -> OwnedHandle {
+pub(crate) fn propia(asa: HANDLE) -> OwnedHandle {
     // SAFETY: solo se llama con un asa recién creada que nadie más cierra.
     unsafe { OwnedHandle::from_raw_handle(asa.0) }
 }
 
-fn asa(propia: &OwnedHandle) -> HANDLE {
+pub(crate) fn asa(propia: &OwnedHandle) -> HANDLE {
     HANDLE(propia.as_raw_handle())
 }
 
@@ -116,7 +116,7 @@ extern "system" fn principal(_: u32, _: *mut PWSTR) {
 }
 
 /// Cierra al soltarse un asa del administrador de servicios.
-struct Gestor(SC_HANDLE);
+pub(crate) struct Gestor(pub(crate) SC_HANDLE);
 
 impl Drop for Gestor {
     fn drop(&mut self) {
@@ -127,7 +127,7 @@ impl Drop for Gestor {
     }
 }
 
-fn gestor(permiso: u32) -> Resultado<Gestor> {
+pub(crate) fn gestor(permiso: u32) -> Resultado<Gestor> {
     // SAFETY: sin punteros: el gestor de este mismo PC.
     unsafe { OpenSCManagerW(None, None, permiso) }.map(Gestor)
 }
@@ -153,9 +153,13 @@ fn consultar(servicio: &Gestor) -> Resultado<SERVICE_STATUS_PROCESS> {
 
 /// Proceso del servicio, si está funcionando. Lo puede preguntar cualquiera.
 pub fn proceso() -> Option<u32> {
+    proceso_de(SERVICIO)
+}
+
+pub(crate) fn proceso_de(nombre: PCWSTR) -> Option<u32> {
     let gestor = gestor(SC_MANAGER_CONNECT).ok()?;
-    // SAFETY: `gestor` es válido y el nombre, constante.
-    let servicio = unsafe { OpenServiceW(gestor.0, SERVICIO, SERVICE_QUERY_STATUS) }.map(Gestor);
+    // SAFETY: `gestor` es válido y el nombre vive toda la llamada.
+    let servicio = unsafe { OpenServiceW(gestor.0, nombre, SERVICE_QUERY_STATUS) }.map(Gestor);
     let estado = consultar(&servicio.ok()?).ok()?;
     (estado.dwCurrentState == SERVICE_RUNNING && estado.dwProcessId != 0)
         .then_some(estado.dwProcessId)
@@ -334,6 +338,23 @@ fn ruta_de(proceso: u32) -> Option<String> {
     Some(String::from_utf16_lossy(&texto[..largo as usize]))
 }
 
+/// Un proceso que se vigila. Mientras exista esto, Windows no da su número a otro.
+pub struct Vigilado(OwnedHandle);
+
+impl Vigilado {
+    pub fn nuevo(proceso: u32) -> Option<Self> {
+        // SAFETY: sin punteros; el asa se cierra sola.
+        unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, proceso) }
+            .ok()
+            .map(|a| Self(propia(a)))
+    }
+
+    pub fn sigue(&self) -> bool {
+        // SAFETY: asa válida, sin esperar.
+        unsafe { WaitForSingleObject(asa(&self.0), 0) == WAIT_TIMEOUT }
+    }
+}
+
 // ---------- La cuenta de administrador ----------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -346,7 +367,7 @@ pub enum FalloCuenta {
 /// Permisos completos de una cuenta de administrador ya comprobada.
 pub struct Administrador(OwnedHandle);
 
-fn dato<T: Default>(ficha: HANDLE, cual: TOKEN_INFORMATION_CLASS) -> Resultado<T> {
+pub(crate) fn dato<T: Default>(ficha: HANDLE, cual: TOKEN_INFORMATION_CLASS) -> Resultado<T> {
     let mut valor = T::default();
     let mut largo = 0;
     // SAFETY: `valor` es local y se dice su tamaño exacto. Solo se usa con los
@@ -387,7 +408,7 @@ fn es_administrador(ficha: HANDLE) -> Resultado<bool> {
 }
 
 /// «usuario», «EQUIPO\usuario», «DOMINIO\usuario» o «usuario@dominio».
-fn separar(usuario: &str) -> (Option<&str>, &str) {
+pub(crate) fn separar(usuario: &str) -> (Option<&str>, &str) {
     let usuario = usuario.trim();
     match usuario.split_once('\\') {
         Some((dominio, nombre)) => (Some(dominio), nombre),
@@ -517,9 +538,10 @@ pub fn lanzar_ayudante(
 
         let cuenta = asa(&administrador.0);
         let mut orden: Vec<u16> = format!(
-            "\"{}\" --ayudante {tubo} {} {}\0",
+            "\"{}\" --ayudante {tubo} {} {} {}\0",
             programa.to_string_lossy(),
             cliente.proceso,
+            std::process::id(),
             cuenta.0 as usize
         )
         .encode_utf16()
@@ -555,9 +577,10 @@ pub fn lanzar_ayudante(
 /// cuenta heredada del servicio.
 pub fn ser_ayudante(
     mut argumentos: impl Iterator<Item = String>,
-) -> Option<(NamedPipeServer, u32, Administrador)> {
+) -> Option<(NamedPipeServer, u32, Vigilado, Administrador)> {
     let tubo = argumentos.next()?;
     let proceso = argumentos.next()?.parse().ok()?;
+    let servicio = Vigilado::nuevo(argumentos.next()?.parse().ok()?)?;
     let cuenta: usize = argumentos.next()?.parse().ok()?;
     let cuenta = HANDLE(cuenta as *mut c_void);
     // SAFETY: consultas y ajustes de este proceso. Se comprueba que el asa
@@ -567,11 +590,8 @@ pub fn ser_ayudante(
         SetHandleInformation(cuenta, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0)).ok()?;
         propia(cuenta)
     };
-    Some((
-        crear_tubo(&tubo, true).ok()?,
-        proceso,
-        Administrador(cuenta),
-    ))
+    let tubo = crear_tubo(&tubo, true).ok()?;
+    Some((tubo, proceso, servicio, Administrador(cuenta)))
 }
 
 /// Escritorio que usa este hilo, para cerrarlo al cambiar a otro.

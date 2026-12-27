@@ -112,16 +112,22 @@
 - **Modo administrador:** hecho, con un servicio de Windows que pone el instalador.
 - **Túnel TCP:** quitado.
 
+### Segunda vuelta de Fabio (2026-12-26)
+- «Una vez que se minimiza no me deja ingresar»: con la conexión minimizada, el icono junto al reloj abría la ventana principal con «Conectar» ocupado. Ahora devuelve la conexión. Falta que Fabio confirme que era eso.
+- Modo administrador también en Soporte rápido y sin instalar: con la cuenta de administrador que se escribe desde lejos y un «Sí» de la persona en la pregunta de Windows.
+
 ### Comprobado (2026-12-26, dos copias en el mismo PC)
+- Con la app escondida junto al reloj en los dos lados se entra con normalidad.
+- Cuenta de administrador equivocada, sin instalar: lo explica, no pregunta nada a la persona y no deja archivos.
 - Barra: ocultar, mostrar, pantalla completa, cambiar de pantalla, calidad, resolución y Desconectar.
 - Soporte rápido: entra con la temporal, rechaza la permanente y se cierra al terminar.
 - Red lenta fingida dentro de la app, con video real: el retraso medio de las imágenes fue de 39 ms con 1,5 Mbit/s y de 22 ms con 6 Mbit/s. Los peores momentos, pasado el arranque, 202 y 116 ms.
 - Icono junto al reloj: arranca sin ventana, un clic la abre, una segunda copia no molesta, Salir cierra y en reposo usa 0 % del procesador.
 - Un solo botón en la barra de tareas durante la sesión.
-- Modo administrador sin instalar: explica que hace falta instalar. El paso de mensajes entre la app y el ayudante tiene prueba automática.
+- El paso de mensajes entre la app y el ayudante tiene prueba automática.
 
 ### Pendiente
-- Modo administrador de verdad: el servicio, la cuenta, los avisos de permiso y la pantalla de bloqueo **no se han probado todavía**. Hace falta instalar y una cuenta de administrador.
+- Modo administrador de verdad: el servicio, la cuenta, los avisos de permiso y la pantalla de bloqueo **no se han probado todavía**, ni instalada ni en Soporte rápido. Hace falta una cuenta de administrador.
 - Medir la latencia por internet entre dos equipos.
 - Probar «Teclado en pantalla» y «Bloquear».
 - GitHub Actions sigue sin arrancar: los trabajos quedan en cola.
@@ -129,6 +135,6 @@
 ### Límites
 - Los dos equipos necesitan la misma versión: el protocolo cambió.
 - La resolución elegida cambia el tamaño de la imagen, no la pantalla del otro equipo.
-- El modo administrador no existe en la versión sin instalar ni en Soporte rápido.
+- Sin instalar y en Soporte rápido, el modo administrador necesita que la persona pulse «Sí» una vez. Windows no deja otra forma correcta.
 - Ctrl + Alt + Supr todavía no se puede enviar.
 - «Archivos» llega en la fase 6.

@@ -2,7 +2,7 @@
 
 Aquí se describe todo mensaje que viaja entre equipos **antes** de programarlo.
 
-Versión del protocolo: **5** (fase 3). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
+Versión del protocolo: **6** (fase 3). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
 
 ## 1. Objetivos y límites
 - Ver y controlar otro Windows por internet, por la red local o por Tailscale.
@@ -129,12 +129,12 @@ Mensajes de control que usa la barra del visor.
 - **Ctrl + Alt + Supr** no viaja: Windows solo se lo permite a un servicio del sistema, y esa pantalla no se podría ver ni usar.
 
 ### 7.2 Modo administrador
-Windows no deja que un programa normal maneje ventanas de administrador. Lo hace un servicio que pone el instalador, y solo después de comprobar unas credenciales de administrador.
+Windows no deja que un programa normal maneje ventanas de administrador. Lo hace un servicio, y solo después de comprobar unas credenciales de administrador.
 
 - Visor → `Administrador { usuario, clave }`. `usuario` puede ser `usuario`, `EQUIPO\usuario`, `DOMINIO\usuario` o `usuario@dominio`. Viaja por el mismo canal cifrado; no se guarda ni se anota la clave.
-- Anfitrión → `EstadoAdministrador(Activo | Terminado | ClaveIncorrecta | NoEsAdministrador | SinServicio | SinRegistro | Fallo)`.
+- Anfitrión → `EstadoAdministrador(Activo | Terminado | ClaveIncorrecta | NoEsAdministrador | SinServicio | SinRegistro | Fallo | EsperaPermiso | Rechazado)`. `EsperaPermiso` no es el final: avisa que Windows está preguntando en el anfitrión.
 
-Dentro del anfitrión, sin salir del PC:
+Con la app instalada, dentro del anfitrión y sin salir del PC:
 
 1. La app abre el tubo local `MiRemoto.Administrador`. Antes de escribir nada comprueba con Windows que al otro lado está el proceso del servicio.
 2. Envía `Pedido { usuario, clave, quien }`. El servicio comprueba que quien llama es el programa instalado, pide a Windows que compruebe la cuenta y que sea de administrador, y lo anota. Atiende los pedidos de uno en uno; tras un fallo espera 2 segundos. Los bloqueos por intentos son los que tenga puestos Windows.
@@ -142,6 +142,13 @@ Dentro del anfitrión, sin salir del PC:
 4. Desde ahí el ayudante captura la pantalla y aplica ratón y teclado, siguiendo a Windows cuando cambia a la pantalla de permisos o de bloqueo. La app solo lleva mensajes de un lado al otro. Al cerrarse el tubo, el ayudante termina.
 
 El tubo no se ve desde la red. No se abre ningún puerto.
+
+Sin instalar y en Soporte rápido falta el servicio, así que antes del paso 1:
+
+1. La app copia su programa a una carpeta nueva que la otra cuenta pueda leer y lo abre con la cuenta recibida. Si Windows no acepta la contraseña, termina ahí y se anota.
+2. Ese programa pide a Windows el permiso de administrador. Windows pregunta en la pantalla y la persona pulsa «Sí» o «No». Nunca se evita esa pregunta. Con «No» se anota y se responde `Rechazado`.
+3. Con el permiso, se copia el programa a «Archivos de programa», donde solo escribe un administrador, y se enciende un servicio temporal, que queda marcado para borrarse al parar.
+4. El servicio temporal atiende un solo pedido, y solo de la app que lo pidió, por un tubo propio. Vuelve a comprobar la cuenta y lo anota igual que el instalado. Se para cuando termina el ayudante o se cierra la app. La copia se borra al reiniciar Windows o la próxima vez que se use.
 
 ## 8. Ratón y teclado
 Solo del visor al anfitrión, por control, y solo con la sesión aceptada.
@@ -195,6 +202,7 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 | 2026-12-26 | Versión 1: fase 1 completa |
 | 2026-12-26 | Versión 2: `PedirPermiso`; con la clave se entra sin preguntar; video sin tarjeta gráfica |
 | 2026-12-26 | Versión 3: `FalloVideo`; si la tarjeta falla después de arrancar, sigue el procesador |
-| 2026-12-26 | Versión 5: modo administrador y control de calidad por peso; se quitan `Para` y el túnel TCP |
+| 2026-12-26 | Versión 6: modo administrador sin instalar |
+| 2026-12-26 | Versión 5 (no publicada): modo administrador y control de calidad por peso; se quitan `Para` y el túnel TCP |
 | 2026-12-26 | Versión 4 (no publicada): `Para`, túnel TCP, latencia, elegir pantalla, altura y calidad, y acciones |
 | 2026-12-26 | Fase 2: directorio, relés, llave recordada y registro general de Windows |

@@ -7,14 +7,15 @@ use crate::{
 };
 use equipo::{
     administrador,
+    permiso::{self, FalloPermiso},
     registro::{self, Anotacion},
-    servicio::{self, Administrador, FalloCuenta, TUBO},
+    servicio::{self, Administrador, FalloCuenta, TUBO, Vigilado},
 };
 use nucleo::mensajes::{
     Control, Cuadro, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Secreto, codificar, decodificar,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::{future::Future, time::Duration};
+use std::{future::Future, sync::OnceLock, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::windows::named_pipe::{ClientOptions, NamedPipeClient, NamedPipeServer},
@@ -88,6 +89,51 @@ pub fn ser_servicio() {
     });
 }
 
+/// App a la que sirve este servicio temporal.
+static APP: OnceLock<u32> = OnceLock::new();
+
+/// `MiRemoto.exe --servicio-temporal …`: atiende un solo pedido y termina.
+pub fn ser_servicio_temporal(app: Option<String>) {
+    let Some(app) = app.and_then(|a| a.parse().ok()) else {
+        return;
+    };
+    let _ = APP.set(app);
+    let _ = servicio::correr(|| {
+        let (Ok(motor), Some(app)) = (Runtime::new(), APP.get()) else {
+            return;
+        };
+        motor.block_on(async {
+            tokio::select! {
+                () = atender_uno(*app) => {}
+                () = servicio::parada() => {}
+            }
+        });
+        motor.shutdown_timeout(Duration::from_secs(1));
+    });
+}
+
+async fn atender_uno(app: u32) {
+    let Some(vigilada) = Vigilado::nuevo(app) else {
+        return;
+    };
+    let Ok(mut tubo) = servicio::crear_tubo(&permiso::tubo(app), true) else {
+        return;
+    };
+    let esperar = timeout(Duration::from_secs(60), esperar_a(&tubo, app));
+    if !matches!(esperar.await, Ok(true)) {
+        return;
+    }
+    let resultado = resolver(&mut tubo, Some(app)).await;
+    let ayudante = resultado
+        .as_ref()
+        .ok()
+        .and_then(|(_, proceso)| Vigilado::nuevo(*proceso));
+    responder(tubo, resultado).await;
+    while vigilada.sigue() && ayudante.as_ref().is_some_and(Vigilado::sigue) {
+        sleep(Duration::from_secs(1)).await;
+    }
+}
+
 /// De uno en uno.
 async fn atender_pedidos() {
     let mut siguiente = servicio::crear_tubo(TUBO, true);
@@ -103,26 +149,35 @@ async fn atender_pedidos() {
         if !conectado {
             continue;
         }
-        let respuesta = match resolver(&mut tubo).await {
-            Ok((tubo, proceso)) => Respuesta::Listo { tubo, proceso },
-            Err(estado) => {
-                sleep(Duration::from_secs(2)).await;
-                Respuesta::No(estado)
-            }
-        };
-        let _ = timeout(Duration::from_secs(2), async {
-            escribir(&mut tubo, &respuesta, MAXIMO_CONTROL).await;
-            // Espera a que la app lo lea y cuelgue.
-            let _ = tubo.read_u8().await;
-        })
-        .await;
+        let resultado = resolver(&mut tubo, None).await;
+        responder(tubo, resultado).await;
     }
 }
 
-/// Comprueba quién llama y la cuenta, lo anota y abre el ayudante.
-async fn resolver(tubo: &mut NamedPipeServer) -> Result<(String, u32), EstadoAdmin> {
+async fn responder(mut tubo: NamedPipeServer, resultado: Result<(String, u32), EstadoAdmin>) {
+    let respuesta = match resultado {
+        Ok((tubo, proceso)) => Respuesta::Listo { tubo, proceso },
+        Err(estado) => {
+            sleep(Duration::from_secs(2)).await;
+            Respuesta::No(estado)
+        }
+    };
+    let _ = timeout(Duration::from_secs(2), async {
+        escribir(&mut tubo, &respuesta, MAXIMO_CONTROL).await;
+        // Espera a que la app lo lea y cuelgue.
+        let _ = tubo.read_u8().await;
+    })
+    .await;
+}
+
+/// Comprueba quién llama y la cuenta, lo anota y abre el ayudante. El servicio
+/// temporal solo sirve a `app`; el instalado, al programa instalado.
+async fn resolver(
+    tubo: &mut NamedPipeServer,
+    app: Option<u32>,
+) -> Result<(String, u32), EstadoAdmin> {
     let cliente = servicio::cliente(tubo)
-        .filter(|c| c.es_mi_remoto())
+        .filter(|c| app.map_or_else(|| c.es_mi_remoto(), |app| c.proceso == app))
         .ok_or(EstadoAdmin::Fallo)?;
     let Pedido {
         usuario,
@@ -133,12 +188,7 @@ async fn resolver(tubo: &mut NamedPipeServer) -> Result<(String, u32), EstadoAdm
         .ok()
         .flatten()
         .ok_or(EstadoAdmin::Fallo)?;
-    let cuenta: String = usuario
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(200)
-        .collect();
-    let quien: String = quien.chars().take(1500).collect();
+    let cuenta = usuario.clone();
     let resultado = tokio::task::spawn_blocking(move || {
         Administrador::comprobar(&usuario, &clave.0, cliente.sesion)
     })
@@ -153,11 +203,7 @@ async fn resolver(tubo: &mut NamedPipeServer) -> Result<(String, u32), EstadoAdm
         Err(FalloCuenta::Otro) => "Modo administrador: Windows no aceptó la cuenta.",
     };
     // Sin anotación no se activa.
-    registro::anotar(
-        Anotacion::Administrador,
-        &format!("{que}\nCuenta: {cuenta}\n{quien}"),
-    )
-    .map_err(|_| EstadoAdmin::SinRegistro)?;
+    anotar(que, &cuenta, &quien)?;
     let administrador = resultado.map_err(|fallo| match fallo {
         FalloCuenta::ClaveIncorrecta => EstadoAdmin::ClaveIncorrecta,
         FalloCuenta::NoEsAdministrador => EstadoAdmin::NoEsAdministrador,
@@ -174,13 +220,28 @@ async fn resolver(tubo: &mut NamedPipeServer) -> Result<(String, u32), EstadoAdm
     Ok((tubo, proceso))
 }
 
+fn anotar(que: &str, cuenta: &str, quien: &str) -> Result<(), EstadoAdmin> {
+    let cuenta: String = cuenta
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect();
+    let quien: String = quien.chars().take(1500).collect();
+    registro::anotar(
+        Anotacion::Administrador,
+        &format!("{que}\nCuenta: {cuenta}\n{quien}"),
+    )
+    .map_err(|_| EstadoAdmin::SinRegistro)
+}
+
 // ---------- El ayudante ----------
 
 /// `MiRemoto.exe --ayudante …`: lo abre solo el servicio.
 pub fn ser_ayudante(argumentos: impl Iterator<Item = String>) {
     let Ok(motor) = Runtime::new() else { return };
     motor.block_on(async {
-        let Some((tubo, proceso, administrador)) = servicio::ser_ayudante(argumentos) else {
+        let Some((tubo, proceso, vigilado, administrador)) = servicio::ser_ayudante(argumentos)
+        else {
             return;
         };
         let esperar = timeout(Duration::from_secs(15), esperar_a(&tubo, proceso));
@@ -189,7 +250,7 @@ pub fn ser_ayudante(argumentos: impl Iterator<Item = String>) {
         }
         // Si se para el servicio, por ejemplo al desinstalar, esto termina.
         let vigilar = async {
-            while servicio::proceso().is_some() {
+            while vigilado.sigue() {
                 sleep(Duration::from_secs(2)).await;
             }
         };
@@ -272,23 +333,29 @@ async fn servir<F: Future<Output = Option<String>>>(
 /// Conexión con un ayudante ya comprobado.
 pub struct Ayudante(NamedPipeClient);
 
-/// Pide el modo administrador al servicio de este PC.
+/// Pide el modo administrador al servicio de este PC. Sin instalar, antes hay
+/// que encender uno temporal: `avisar` sale cuando Windows va a preguntar.
 pub async fn pedir(
     usuario: String,
     clave: Secreto,
     quien: String,
+    avisar: impl FnOnce(),
 ) -> Result<Ayudante, EstadoAdmin> {
-    if !administrador::instalada() {
-        return Err(EstadoAdmin::SinServicio);
-    }
-    let proceso = servicio::proceso().ok_or(EstadoAdmin::SinServicio)?;
+    let (proceso, tubo) = if administrador::instalada() {
+        let proceso = servicio::proceso().ok_or(EstadoAdmin::SinServicio)?;
+        (proceso, TUBO.to_owned())
+    } else {
+        avisar();
+        let proceso = encender(&usuario, &clave, &quien).await?;
+        (proceso, permiso::tubo(std::process::id()))
+    };
     let pedido = Pedido {
         usuario,
         clave,
         quien,
     };
     let preguntar = async {
-        let mut tubo = llamar(TUBO, proceso).await?;
+        let mut tubo = llamar(&tubo, proceso).await?;
         escribir(&mut tubo, &pedido, MAXIMO_CONTROL).await?;
         leer::<Respuesta>(&mut tubo, MAXIMO_CONTROL).await
     };
@@ -300,6 +367,37 @@ pub async fn pedir(
         Ok(Some(Respuesta::No(estado))) => Err(estado),
         _ => Err(EstadoAdmin::Fallo),
     }
+}
+
+/// Enciende el servicio temporal, si la persona acepta. Los fallos se anotan
+/// aquí; si sale bien, lo anota el servicio.
+async fn encender(usuario: &str, clave: &Secreto, quien: &str) -> Result<u32, EstadoAdmin> {
+    let (cuenta, clave) = (usuario.to_owned(), clave.clone());
+    let resultado = tokio::task::spawn_blocking(move || permiso::pedir(&cuenta, &clave.0))
+        .await
+        .unwrap_or(Err(FalloPermiso::Otro));
+    let (que, estado) = match resultado {
+        Ok(proceso) => return Ok(proceso),
+        Err(FalloPermiso::ClaveIncorrecta) => (
+            "Modo administrador: cuenta o contraseña incorrecta.",
+            EstadoAdmin::ClaveIncorrecta,
+        ),
+        Err(FalloPermiso::NoEsAdministrador) => (
+            "Modo administrador: la cuenta no es de administrador.",
+            EstadoAdmin::NoEsAdministrador,
+        ),
+        Err(FalloPermiso::Rechazado) => (
+            "Modo administrador: la persona no aceptó el permiso.",
+            EstadoAdmin::Rechazado,
+        ),
+        Err(FalloPermiso::Otro) => (
+            "Modo administrador: Windows no lo permitió.",
+            EstadoAdmin::Fallo,
+        ),
+    };
+    sleep(Duration::from_secs(2)).await;
+    anotar(que, usuario, quien)?;
+    Err(estado)
 }
 
 /// Abre un tubo y comprueba que lo atiende el proceso esperado.
@@ -404,12 +502,5 @@ mod tests {
         let nombre = format!(r"\\.\pipe\MiRemoto.PruebaOtro.{}", std::process::id());
         let _tubo = servicio::crear_tubo(&nombre, true).unwrap();
         assert!(llamar(&nombre, 4).await.is_none());
-    }
-
-    #[tokio::test]
-    async fn sin_instalar_lo_dice() {
-        let clave = Secreto("x".into());
-        let fallo = pedir("x".into(), clave, String::new()).await.err();
-        assert_eq!(fallo, Some(EstadoAdmin::SinServicio));
     }
 }
