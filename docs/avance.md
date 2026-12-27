@@ -309,6 +309,7 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 ### Comprobado en el PC de Fabio
 - Los atajos, con teclas reales, al entrar y al salir de pantalla completa.
 - 0.9 con 0.8 en los dos sentidos.
+- **Se actualizó sola de verdad** de la 0.9.0 a la 0.9.1, puesta con `.msi`: sin preguntar nada, 14 segundos desde que empezó el instalador hasta que la app volvió a abrirse. Conservó el número y los datos.
 - Pruebas automáticas: una novedad con la firma mala, cambiada o de otra llave no se acepta.
 
 ### Límites
