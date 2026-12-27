@@ -1,6 +1,6 @@
 # Pendientes y seguridad
 
-Revisión completa del 2026-12-27, sobre la versión 0.9.3. Está escrita para leerla sin saber programar.
+Revisión completa del 2026-12-27, sobre la versión 0.9.3, y puesta al día con la 0.9.4. Está escrita para leerla sin saber programar.
 
 **Cómo leer la gravedad**
 - **Alto:** hay que cerrarlo antes de repartir la app.
@@ -45,17 +45,19 @@ Cuatro (el freno, el segundo usuario, los topes y el número anunciado) se proba
 
 ### Medio
 
-**4. El directorio de Cloudflare no tiene todavía los topes nuevos**
-- **Qué es:** la corrección está hecha y probada aquí, pero el servicio en internet sigue con los de antes.
-- **Qué haría yo:** publicarla en Cloudflare antes de instalar en muchos PC. Es una sola orden y no toca los equipos.
+**4. El directorio nuevo no está publicado en Cloudflare**
+- **Qué es:** los topes nuevos y la línea abierta (punto 5) están hechos y probados aquí, pero el servicio en internet sigue con lo de antes. La 0.9.4 funciona con los dos.
+- **Qué haría yo:** publicarlo antes de instalar en muchos PC. Es una sola orden y no toca los equipos.
 
-**5. El plan gratuito de Cloudflare se queda corto para una empresa**
-- **Qué es:** cada PC encendido avisa una vez por minuto. El plan gratuito admite 100 000 avisos al día: unos **69 PC encendidos las 24 horas**, o unos **200 en horario de 8 horas**. Al pasarse, los equipos salen como desconectados y no se puede entrar por el número hasta el día siguiente.
-- **Qué haría yo:** pasar al plan de pago (5 dólares al mes) si se va a instalar en más de 50 PC. Con 100 PC siempre encendidos serían unos 6 dólares al mes. Límites y precios vistos el 2026-12-27 en la [página de Cloudflare](https://developers.cloudflare.com/durable-objects/platform/pricing).
+**5. Cuántos PC aguanta el plan gratuito de Cloudflare**
+- **Qué es:** hasta la 0.9.3, cada PC avisa una vez por minuto y caben unos 69 encendidos siempre. Desde la 0.9.4 deja una línea abierta y caben **unos 400**. Al pasarse, no se puede entrar por el número hasta el día siguiente.
+- **Lo que no se sabe:** Cloudflare no aclara cómo cuenta las señales en el plan gratuito. Los 400 son con la cuenta peor.
+- **Precio de la mejora:** un PC al que se le va la luz puede salir «En línea» hasta 13 minutos. Fabio lo aceptó el 2026-12-27.
+- **Qué haría yo:** poner la 0.9.4 o más en todos y mirar el gasto en el panel de Cloudflare la primera semana. El plan de pago son 5 dólares al mes. Límites vistos el 2026-12-27 en la [página de Cloudflare](https://developers.cloudflare.com/durable-objects/platform/pricing).
 
 **6. Se usan los relés públicos de iroh**
 - **Qué es:** cuando dos equipos no logran unirse directo, el tráfico pasa por servidores de otra empresa. Va cifrado y no pueden leerlo, pero pueden ir lentos o fallar, y nadie garantiza el servicio.
-- **Qué haría yo:** montar un relé propio si la empresa va a depender de esto. La app ya deja ponerlo en Ajustes.
+- **Qué haría yo:** montar un relé propio si la empresa va a depender de esto. La app ya deja ponerlo en Ajustes, y los pasos están en [rele-propio.md](rele-propio.md).
 
 **7. Si nadie ha iniciado sesión en Windows, el PC no contesta**
 - **Qué es:** tras un reinicio, no se puede entrar hasta que alguien escriba su contraseña de Windows. Con el PC bloqueado sí se puede.
@@ -122,7 +124,7 @@ Cuatro (el freno, el segundo usuario, los topes y el número anunciado) se proba
 **Antes de repartirla en la empresa:**
 1. El certificado de firma (punto 1).
 2. La copia de la llave (punto 3).
-3. Poner al día el directorio (punto 4) y, con más de 50 PC, su plan de pago (punto 5).
+3. Publicar el directorio nuevo (punto 4) y mirar su gasto (punto 5).
 4. Verificación en dos pasos en GitHub y en Cloudflare.
 
 Lo demás puede esperar a una versión posterior.

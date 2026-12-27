@@ -353,3 +353,25 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 ### Pendiente
 - Publicar en Cloudflare los topes nuevos del directorio, cuando Fabio lo apruebe.
 - La lista de pruebas entre dos PC, las capturas del manual y el certificado de firma.
+
+## Directorio para 300 equipos
+**Estado:** programado y probado el 2026-12-27, versión 0.9.4. **Sin desplegar en Cloudflare y sin publicar.**
+
+### Hecho
+- Cada PC deja una línea abierta (WebSocket) en vez de avisar cada minuto, y el directorio duerme mientras no pasa nada.
+- «Tus equipos» cambia solo en cuanto un PC entra o sale.
+- Tras un corte, cada PC espera un tiempo al azar que crece con cada fallo, hasta 5 minutos.
+- Si la red no deja abrir la línea, o el directorio es el de antes, se usa el aviso de siempre.
+- Guía del relé propio en [rele-propio.md](rele-propio.md).
+
+### Comprobado en el PC de Fabio, con el motor de Cloudflare
+- 300 equipos simulados: entran todos a la vez en 0,7 segundos. Un minuto quietos, y el directorio no trabajó ni una vez.
+- Tras cortar el directorio, volvieron los 300 en 25 segundos, repartidos.
+- El directorio se durmió y despertó sin perder ninguna línea.
+- Corte de luz, con el reloj acelerado: se nota a los 8,3 minutos.
+- Dos copias de la app: al matar una, la otra lo vio en menos de una décima. También 0.9.4 con 0.9.3, en los dos sentidos.
+
+### Pendiente
+- Desplegar en Cloudflare, cuando Fabio lo apruebe, y mirar el gasto real unos días.
+- Un equipo con la 0.9.3 que se apaga puede tardar hasta 8 minutos en salir «Desconectado» en uno con la 0.9.4.
+- Probar el relé propio, cuando haya servidor.
