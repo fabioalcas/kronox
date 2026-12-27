@@ -65,8 +65,8 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "MiRemoto"; Flags: deletevalue; Tasks: not arranque
 
 [Run]
-; Registro propio en el Visor de eventos, servicio del modo administrador y, si se eligió, la regla del firewall.
-Filename: "{app}\MiRemoto.exe"; Parameters: "--administrador instalar"; StatusMsg: "Preparando el registro de conexiones..."; Flags: runhidden; Tasks: not red and not redsigue
+; Registro propio en el Visor de eventos, servicio del modo administrador y reglas del firewall: la de conexión directa siempre, y la de la red local si se eligió.
+Filename: "{app}\MiRemoto.exe"; Parameters: "--administrador instalar"; StatusMsg: "Preparando el registro y el firewall..."; Flags: runhidden; Tasks: not red and not redsigue
 Filename: "{app}\MiRemoto.exe"; Parameters: "--administrador instalar-con-red"; StatusMsg: "Preparando el registro y el firewall..."; Flags: runhidden; Tasks: red or redsigue
 ; La app se abre con los permisos normales de la persona, no como administrador.
 Filename: "{app}\MiRemoto.exe"; Description: "Abrir KRONOX"; Flags: postinstall nowait skipifsilent runasoriginaluser
@@ -135,5 +135,5 @@ begin
 end;
 
 [UninstallRun]
-; Cierra la app y quita su servicio, la regla del firewall y el acceso desatendido. El registro de conexiones se conserva.
+; Cierra la app y quita su servicio, las reglas del firewall y el acceso desatendido. El registro de conexiones se conserva.
 Filename: "{app}\MiRemoto.exe"; Parameters: "--administrador desinstalar"; Flags: runhidden; RunOnceId: "Desinstalar"

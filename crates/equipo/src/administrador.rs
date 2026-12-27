@@ -129,9 +129,11 @@ pub fn hacer(tarea: Tarea) -> Resultado<()> {
         Tarea::DesactivarDesatendido => desatendido(false),
         Tarea::Instalar => crear_registro()
             .and_then(|()| cerrar_red_local())
+            .map(|()| permitir_directas())
             .and_then(|()| completar()),
         Tarea::InstalarConRed => crear_registro()
             .and_then(|()| abrir_red_local())
+            .map(|()| permitir_directas())
             .and_then(|()| completar()),
         Tarea::PararServicio => {
             bandeja::cerrar_la_otra();
@@ -302,6 +304,31 @@ fn abrir_red_local() -> Resultado<()> {
         &format!("program={programa}"),
     ])?;
     escribir_texto(AJUSTES, "Programa", &programa, REG_SZ)
+}
+
+/// Deja que el otro equipo llegue directo por internet, sin relé. Lo aprobó
+/// Fabio el 2026-12-27: solo este programa y solo UDP, sin tocar el router.
+/// Quien llega sin haber pasado antes por el relé no recibe respuesta: ver
+/// `atender` en la crate `red`. Sin la regla se funciona igual, por el relé,
+/// así que un fallo no impide instalar.
+fn permitir_directas() {
+    let regla = ruta().and_then(|programa| {
+        netsh(&[
+            "add",
+            "rule",
+            "name=KRONOX (directa)",
+            "description=Conexiones directas de KRONOX por internet",
+            "dir=in",
+            "action=allow",
+            "protocol=udp",
+            "profile=any",
+            "edge=no",
+            &format!("program={}", programa.display()),
+        ])
+    });
+    if regla.is_err() {
+        eprintln!("No se pudo crear la regla del firewall.");
+    }
 }
 
 fn cerrar_red_local() -> Resultado<()> {

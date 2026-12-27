@@ -84,6 +84,26 @@ jobs:
             choco install innosetup --version 6.7.3 -y --no-progress
           }
           ./instalador/armar.ps1
+      # Máquina desechable: aquí sí se puede instalar de verdad.
+      - name: Instalar, mirar la regla del firewall y desinstalar
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Resolve-Path target/entregables/KRONOX.msi).Path
+          function Reglas {
+            Get-NetFirewallApplicationFilter |
+              Where-Object Program -Like '*\Mi Remoto\MiRemoto.exe' | Get-NetFirewallRule
+          }
+          $p = Start-Process msiexec "/i `"$msi`" /qn /norestart" -Wait -PassThru
+          if ($p.ExitCode -notin 0, 3010) { throw "msiexec: $($p.ExitCode)" }
+          $reglas = @(Reglas)
+          $reglas | Format-List DisplayName, Direction, Action, Enabled, Profile
+          if ($reglas.Count -ne 1) { throw "Se esperaba una regla y hay $($reglas.Count)" }
+          $puertos = $reglas[0] | Get-NetFirewallPortFilter
+          if ($puertos.Protocol -ne 'UDP') { throw "La regla no es solo UDP: $($puertos.Protocol)" }
+          if ("$($reglas[0].Direction) $($reglas[0].Action)" -ne 'Inbound Allow') { throw 'La regla no permite la entrada' }
+          $p = Start-Process msiexec "/x `"$msi`" /qn /norestart" -Wait -PassThru
+          if ($p.ExitCode -notin 0, 3010) { throw "msiexec al quitar: $($p.ExitCode)" }
+          if (@(Reglas).Count) { throw 'Al desinstalar quedó la regla' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: MiRemoto

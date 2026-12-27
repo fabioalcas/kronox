@@ -88,7 +88,9 @@ msiexec /i \\servidor\programas\KRONOX-0.8.0.msi /qn /norestart
 | --- | --- | --- |
 | `ARRANQUE` | 1 | Con 0 no se abre al iniciar sesión |
 | `ICONO` | 1 | Con 0 no pone el acceso directo en el escritorio |
-| `RED` | como estaba; la primera vez, no | Con 1 permite entrar por la dirección del equipo en la red local o Tailscale, y crea la regla del firewall |
+| `RED` | como estaba; la primera vez, no | Con 1 permite entrar por la dirección del equipo en la red local o Tailscale, y crea su regla del firewall |
+
+Siempre crea otra regla, «KRONOX (directa)»: entrada UDP solo para este programa, para que dos equipos se unan sin relé. Se quita al desinstalar.
 
 Ejemplo: `msiexec /i KRONOX-0.8.0.msi /qn RED=1`. Al actualizar, `RED` queda como estaba; las otras dos hay que repetirlas. Con `RED=0` se quita. En una directiva no se pueden escribir: usa un script de inicio del equipo con esa orden, o un archivo de transformación (`.mst`).
 
