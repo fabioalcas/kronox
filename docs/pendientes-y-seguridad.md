@@ -1,6 +1,6 @@
 # Pendientes y seguridad
 
-Revisión completa del 2026-12-27, sobre la versión 0.9.3, y puesta al día con la 0.9.7, ya con el nombre KRONOX. Está escrita para leerla sin saber programar.
+Revisión completa del 2026-12-27, sobre la versión 0.9.3, y puesta al día con la 0.9.8, ya con el nombre KRONOX. Está escrita para leerla sin saber programar.
 
 **Cómo leer la gravedad**
 - **Alto:** hay que cerrarlo antes de repartir la app.
@@ -28,15 +28,15 @@ Cuatro (el freno, el segundo usuario, los topes y el número anunciado) se proba
 - **Qué es:** Windows y los antivirus no saben quién lo hizo. Pueden mostrar un aviso azul o borrarlo.
 - **Qué haría yo:** comprar un certificado de firma de código a nombre de la empresa y firmar el `.exe`, el `.msi` y el instalador. Hasta entonces, no publicar.
 
-**2. Falta probar esta versión entre dos PC de verdad**
-- **Qué es:** casi todo se probó con dos copias en un mismo PC. Eso no enseña todo.
+**2. Falta terminar las pruebas entre dos PC de verdad**
+- **Qué es:** la conexión directa ya está probada. Casi todo lo demás se probó con dos copias en un mismo PC, y eso no enseña todo.
 - **Qué haría yo:** hacer las siete pruebas de [pruebas-dos-pc.md](pruebas-dos-pc.md) antes de la 1.0.
 
-**2 bis. Entre dos casas se quedó en el relé** (prueba real del 2026-12-27)
-- **Qué pasó:** 2221 ms de retraso, y la actualización al 34 % en 2 minutos. Puente, con el mismo PC, iba directo a 6 ms.
-- **Corregido en la 0.9.6:** enviar archivos ya no ahoga el ratón. Por el mismo relé, el retraso durante un envío bajó de 2106 a 183 ms. La cinta dice por dónde va.
-- **0.9.7:** al instalar, KRONOX se da un permiso de entrada en el firewall de Windows, solo UDP y solo para su programa. Fabio lo aprobó el 2026-12-27. No abre nada en el router. A un desconocido que llame directo desde internet no se le contesta.
-- **Falta:** comprobar con el PC real que ya va directo. La causa se reprodujo solo en una simulación.
+**2 bis. Conexión directa entre dos provincias** ✅ Resuelto
+- **Confirmado por Fabio el 2026-12-27** con la 0.9.7 instalada en los dos PC: **8 ms · Directa (Internet)**. Antes iba por el relé, con 2221 ms.
+- **Qué faltaba:** un permiso de entrada en el firewall de Windows, solo UDP y solo para KRONOX. Lo pone el instalador. No abre nada en el router, y a un desconocido que llame directo desde internet no se le contesta.
+- **Ojo:** sin instalar no hay ese permiso, y puede quedarse «Por relé». También si una de las redes no deja pasar UDP.
+- Desde la 0.9.6, enviar archivos ya no ahoga el ratón, tampoco por el relé.
 
 **3. La llave que firma las actualizaciones está en un solo PC**
 - **Qué es:** sin ella, los equipos instalados no aceptan más versiones. Si ese disco se daña, habría que reinstalar a mano en todos. Copiar el archivo no sirve: Windows lo cifró solo para el usuario de ese PC.
@@ -74,7 +74,9 @@ Cuatro (el freno, el segundo usuario, los topes y el número anunciado) se proba
 | Tras un corte, el primer reintento puede decir que el equipo ya tiene una conexión, durante unos 10 segundos | Dejarlo: se vuelve a intentar |
 | Los equipos con la 0.9.1 o anterior siguen cambiando la resolución al conectar | Se arregla al actualizarlos |
 | Un número registrado no se borra nunca del directorio, aunque el PC ya no exista | Limpiar los que lleven más de un año sin usarse |
-| Quedan archivos sobrantes del instalador (unos 32 MB) | Borrarlos en una versión posterior |
+| ✅ Quedaban archivos sobrantes al actualizarse sola (unos 32 MB) | Resuelto en la 0.9.8: el servicio los borra al terminar. Deja solo el informe, de unos 35 KB |
+| ✅ La barra de tareas podía enseñar el icono viejo | Corregido en la 0.9.8. Falta que Fabio lo vea en su PC |
+| La página pública de descargas aún dice «Mi Remoto» | La nueva está lista en `descargas-publicas/`. Ponerla junto con la primera versión que se publique: habla de `KRONOX.exe`, que allí todavía no está |
 | No se midió cuánto tarda el `.msi` con doble clic | Medirlo al instalar la próxima versión |
 | Win + L puede bloquear también el PC propio, aun en pantalla completa | No tiene arreglo: usar Acciones → Bloquear |
 | Las pruebas automáticas de GitHub están apagadas en la cuenta | Esperar a soporte de GitHub. Mientras, se corren en este PC |
@@ -104,7 +106,7 @@ Cuatro (el freno, el segundo usuario, los topes y el número anunciado) se proba
 | «Pedir autorización» | Sin contraseña no se comprueba quién llama ni quién contesta: el nombre es solo lo que dice | **Media** | Aceptar solo si se está hablando con esa persona. No escribir una cuenta de administrador en una sesión que entró así, salvo que se confirme por teléfono |
 | Cuenta de Cloudflare | Quien entre en ella puede apagar el directorio o cambiar a quién apunta un número. Con contraseña, el engaño se descubre; con «Pedir autorización», no | **Media** | Verificación en dos pasos en Cloudflare |
 | Sin instalar | El programa usa permisos normales; con «Entrar como administrador» prepara una copia de sí mismo para que Windows pregunte. Un programa malicioso ya presente podría intentar cambiarla en ese instante | **Baja** | En los PC de la empresa, usar la versión instalada |
-| Archivos recibidos | No llevan la marca de Windows «viene de internet», así que no sale su aviso al abrirlos | **Baja** | Copiar solo entre equipos de confianza. Añadir la marca más adelante |
+| Archivos recibidos | Desde la 0.9.8, los que llegan por la ventana de Archivos llevan la marca de Windows «viene de internet». **Los que se pegan con Ctrl + V no:** los escribe el Explorador, que pide la marca pero no la pone (probado con 16 tipos de archivo). Tampoco en discos que no la admiten, como muchas memorias USB | **Baja** | Para programas, usar la ventana de Archivos. Copiar solo entre equipos de confianza |
 | Registro | Al llenarse, Windows borra lo más viejo | **Baja** | Exportarlo cada cierto tiempo si hace falta guardar años |
 | Molestar | Quien sepa el número puede hacer salir preguntas de autorización. Tras cinco rechazos tiene que esperar | **Baja** | Pulsar «Rechazar». No publicar los números |
 | Librerías sin mantenimiento | Siete ya no reciben mejoras. Cinco no van en el programa de Windows. `pin-utils` solo se usa al compilar. `chrono` sí va dentro | **Baja** | No hay fallos conocidos. Cambian cuando las actualicen Slint e iroh. Repetir `cargo audit` antes de cada versión |

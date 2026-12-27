@@ -1,6 +1,6 @@
 # Manual de KRONOX
 
-Para la versión 0.9.7. KRONOX sirve para ver y manejar otro PC con Windows desde el tuyo, y para que alguien te ayude en el tuyo.
+Para la versión 0.9.8. KRONOX sirve para ver y manejar otro PC con Windows desde el tuyo, y para que alguien te ayude en el tuyo.
 
 **Palabras que verás**
 - **Tu equipo:** el PC en el que estás sentado.
@@ -288,6 +288,8 @@ Hay tres formas:
 A la izquierda está **Este equipo**. A la derecha, el otro.
 
 `[CAPTURA: 23 ventana de archivos]`
+
+Si abres un programa que recibiste así, Windows puede avisar de que viene de internet. Es normal: ábrelo solo si sabes quién te lo mandó.
 
 ### 7.2 Moverte por las carpetas
 - **Doble clic:** abre una carpeta.

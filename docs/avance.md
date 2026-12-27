@@ -395,6 +395,14 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 - **Camino directo:** con dos routers normales simulados entra en 0,8 s. Con uno que cambia de puerto y sin permiso de entrada en el firewall, se queda en el relé. Con el permiso, 0,9 s.
 - La cinta dice «Directa (LAN)», «Directa (Internet)» o «Por relé (zona)», y Ajustes, si el internet de ese equipo permite ir directo.
 - Pruebas que salen a internet: `latencia_mientras_se_envia`, `tarda_en_ir_directo` y `sabe_su_direccion_publica`, en `crates/red/tests/internet.rs`.
-- **Pendiente:** repetir la prueba con el PC de la otra provincia, con la 0.9.7 instalada en los dos.
-- **0.9.7:** regla de entrada UDP al instalar. **Sin probar en una instalación de verdad.** Hay una comprobación escrita para GitHub (instala el `.msi`, mira la regla y desinstala), pero las comprobaciones siguen desactivadas en la cuenta.
+- **0.9.7:** regla de entrada UDP al instalar. **Probada por Fabio entre dos provincias: 8 ms, Directa (Internet).** Hay además una comprobación escrita para GitHub (instala el `.msi`, mira la regla y desinstala), pero las comprobaciones siguen desactivadas en la cuenta.
 - Visto de paso, ya pasaba en la 0.9.5: en las copias de prueba, la primera imagen puede tardar varios segundos. Sin investigar.
+
+### 0.9.8: icono y limpieza (2026-12-27)
+- **Barra de tareas:** Slint solo daba el icono pequeño de cada ventana. El grande estaba vacío y Windows usaba el que recordara. Ahora se ponen los dos, en todas las ventanas. El `.ico` ya traía 16, 20, 24, 32, 40, 48, 64, 128 y 256.
+- **Memoria de iconos:** los dos instaladores piden a Windows que la refresque (`ie4uinit.exe -show`). La app lo repite la primera vez que cada persona abre una versión nueva, para las actualizaciones solas y por directiva.
+- **`AppUserModelID`:** no se usa, a propósito. Quien tenga KRONOX anclado vería dos botones hasta volver a anclarlo.
+- **Archivos recibidos:** marca «viene de internet» en la ventana de Archivos. Con Ctrl + V no se logró: el Explorador pide `ZoneIdentifier` y no la escribe, ni con zona 3 ni con 4.
+- **Sobrantes:** el servicio vacía `Actualizar` cuando el vigilante termina. Deja `registro.txt`.
+- **Página pública:** preparada en `descargas-publicas/`, **sin publicar**.
+- **Sin probar:** los instaladores nuevos no se ejecutaron aquí.
