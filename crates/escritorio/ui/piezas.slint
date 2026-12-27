@@ -138,6 +138,15 @@ export struct Equipo {
     en-linea: bool,
     estado: string,
     detalle: string,
+    // Se entra sin escribir la contraseña.
+    emparejado: bool,
+}
+
+// Equipo que puede entrar en este sin contraseña.
+export struct EquipoEmparejado {
+    id: string,
+    nombre: string,
+    detalle: string,
 }
 
 export struct GrupoEquipos {
@@ -151,7 +160,7 @@ export component TarjetaEquipo inherits Pulsable {
     // Qué se eligió en el menú: renombrar, grupo o borrar.
     callback menu(string);
     callback archivos();
-    etiqueta: equipo.nombre + ", " + equipo.estado + ", " + equipo.detalle;
+    etiqueta: equipo.nombre + ", " + equipo.estado + ", " + equipo.detalle + (equipo.emparejado ? ", emparejado" : "");
     horizontal-stretch: 1;
     background: self.encima ? Tema.encima : Tema.tarjeta;
     border-width: 1px;
@@ -187,6 +196,11 @@ export component TarjetaEquipo inherits Pulsable {
                 horizontal-stretch: 1;
                 text: root.equipo.estado;
                 color: Tema.texto;
+                font-size: 14px;
+            }
+            if root.equipo.emparejado: Text {
+                text: "Emparejado";
+                color: Tema.texto-suave;
                 font-size: 14px;
             }
         }

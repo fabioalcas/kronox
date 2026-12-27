@@ -23,7 +23,7 @@ Dos columnas. La descripción completa está en `CLAUDE.md`, en «Interfaz».
 Acceso a este equipo (claves, aprobación, desatendido) y **Por internet**: directorio y relé, cada uno con su botón Guardar.
 
 ## Ventana de la clave
-Sale al conectar si no hay clave guardada: campo, casilla «Guardar la clave», Cancelar y **Entrar**. Debajo, separado por una línea, «Pedir autorización».
+Sale al conectar si el equipo no está emparejado: campo, casilla «Recordar este equipo», Cancelar y **Entrar**. Debajo, separado por una línea, «Pedir autorización».
 
 ## Colores
 La app sigue el tema de Windows.

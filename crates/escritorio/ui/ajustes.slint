@@ -1,5 +1,5 @@
 import { Tema } from "tema.slint";
-import { Boton, Campo, Opcion, Pagina, Parrafo, Tarjeta, Titulo } from "piezas.slint";
+import { Boton, Campo, EquipoEmparejado, Opcion, Pagina, Parrafo, Tarjeta, Titulo } from "piezas.slint";
 
 // Dirección de un servidor, con su botón Guardar.
 component Servidor inherits VerticalLayout {
@@ -56,6 +56,8 @@ export component PantallaAjustes inherits FocusScope {
     callback elegir-preguntar-siempre(bool) -> bool;
     callback administrar(string);
     callback olvidar-claves() -> string;
+    in property <[EquipoEmparejado]> emparejados;
+    callback quitar-emparejado(string);
     property <string> mensaje-olvidar;
     property <string> mensaje-clave;
 
@@ -161,6 +163,41 @@ export component PantallaAjustes inherits FocusScope {
             }
             VerticalLayout {
                 spacing: 8px;
+                Titulo { text: "Equipos emparejados"; }
+                Tarjeta {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 16px;
+                        Parrafo {
+                            text: root.emparejados.length == 0 ? "Ninguno. Aquí verás los equipos que pueden entrar a este sin contraseña." : "Entran a este equipo sin contraseña. Si quitas uno, la próxima vez se la pedirá.";
+                        }
+                        for equipo in root.emparejados: HorizontalLayout {
+                            spacing: 16px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 4px;
+                                Text {
+                                    text: equipo.nombre;
+                                    color: Tema.texto;
+                                    font-size: 14px;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                    accessible-role: text;
+                                }
+                                Parrafo { text: equipo.detalle; }
+                            }
+                            Boton {
+                                text: "Quitar";
+                                etiqueta: "Quitar " + equipo.nombre;
+                                clicked => { root.quitar-emparejado(equipo.id); }
+                            }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
                 Titulo { text: "Cuando alguien se conecte"; }
                 Tarjeta {
                     VerticalLayout {
@@ -174,7 +211,7 @@ export component PantallaAjustes inherits FocusScope {
                         }
                         Opcion {
                             titulo: "Preguntarme siempre";
-                            detalle: "Además de la contraseña, tú aceptas cada conexión. Si no respondes en 30 segundos, se rechaza.";
+                            detalle: "Tú aceptas cada conexión, también las de equipos emparejados. Si no respondes en 30 segundos, se rechaza.";
                             elegida: root.preguntar-siempre;
                             clicked => { if (root.elegir-preguntar-siempre(true)) { root.preguntar-siempre = true; } }
                         }
@@ -183,7 +220,7 @@ export component PantallaAjustes inherits FocusScope {
             }
             VerticalLayout {
                 spacing: 8px;
-                Titulo { text: "Contraseñas guardadas de otros equipos"; }
+                Titulo { text: "Equipos que recuerdas"; }
                 Tarjeta {
                     HorizontalLayout {
                         padding: 16px;
@@ -191,10 +228,10 @@ export component PantallaAjustes inherits FocusScope {
                         Parrafo {
                             horizontal-stretch: 1;
                             vertical-alignment: center;
-                            text: root.mensaje-olvidar != "" ? root.mensaje-olvidar : "Se guardan cifradas en este PC, solo para tu usuario.";
+                            text: root.mensaje-olvidar != "" ? root.mensaje-olvidar : "Entras sin contraseña a los que marcaste con «Recordar este equipo». Se guarda cifrado en este PC.";
                         }
                         Boton {
-                            text: "Olvidar todas";
+                            text: "Olvidar todos";
                             clicked => { root.mensaje-olvidar = root.olvidar-claves(); }
                         }
                     }
@@ -207,7 +244,7 @@ export component PantallaAjustes inherits FocusScope {
                     VerticalLayout {
                         padding: 16px;
                         spacing: 16px;
-                        Parrafo { text: "Lo gestiona un administrador. Permite entrar con la contraseña permanente sin pregunta ni barra. Cada conexión queda en el registro de Windows."; }
+                        Parrafo { text: "Lo gestiona un administrador. Permite entrar con la contraseña permanente, o emparejado con ella, sin pregunta ni barra. Cada conexión queda en el registro de Windows."; }
                         HorizontalLayout {
                             alignment: start;
                             spacing: 16px;

@@ -1,12 +1,12 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Tema } from "tema.slint";
-import { Boton, Campo, Equipo, GrupoEquipos, Pagina, Parrafo, Pulsable, Tarjeta, TarjetaEquipo, Titulo } from "piezas.slint";
+import { Boton, Campo, Equipo, EquipoEmparejado, GrupoEquipos, Pagina, Parrafo, Pulsable, Tarjeta, TarjetaEquipo, Titulo } from "piezas.slint";
 import { IconoAjustes, IconoRefrescar } from "iconos.slint";
 import { PantallaAjustes } from "ajustes.slint";
 import { AvisoEntrada, BarraSesion, VentanaClave, VentanaEquipo, VentanaFallo } from "avisos.slint";
 import { BarraControl, VentanaAdmin } from "sesion.slint";
 
-export { Equipo, GrupoEquipos, AvisoEntrada, BarraSesion, BarraControl, VentanaClave, VentanaEquipo, VentanaFallo, VentanaAdmin }
+export { Equipo, EquipoEmparejado, GrupoEquipos, AvisoEntrada, BarraSesion, BarraControl, VentanaClave, VentanaEquipo, VentanaFallo, VentanaAdmin }
 
 enum Pantalla { principal, ajustes, acerca-de }
 
@@ -230,6 +230,8 @@ export component VentanaPrincipal inherits Window {
     in property <bool> hay-permanente;
     in-out property <bool> preguntar-siempre;
     in property <string> mensaje-admin;
+    in property <[EquipoEmparejado]> emparejados;
+    callback quitar-emparejado(string);
     pure callback copiar-numero() -> bool;
     pure callback copiar-clave() -> bool;
     pure callback copiar-direccion() -> bool;
@@ -403,6 +405,8 @@ export component VentanaPrincipal inherits Window {
         guardar-rele(url) => { root.guardar-rele(url) }
         guardar-directorio(url) => { root.guardar-directorio(url) }
         mensaje-admin: root.mensaje-admin;
+        emparejados: root.emparejados;
+        quitar-emparejado(id) => { root.quitar-emparejado(id); }
         volver => { root.pantalla = Pantalla.principal; }
         acerca-de => { root.pantalla = Pantalla.acerca-de; }
         regenerar => { root.regenerar(); }

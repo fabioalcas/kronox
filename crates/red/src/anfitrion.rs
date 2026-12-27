@@ -89,8 +89,9 @@ pub enum Suceso {
 
 /// Lo que la app decide sobre las visitas.
 pub trait Portero: Send + Sync + 'static {
-    /// Verificadores de la clave temporal y de la permanente.
-    fn verificadores(&self) -> [Verificador; 2];
+    /// Verificadores de la clave temporal, de la permanente y de la llave de
+    /// emparejado de este visitante.
+    fn verificadores(&self, visitante: &Visitante) -> [Verificador; 3];
     /// Demasiados fallos: hay que cambiar la clave temporal.
     fn cambiar_clave(&self);
     fn registrar(&self, visitante: &Visitante, suceso: Suceso);
@@ -107,6 +108,7 @@ pub trait Portero: Send + Sync + 'static {
 
 pub struct SesionAnfitrion {
     pub visitante: Visitante,
+    pub entrada: Entrada,
     pub conexion: Connection,
     pub control: SendStream,
     pub control_llega: RecvStream,
@@ -164,9 +166,10 @@ async fn recibir_llamada(
     )
     .await
     {
-        Ok((visitante, _turno)) => {
+        Ok((visitante, entrada, _turno)) => {
             let sesion = SesionAnfitrion {
                 visitante,
+                entrada,
                 conexion: conexion.clone(),
                 control,
                 control_llega: llega,
@@ -226,7 +229,7 @@ async fn negociar<'t>(
     portero: &impl Portero,
     frenos: &Frenos,
     turnos: &'t Turnos,
-) -> Result<(Visitante, tokio::sync::MutexGuard<'t, ()>), Motivo> {
+) -> Result<(Visitante, Entrada, tokio::sync::MutexGuard<'t, ()>), Motivo> {
     let invalido = |_| Motivo::MensajeInvalido;
     let saludo = timeout(PLAZO_CLAVE, recibir(llega, MAXIMO_NEGOCIACION))
         .await
@@ -260,7 +263,7 @@ async fn negociar<'t>(
 
     let entrada = if let Some(a_pub) = a_pub {
         hay_que_esperar(&frenos.clave)?;
-        let verificadores = portero.verificadores();
+        let verificadores = portero.verificadores(&visitante);
         let prueba = timeout(
             PLAZO_CLAVE,
             examinar(conexion, control, llega, &a_pub, verificadores),
@@ -312,7 +315,7 @@ async fn negociar<'t>(
                 MAXIMO_NEGOCIACION,
             )
             .await;
-            Ok((visitante, turno))
+            Ok((visitante, entrada, turno))
         }
         Decision::Rechazar(motivo) => {
             portero.registrar(&visitante, Suceso::Rechazada(motivo));
@@ -326,28 +329,32 @@ async fn examinar(
     control: &mut SendStream,
     llega: &mut RecvStream,
     a_pub: &[u8],
-    [temporal, permanente]: [Verificador; 2],
+    [temporal, permanente, emparejada]: [Verificador; 3],
 ) -> Result<CualClave, ErrorRed> {
     let azar = |_| ErrorRed::ClaveIncorrecta;
     let (examen_t, reto_t) = Examen::nuevo(temporal).map_err(azar)?;
     let (examen_p, reto_p) = Examen::nuevo(permanente).map_err(azar)?;
+    let (examen_e, reto_e) = Examen::nuevo(emparejada).map_err(azar)?;
     enviar(
         control,
-        &Negociacion::Retos([reto_t, reto_p]),
+        &Negociacion::Retos([reto_t, reto_p, reto_e]),
         MAXIMO_NEGOCIACION,
     )
     .await?;
-    let Negociacion::Pruebas([prueba_t, prueba_p]) = recibir(llega, MAXIMO_NEGOCIACION).await?
+    let Negociacion::Pruebas([prueba_t, prueba_p, prueba_e]) =
+        recibir(llega, MAXIMO_NEGOCIACION).await?
     else {
         return Err(ErrorRed::MensajeInvalido);
     };
     let canal = exportar(conexion)?;
-    // Se comprueban siempre las dos, para no dar pistas con el tiempo.
+    // Se comprueban siempre las tres, para no dar pistas con el tiempo.
     let temporal = examen_t.comprobar(a_pub, &prueba_t, &canal);
     let permanente = examen_p.comprobar(a_pub, &prueba_p, &canal);
-    let (cual, m2) = match (temporal, permanente) {
-        (_, Ok(m2)) => (CualClave::Permanente, m2),
-        (Ok(m2), _) => (CualClave::Temporal, m2),
+    let emparejada = examen_e.comprobar(a_pub, &prueba_e, &canal);
+    let (cual, m2) = match (temporal, permanente, emparejada) {
+        (_, Ok(m2), _) => (CualClave::Permanente, m2),
+        (_, _, Ok(m2)) => (CualClave::Emparejada, m2),
+        (Ok(m2), ..) => (CualClave::Temporal, m2),
         _ => return Err(ErrorRed::ClaveIncorrecta),
     };
     enviar(

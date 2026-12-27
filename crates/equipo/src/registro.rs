@@ -19,6 +19,7 @@ pub enum Anotacion {
     ClaveIncorrecta = 4,
     CambiaDesatendido = 5,
     Administrador = 6,
+    Emparejamiento = 7,
 }
 
 /// Si falla, no debe empezar ninguna sesión.

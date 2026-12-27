@@ -134,13 +134,12 @@
 
 ### Límites
 - Los dos equipos necesitan la misma versión: el protocolo cambió.
-- La resolución elegida cambia el tamaño de la imagen, no la pantalla del otro equipo.
 - Sin instalar y en Soporte rápido, el modo administrador necesita que la persona pulse «Sí» una vez. Windows no deja otra forma correcta.
 - Ctrl + Alt + Supr todavía no se puede enviar.
 - «Archivos» llega en la fase 6.
 
-## Fase 4: un solo programa y app Android
-**Estado:** en curso. Fabio pidió empezar por el programa único.
+## Fase 4: un solo programa
+**Estado:** hecho; falta que Fabio pruebe el botón Instalar. La app Android quedó para el final (fase 8).
 
 ### Hecho
 - Un solo `MiRemoto.exe`: sin instalar es la pantalla de soporte, con el botón «Instalar en este equipo». Instalado, la app completa.
@@ -152,4 +151,32 @@
 
 ### Pendiente
 - Que Fabio pruebe el botón Instalar en un equipo donde nunca estuvo la app.
-- La app Android.
+
+## Fase 5: emparejar y resolución automática
+**Estado:** hecha el 2026-12-26, versión 0.5.0. Falta la prueba en `pc-pruebas`.
+
+### Hecho
+- «Recordar este equipo» al conectar. La próxima vez se entra sin contraseña, con una llave que solo sirve desde ese equipo.
+- «Equipos emparejados» en Ajustes, con un botón para quitar cada uno. Las tarjetas dicen «Emparejado».
+- Las contraseñas que se guardaron con versiones anteriores se usan una vez para emparejar y se borran.
+- Menú «Resolución» en la barra: igual a mi pantalla (lo normal), 1920 × 1080, la original de ese equipo o no cambiar. Se recuerda por equipo. Debajo sigue el tamaño de la imagen, que ya existía.
+- Al terminar o cortarse la conexión, el otro equipo vuelve a su resolución.
+- Cada emparejado, y cada vez que se quita uno, queda en el registro de Windows.
+
+### Comprobado (2026-12-26, dos copias en el mismo PC)
+- Emparejar, volver a entrar sin contraseña, quitarlo, y que la vuelva a pedir.
+- Un emparejado con «Preguntarme siempre»: sale el aviso y se puede rechazar.
+- La llave copiada a otro equipo no sirve (prueba automática).
+- Cambio real en la pantalla de la laptop: de 2560 × 1600 a 2560 × 1440 al elegir esa pantalla, y a 1920 × 1080 desde el menú. El video sigue en cerca de un segundo.
+- Vuelve a 2560 × 1600 al desconectar, a los 14 segundos de matar el programa que controla, y al cerrarse de golpe el que se deja ver.
+
+### Pendiente
+- Probar en `pc-pruebas`: Windows no deja entrar ahí desde este PC para abrir el programa.
+- Pasar una contraseña guardada con la versión anterior a emparejado: sin prueba con datos reales.
+- Desconectar con la pantalla bloqueada: el programa insiste hasta reponer la resolución, pero no se probó.
+
+### Límites
+- Los dos equipos necesitan la versión 0.5.0.
+- La escala (125 %, 150 %) se envía, pero no se cambia: Windows no ofrece una forma oficial.
+- Cambiar la contraseña permanente no quita los emparejados. Ajustes lo recuerda.
+- Sin instalar no se empareja: ahí solo vale la contraseña temporal.

@@ -31,6 +31,7 @@ pub struct Quien {
 /// Cómo quiere entrar.
 #[derive(Clone, Copy)]
 pub enum Credencial<'a> {
+    /// La clave escrita, o la llave de emparejado.
     Clave(&'a str),
     /// Sin clave: la otra persona decide.
     Permiso,
@@ -254,15 +255,16 @@ async fn probar_clave(
         MAXIMO_NEGOCIACION,
     )
     .await?;
-    let Negociacion::Retos([reto_t, reto_p]) = siguiente(llega, PLAZO).await? else {
+    let Negociacion::Retos([reto_t, reto_p, reto_e]) = siguiente(llega, PLAZO).await? else {
         return Err(ErrorRed::MensajeInvalido);
     };
     let canal = exportar(conexion)?;
     let (prueba_t, espera_t) = aspirante.responder(&reto_t, clave, &canal).map_err(mal)?;
     let (prueba_p, espera_p) = aspirante.responder(&reto_p, clave, &canal).map_err(mal)?;
+    let (prueba_e, espera_e) = aspirante.responder(&reto_e, clave, &canal).map_err(mal)?;
     enviar(
         control,
-        &Negociacion::Pruebas([prueba_t, prueba_p]),
+        &Negociacion::Pruebas([prueba_t, prueba_p, prueba_e]),
         MAXIMO_NEGOCIACION,
     )
     .await?;
@@ -272,6 +274,7 @@ async fn probar_clave(
     let espera = match cual {
         CualClave::Temporal => espera_t,
         CualClave::Permanente => espera_p,
+        CualClave::Emparejada => espera_e,
     };
     // El anfitrión también tiene que demostrar que conoce la clave.
     espera.comprobar(&m2).map_err(mal)?;

@@ -19,8 +19,9 @@ const CLAVE: &str = "vpPQFix2Xv";
 struct Prueba(Verificador, Mutex<Vec<Origen>>);
 
 impl Portero for Prueba {
-    fn verificadores(&self) -> [Verificador; 2] {
-        [self.0.clone(), Verificador::imposible().unwrap()]
+    fn verificadores(&self, _: &Visitante) -> [Verificador; 3] {
+        let nadie = Verificador::imposible().unwrap();
+        [self.0.clone(), nadie.clone(), nadie]
     }
     fn cambiar_clave(&self) {}
     fn registrar(&self, _: &Visitante, _: Suceso) {}

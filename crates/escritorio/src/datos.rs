@@ -1,11 +1,13 @@
 //! Lo que la app recuerda, en un archivo que solo este usuario puede leer.
 
 use equipo::secreto;
-use nucleo::{NumeroEquipo, acceso::Verificador};
+use nucleo::{NumeroEquipo, acceso::Verificador, mensajes::Resolucion};
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fs, path::PathBuf};
 
-const VERSION: u8 = 4;
+const VERSION: u8 = 5;
+/// Los que guarda este equipo como mucho.
+const MAXIMO_EMPAREJADOS: usize = 100;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Reciente {
@@ -31,9 +33,27 @@ pub struct Datos {
     /// Dirección del relé propio. Vacío: los públicos.
     pub rele: String,
     pub directorio: String,
-    /// Contraseña temporal y en qué arranque de Windows se creó. Va al final:
-    /// así los datos de la versión 3 se leen añadiendo un «no hay».
+    /// Contraseña temporal y en qué arranque de Windows se creó. Lo nuevo va
+    /// al final: así los datos de la versión 3 en adelante se leen añadiendo
+    /// un «no hay» por cada campo que les falta.
     pub temporal: Option<(u32, String)>,
+    /// Quiénes entran aquí sin la clave.
+    pub emparejados: Vec<Emparejado>,
+    /// Llaves que dieron otros equipos: destino y llave.
+    llaves: Vec<(String, String)>,
+    /// Resolución elegida para cada equipo.
+    resoluciones: Vec<(String, Resolucion)>,
+}
+
+/// Un equipo que puede entrar en este sin la clave.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Emparejado {
+    /// Su llave de iroh: la que le dimos solo le sirve a él.
+    pub equipo: [u8; 32],
+    pub verificador: Verificador,
+    pub nombre: String,
+    /// Última vez que entró, en segundos desde 1970.
+    pub ultima: u64,
 }
 
 /// Directorio con el que viene la app. Se cambia en Ajustes.
@@ -106,6 +126,9 @@ impl From<DatosV2> for Datos {
             rele: String::new(),
             directorio: DIRECTORIO.into(),
             temporal: None,
+            emparejados: vec![],
+            llaves: vec![],
+            resoluciones: vec![],
         }
     }
 }
@@ -168,7 +191,8 @@ impl Datos {
                 let claro = secreto::desproteger(&bytes)?;
                 match claro.split_first() {
                     Some((&VERSION, resto)) => Ok(postcard::from_bytes(resto)?),
-                    Some((&3, resto)) => Ok(postcard::from_bytes(&[resto, &[0]].concat())?),
+                    Some((&4, resto)) => Ok(postcard::from_bytes(&[resto, &[0; 3]].concat())?),
+                    Some((&3, resto)) => Ok(postcard::from_bytes(&[resto, &[0; 4]].concat())?),
                     Some((&2, resto)) => Ok(postcard::from_bytes::<DatosV2>(resto)?.into()),
                     Some((&1, resto)) => {
                         Ok(DatosV2::from(postcard::from_bytes::<DatosV1>(resto)?).into())
@@ -190,6 +214,9 @@ impl Datos {
                     rele: String::new(),
                     directorio: DIRECTORIO.into(),
                     temporal: None,
+                    emparejados: vec![],
+                    llaves: vec![],
+                    resoluciones: vec![],
                 };
                 nuevos.guardar()?;
                 Ok(nuevos)
@@ -247,10 +274,12 @@ impl Datos {
         }
     }
 
-    /// Borra la tarjeta y su clave guardada.
+    /// Borra la tarjeta y todo lo que se recordaba de ese equipo.
     pub fn borrar(&mut self, destino: &str) {
         self.equipos.retain(|e| e.destino != destino);
         self.guardar_clave(destino, None);
+        self.guardar_llave(destino, None);
+        self.resoluciones.retain(|(d, _)| d != destino);
     }
 
     pub fn clave_de(&self, destino: &str) -> Option<String> {
@@ -268,8 +297,55 @@ impl Datos {
         }
     }
 
+    pub fn llave_de(&self, destino: &str) -> Option<String> {
+        self.llaves
+            .iter()
+            .find(|(d, _)| d == destino)
+            .map(|(_, llave)| llave.clone())
+    }
+
+    /// Con `None` la olvida.
+    pub fn guardar_llave(&mut self, destino: &str, llave: Option<&str>) {
+        self.llaves.retain(|(d, _)| d != destino);
+        if let Some(llave) = llave {
+            self.llaves.push((destino.to_owned(), llave.to_owned()));
+        }
+    }
+
+    /// Olvida cómo entrar a los demás equipos.
     pub fn olvidar_claves(&mut self) {
         self.claves.clear();
+        self.llaves.clear();
+    }
+
+    pub fn resolucion_de(&self, destino: &str) -> Resolucion {
+        self.resoluciones
+            .iter()
+            .find(|(d, _)| d == destino)
+            .map_or_else(Resolucion::default, |(_, r)| *r)
+    }
+
+    pub fn guardar_resolucion(&mut self, destino: &str, resolucion: Resolucion) {
+        self.resoluciones.retain(|(d, _)| d != destino);
+        self.resoluciones.push((destino.to_owned(), resolucion));
+    }
+
+    pub fn emparejado(&self, equipo: &[u8; 32]) -> Option<&Emparejado> {
+        self.emparejados.iter().find(|e| e.equipo == *equipo)
+    }
+
+    /// ¿Cabe este equipo? El que ya está solo cambia su llave.
+    pub fn cabe(&self, equipo: &[u8; 32]) -> bool {
+        self.emparejados.len() < MAXIMO_EMPAREJADOS || self.emparejado(equipo).is_some()
+    }
+
+    pub fn emparejar(&mut self, nuevo: Emparejado) {
+        self.desemparejar(&nuevo.equipo);
+        self.emparejados.push(nuevo);
+    }
+
+    pub fn desemparejar(&mut self, equipo: &[u8; 32]) {
+        self.emparejados.retain(|e| e.equipo != *equipo);
     }
 }
 
@@ -285,6 +361,11 @@ pub fn unica() -> Resultado<fs::File> {
         .try_lock()
         .map_err(|_| "Mi Remoto ya está abierto. Búscalo en la barra de tareas.")?;
     Ok(archivo)
+}
+
+/// Llave de emparejado nueva: 32 bytes al azar, en hexadecimal.
+pub fn llave_nueva() -> Resultado<String> {
+    Ok(azar()?.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn azar() -> Resultado<[u8; 32]> {
@@ -353,12 +434,51 @@ mod tests {
     }
 
     #[test]
-    fn lee_los_datos_de_la_version_tres() {
-        let mut bytes = postcard::to_stdvec(&datos()).unwrap();
-        assert_eq!(bytes.pop(), Some(0)); // La versión 3 no tenía el último campo.
-        let leidos: Datos = postcard::from_bytes(&[&bytes[..], &[0]].concat()).unwrap();
-        assert_eq!((leidos.numero, leidos.temporal), (123_456_789, None));
-        assert_eq!(leidos.equipos.len(), 1);
+    fn lee_los_datos_de_las_versiones_tres_y_cuatro() {
+        let bytes = postcard::to_stdvec(&datos()).unwrap();
+        // A la versión 4 le faltan los tres últimos campos; a la 3, cuatro.
+        for faltan in [3, 4] {
+            let viejos = &bytes[..bytes.len() - faltan];
+            let leidos: Datos = postcard::from_bytes(&[viejos, &vec![0; faltan]].concat()).unwrap();
+            assert_eq!((leidos.numero, leidos.temporal), (123_456_789, None));
+            assert_eq!((leidos.equipos.len(), leidos.emparejados.len()), (1, 0));
+        }
+    }
+
+    #[test]
+    fn empareja_quita_y_recuerda() {
+        let mut datos = datos();
+        let nuevo = |equipo, nombre: &str| Emparejado {
+            equipo: [equipo; 32],
+            verificador: datos.permanente.clone(),
+            nombre: nombre.into(),
+            ultima: 1,
+        };
+        let (uno, otra_vez, dos) = (nuevo(1, "uno"), nuevo(1, "otra vez"), nuevo(2, "dos"));
+        datos.emparejar(uno);
+        datos.emparejar(otra_vez);
+        datos.emparejar(dos.clone());
+        assert_eq!(datos.emparejados.len(), 2);
+        assert_eq!(datos.emparejado(&[1; 32]).unwrap().nombre, "otra vez");
+        datos.desemparejar(&[1; 32]);
+        assert!(datos.emparejado(&[1; 32]).is_none());
+        for i in 0..99 {
+            let equipo = [100 + i; 32];
+            datos.emparejar(Emparejado {
+                equipo,
+                ..dos.clone()
+            });
+        }
+        assert!(!datos.cabe(&[1; 32]) && datos.cabe(&[2; 32]));
+
+        assert_eq!(datos.resolucion_de("a"), Resolucion::Igual);
+        datos.guardar_llave("a", Some("llave"));
+        datos.guardar_resolucion("a", Resolucion::NoCambiar);
+        assert_eq!(datos.llave_de("a").as_deref(), Some("llave"));
+        assert_eq!(datos.resolucion_de("a"), Resolucion::NoCambiar);
+        datos.borrar("a");
+        assert_eq!(datos.llave_de("a"), None);
+        assert_eq!(datos.resolucion_de("a"), Resolucion::Igual);
     }
 
     #[test]

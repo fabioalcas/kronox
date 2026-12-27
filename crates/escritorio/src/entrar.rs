@@ -6,7 +6,7 @@ use crate::{
 };
 use equipo::ventana::{Asa, Aviso, sin_boton};
 use nucleo::mensajes::{
-    Control, Cuadro, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Secreto, Tamano,
+    Control, Cuadro, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Resolucion, Secreto, Tamano,
 };
 use red::{ErrorRed, SesionVisor, enviar, recibir};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
@@ -20,6 +20,7 @@ use tokio::sync::{mpsc, oneshot};
 /// Lo que se pulsa en la barra de la sesión.
 pub enum Boton {
     Control(Control),
+    Resolucion(Resolucion),
     Administrador {
         usuario: String,
         clave: Secreto,
@@ -48,6 +49,64 @@ impl Botonera {
         sesion
             .as_ref()
             .is_some_and(|s| s.send(Suceso::Boton(boton)).is_ok())
+    }
+}
+
+/// Cómo empieza la sesión con este equipo.
+pub struct Preferencias {
+    /// Pedirle una llave para no escribir más la clave.
+    pub emparejar: bool,
+    pub resolucion: Resolucion,
+    /// Algo que decir en la barra al entrar.
+    pub nota: &'static str,
+}
+
+/// Lo que hay que guardar de este equipo para la próxima vez.
+pub enum Recuerdo {
+    Llave(String),
+    Resolucion(Resolucion),
+}
+
+/// Las opciones del menú, en su orden.
+pub const RESOLUCIONES: [Resolucion; 4] = [
+    Resolucion::Igual,
+    Resolucion::Fija(Tamano {
+        ancho: 1920,
+        alto: 1080,
+    }),
+    Resolucion::Original,
+    Resolucion::NoCambiar,
+];
+
+fn lugar(resolucion: Resolucion) -> i32 {
+    let lugar = RESOLUCIONES.iter().position(|r| *r == resolucion);
+    lugar.unwrap_or_default() as i32
+}
+
+/// Qué avisar cuando la pantalla no quedó como se pidió.
+fn aviso_resolucion(
+    pedida: Resolucion,
+    monitor: Tamano,
+    quedo: Tamano,
+    bien: bool,
+) -> Option<String> {
+    let texto = |t: Tamano| format!("{} × {}", t.ancho, t.alto);
+    match pedida {
+        Resolucion::Igual if bien && quedo != monitor => Some(format!(
+            "Ese equipo no admite {}. Quedó en {}.",
+            texto(monitor),
+            texto(quedo)
+        )),
+        Resolucion::Fija(t) if !bien => Some(format!(
+            "Ese equipo no admite {}. Sigue en {}.",
+            texto(t),
+            texto(quedo)
+        )),
+        _ if !bien => Some(format!(
+            "No se pudo cambiar la resolución. Sigue en {}.",
+            texto(quedo)
+        )),
+        _ => None,
     }
 }
 
@@ -154,9 +213,10 @@ impl Barra<'_> {
 }
 
 /// Muestra la barra y dice cuál es su ventana en Windows.
-async fn mostrar(barra: &Barra<'_>, nombre: &str) -> Option<isize> {
+async fn mostrar(barra: &Barra<'_>, nombre: &str, inicio: &Preferencias) -> Option<isize> {
     let (responde, respuesta) = oneshot::channel();
     let nombre = SharedString::from(nombre);
+    let (resolucion, nota) = (lugar(inicio.resolucion), inicio.nota);
     barra.cambiar(move |b| {
         b.set_nombre(nombre);
         b.set_ms(-1);
@@ -164,11 +224,12 @@ async fn mostrar(barra: &Barra<'_>, nombre: &str) -> Option<isize> {
         b.set_pantallas(Default::default());
         b.set_pantalla(0);
         b.set_altura(0);
+        b.set_resolucion(resolucion);
         b.set_calidad(0);
         b.set_completa(false);
         b.set_plegada(false);
         b.set_administrador(false);
-        b.set_aviso(Default::default());
+        b.set_aviso(nota.into());
         let _ = b.show();
         let cual = asa(b.window());
         if let Some(cual) = cual {
@@ -194,6 +255,8 @@ fn rotulos(lista: &[Tamano]) -> Vec<SharedString> {
 pub async fn mirar(
     mut sesion: SesionVisor,
     nombre: &str,
+    inicio: Preferencias,
+    recordar: &(dyn Fn(Recuerdo) + Sync),
     barra: &Weak<BarraControl>,
     admin: &Weak<VentanaAdmin>,
     botonera: &Botonera,
@@ -211,12 +274,27 @@ pub async fn mirar(
     .await
     .map_err(|_| "No se pudo abrir la ventana.".to_owned())?
     .map_err(|e| format!("Este equipo no pudo mostrar el video: {e}"))?;
-    if let Some(cual) = mostrar(&barra, nombre).await {
+    if let Some(cual) = mostrar(&barra, nombre, &inicio).await {
         ventana.poner_barra(cual);
         ventana.enfocar();
     }
 
     let conexion = sesion.conexion.clone();
+    // Resolución pedida y monitor propio.
+    let nada = Tamano { ancho: 0, alto: 0 };
+    let pedida = Mutex::new((inicio.resolucion, nada));
+    let pedir_resolucion = |cual: Resolucion| {
+        let mio = ventana.monitor().map(|(ancho, alto, escala)| {
+            abrir(&pedida).1 = Tamano { ancho, alto };
+            Control::MiMonitor {
+                ancho,
+                alto,
+                escala,
+            }
+        });
+        abrir(&pedida).0 = cual;
+        mio.into_iter().chain([Control::Resolucion(cual)])
+    };
     let latencia = Mutex::new(Latencia::default());
     let ver = async {
         let Ok(mut video) = conexion.accept_uni().await else {
@@ -231,6 +309,15 @@ pub async fn mirar(
         segundo.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let (mut marca, mut dibujados, mut plegada) = (0u32, 0, false);
         let mut desde = Instant::now();
+        let emparejar = inicio.emparejar.then_some(Control::Emparejar);
+        let primeros: Vec<_> = emparejar
+            .into_iter()
+            .chain(pedir_resolucion(inicio.resolucion))
+            .collect();
+        for control in primeros {
+            // Si se cortó, lo notan los de abajo.
+            let _ = enviar(&mut sesion.control, &control, MAXIMO_CONTROL).await;
+        }
         loop {
             let suceso = tokio::select! {
                 suceso = avisos.recv() => match suceso {
@@ -280,6 +367,14 @@ pub async fn mirar(
                     ventana.enfocar();
                     match boton {
                         Boton::Control(control) => control,
+                        Boton::Resolucion(cual) => {
+                            recordar(Recuerdo::Resolucion(cual));
+                            let pedidos: Vec<_> = pedir_resolucion(cual).collect();
+                            for control in pedidos {
+                                let _ = enviar(&mut sesion.control, &control, MAXIMO_CONTROL).await;
+                            }
+                            continue;
+                        }
                         Boton::Plegar => {
                             ventana.plegar(!plegada);
                             continue;
@@ -322,6 +417,23 @@ pub async fn mirar(
                         b.set_pantalla(elegida.into());
                     });
                 }
+                Ok(Control::Emparejado(llave)) => {
+                    let aviso = match llave {
+                        Some(Secreto(llave)) => {
+                            recordar(Recuerdo::Llave(llave));
+                            "Equipo emparejado: la próxima vez entras sin contraseña."
+                        }
+                        None => "Ese equipo no se pudo emparejar.",
+                    };
+                    barra.cambiar(move |b| b.set_aviso(aviso.into()));
+                }
+                Ok(Control::ResolucionPuesta { ancho, alto, bien }) => {
+                    let (pedida, monitor) = *abrir(&pedida);
+                    let quedo = Tamano { ancho, alto };
+                    if let Some(aviso) = aviso_resolucion(pedida, monitor, quedo, bien) {
+                        barra.cambiar(move |b| b.set_aviso(aviso.into()));
+                    }
+                }
                 Ok(Control::EstadoAdministrador(estado)) => barra.administrador(estado),
                 Err(_) => return (Motivo::Normal, detalle),
                 Ok(_) => {}
@@ -360,6 +472,19 @@ fn limpiar_detalle(texto: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn avisa_solo_si_la_pantalla_no_quedo_como_se_pidio() {
+        let t = |ancho, alto| Tamano { ancho, alto };
+        let (mio, otra) = (t(2560, 1600), t(1920, 1200));
+        let aviso = |r, quedo, bien| aviso_resolucion(r, mio, quedo, bien).is_some();
+        assert!(!aviso(Resolucion::Igual, mio, true));
+        assert!(aviso(Resolucion::Igual, otra, true));
+        assert!(aviso(RESOLUCIONES[1], otra, false));
+        assert!(!aviso(RESOLUCIONES[1], t(1920, 1080), true));
+        assert!(!aviso(Resolucion::NoCambiar, otra, true));
+        assert!(aviso(Resolucion::Original, otra, false));
+    }
 
     #[test]
     fn promedia_las_ultimas_cinco() {

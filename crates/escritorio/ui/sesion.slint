@@ -52,6 +52,9 @@ export component BarraControl inherits Window {
     in property <[string]> pantallas;
     in property <int> pantalla;
     in property <int> altura;
+    // 0 igual a la mía, 1 1920 × 1080, 2 la original, 3 no cambiar.
+    in property <int> resolucion;
+    callback elegir-resolucion(int);
     in property <int> calidad;
     in property <bool> completa;
     in property <bool> plegada;
@@ -172,21 +175,27 @@ export component BarraControl inherits Window {
             Rectangle {
                 horizontal-stretch: 0;
                 BotonBarra {
-                    text: root.altura == 0 ? "Original" : root.altura + "p";
-                    etiqueta: "Resolución: " + self.text;
+                    text: "Resolución";
                     flecha: true;
                     clicked => { menu-altura.show({ x: 0px, y: 36px }); }
                 }
                 menu-altura := ContextMenuArea {
                     Menu {
+                        for opcion[i] in ["Igual a mi pantalla", "1920 × 1080", "La original de ese equipo", "No cambiar"]: MenuItem {
+                            title: opcion;
+                            checkable: true;
+                            checked: root.resolucion == i;
+                            activated => { root.elegir-resolucion(i); }
+                        }
+                        MenuSeparator { }
                         MenuItem {
-                            title: "Resolución original";
+                            title: "Imagen completa";
                             checkable: true;
                             checked: root.altura == 0;
                             activated => { root.elegir-altura(0); }
                         }
                         for alto in [1440, 1080, 720]: MenuItem {
-                            title: "Hasta " + alto + "p";
+                            title: "Imagen hasta " + alto + "p (gasta menos red)";
                             checkable: true;
                             checked: root.altura == alto;
                             activated => { root.elegir-altura(alto); }

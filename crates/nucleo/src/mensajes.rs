@@ -4,7 +4,7 @@
 use crate::acceso::{Prueba, Reto};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION_PROTOCOLO: u8 = 6;
+pub const VERSION_PROTOCOLO: u8 = 7;
 pub const ALPN: &[u8] = b"miremoto/1";
 pub const ETIQUETA_CANAL: &[u8] = b"EXPORTER-miremoto-srp";
 pub const PUERTO: u16 = 47820;
@@ -17,6 +17,8 @@ pub const MAXIMO_VIDEO: usize = 8 * 1024 * 1024;
 pub enum CualClave {
     Temporal,
     Permanente,
+    /// La llave que este anfitrión dio a ese visor.
+    Emparejada,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,8 +60,8 @@ pub enum Negociacion {
         usuario: String,
         a_pub: Vec<u8>,
     },
-    Retos([Reto; 2]),
-    Pruebas([Prueba; 2]),
+    Retos([Reto; 3]),
+    Pruebas([Prueba; 3]),
     ClaveCorrecta {
         cual: CualClave,
         m2: [u8; 32],
@@ -110,6 +112,17 @@ pub enum Accion {
     TecladoPantalla,
     /// Símbolo del sistema, solo en modo administrador.
     Consola,
+}
+
+/// Qué resolución se quiere en la pantalla del anfitrión.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Resolucion {
+    /// La más parecida al monitor del visor.
+    #[default]
+    Igual,
+    Fija(Tamano),
+    Original,
+    NoCambiar,
 }
 
 /// Texto que nunca se muestra al depurar.
@@ -197,6 +210,23 @@ pub enum Control {
     EstadoAdministrador(EstadoAdmin),
     /// Basta un cuadro normal: el visor cambió de tamaño.
     Repintar,
+    /// El visor quiere volver a entrar sin la clave.
+    Emparejar,
+    /// Llave para la próxima vez, o nada si no se puede.
+    Emparejado(Option<Secreto>),
+    /// Monitor del visor, en puntos reales. La escala va en tanto por ciento.
+    MiMonitor {
+        ancho: u16,
+        alto: u16,
+        escala: u16,
+    },
+    Resolucion(Resolucion),
+    /// Cómo quedó la pantalla del anfitrión.
+    ResolucionPuesta {
+        ancho: u16,
+        alto: u16,
+        bien: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

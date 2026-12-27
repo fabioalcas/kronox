@@ -12,11 +12,12 @@ mod recibir;
 mod vecindario;
 
 use datos::{Datos, Grupo};
-use entrar::{Boton, Botonera};
+use entrar::{Boton, Botonera, Preferencias, Recuerdo};
 use equipo::{
     administrador::{self, Tarea},
     bandeja::{self, Bandeja, Toque},
     permiso,
+    registro::{self, Anotacion},
 };
 use nucleo::{
     ClaveTemporal, NumeroEquipo,
@@ -47,8 +48,8 @@ mod ventana {
     slint::include_modules!();
 }
 use ventana::{
-    AvisoEntrada, BarraControl, BarraSesion, Equipo, GrupoEquipos, VentanaAdmin, VentanaClave,
-    VentanaEquipo, VentanaPrincipal,
+    AvisoEntrada, BarraControl, BarraSesion, Equipo, EquipoEmparejado, GrupoEquipos, VentanaAdmin,
+    VentanaClave, VentanaEquipo, VentanaPrincipal,
 };
 
 static SOPORTE: OnceLock<bool> = OnceLock::new();
@@ -106,6 +107,8 @@ impl Temporal {
 
 /// Lo que usan a la vez la ventana y la red.
 pub struct Compartido {
+    /// Verificador que nadie puede pasar, para quien no está emparejado.
+    nadie: Verificador,
     datos: Mutex<Datos>,
     temporal: Mutex<Temporal>,
     vecinos: Mutex<Vec<Vecino>>,
@@ -135,11 +138,23 @@ impl Compartido {
         abrir(&self.datos)
     }
 
-    pub fn verificadores(&self) -> [Verificador; 2] {
-        [
-            abrir(&self.temporal).verificador.clone(),
-            self.datos().permanente.clone(),
-        ]
+    /// De la temporal, la permanente y la llave de emparejado de ese equipo.
+    pub fn verificadores(&self, equipo: &[u8; 32]) -> [Verificador; 3] {
+        let temporal = abrir(&self.temporal).verificador.clone();
+        let datos = self.datos();
+        let suyo = datos.emparejado(equipo).map(|e| &e.verificador);
+        let emparejada = suyo.unwrap_or(&self.nadie).clone();
+        [temporal, datos.permanente.clone(), emparejada]
+    }
+
+    /// Un equipo emparejado acaba de entrar.
+    pub fn vino(&self, equipo: &[u8; 32]) {
+        let _ = self.cambiar(|d| {
+            if let Some(suyo) = d.emparejados.iter_mut().find(|e| e.equipo == *equipo) {
+                suyo.ultima = datos::ahora();
+            }
+        });
+        self.refrescar();
     }
 
     /// Cambia la clave temporal. La sesión en curso no se corta.
@@ -178,7 +193,7 @@ impl Compartido {
         abrir(&self.temporal).clave.como_texto().to_owned()
     }
 
-    fn cambiar(&self, cambio: impl FnOnce(&mut Datos)) -> Result<(), Fallo> {
+    pub fn cambiar(&self, cambio: impl FnOnce(&mut Datos)) -> Result<(), Fallo> {
         let mut datos = self.datos();
         let mut nuevos = datos.clone();
         cambio(&mut nuevos);
@@ -188,9 +203,21 @@ impl Compartido {
     }
 
     /// Pone al día «Mis equipos» y «En esta red».
-    fn refrescar(&self) {
+    pub fn refrescar(&self) {
         let vecinos = self.cercanos();
         let ahora = datos::ahora();
+        let hace = |antes: u64| datos::hace(ahora - antes.min(ahora));
+        let emparejados: Vec<_> = self
+            .datos()
+            .emparejados
+            .iter()
+            .map(|e| EquipoEmparejado {
+                id: id_equipo(&e.equipo).into(),
+                nombre: e.nombre.as_str().into(),
+                detalle: format!("Entró {}", hace(e.ultima)).into(),
+            })
+            .collect();
+        let entra_sin_clave = |destino: &str| self.datos().llave_de(destino).is_some();
         let mut mios: Vec<_> = self.datos().equipos.clone();
         mios.sort_by_key(|e| (e.grupo, std::cmp::Reverse(e.ultima)));
         let estados = abrir(&self.estados).clone();
@@ -211,11 +238,8 @@ impl Compartido {
                 numero: guardado.destino.as_str().into(),
                 en_linea: en_linea == Some(true),
                 estado: guardado.destino.as_str().into(),
-                detalle: format!(
-                    "{estado} · última conexión {}",
-                    datos::hace(ahora - guardado.ultima.min(ahora))
-                )
-                .into(),
+                detalle: format!("{estado} · última conexión {}", hace(guardado.ultima)).into(),
+                emparejado: entra_sin_clave(&guardado.destino),
             };
             match grupos.last_mut() {
                 Some((grupo, tarjetas)) if *grupo == guardado.grupo => tarjetas.push(tarjeta),
@@ -230,6 +254,7 @@ impl Compartido {
                 en_linea: true,
                 estado: v.numero.to_string().into(),
                 detalle: "En línea".into(),
+                emparejado: entra_sin_clave(&v.numero.to_string()),
             })
             .collect();
         let _ = self.ventana.upgrade_in_event_loop(move |v| {
@@ -242,6 +267,7 @@ impl Compartido {
                 .collect();
             v.set_grupos(ModelRc::new(VecModel::from(grupos)));
             v.set_vecinos(ModelRc::new(VecModel::from(cerca)));
+            v.set_emparejados(ModelRc::new(VecModel::from(emparejados)));
         });
     }
 
@@ -305,6 +331,11 @@ impl Compartido {
     }
 }
 
+/// Cómo se nombra un equipo emparejado en la lista de Ajustes.
+fn id_equipo(equipo: &[u8; 32]) -> String {
+    equipo.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Punto de entrada.
 pub fn arrancar() {
     // Lo que abren Windows y el servicio, nunca una persona.
@@ -356,9 +387,11 @@ fn abrir_app() -> Result<(), Fallo> {
         // Aquí solo vale la temporal, y por tanto nunca se entra sin aviso.
         datos.permanente = Verificador::imposible()?;
         datos.hay_permanente = false;
+        datos.emparejados.clear();
     }
     let temporal = Temporal::cargar(&mut datos)?;
     let compartido = Arc::new(Compartido {
+        nadie: Verificador::imposible()?,
         datos: datos.into(),
         temporal: temporal.into(),
         vecinos: Mutex::default(),
@@ -422,6 +455,8 @@ fn abrir_app() -> Result<(), Fallo> {
         ventana.show()?;
     }
     slint::run_event_loop_until_quit()?;
+    // Si se cierra a mitad de una sesión, la pantalla queda como estaba.
+    equipo::resolucion::volver();
     drop(icono);
     if let Some(red) = red.get() {
         motor.block_on(async {
@@ -719,10 +754,18 @@ fn unir_ajustes(ventana: &VentanaPrincipal, compartido: &Arc<Compartido>) {
         if let Some(v) = v.upgrade() {
             v.set_hay_permanente(true);
         }
-        if largo < CLAVE_BUENA {
-            format!("Guardada, pero es corta. Mejor {CLAVE_BUENA} caracteres o más.").into()
+        let texto: String = if largo < CLAVE_BUENA {
+            format!("Guardada, pero es corta. Mejor {CLAVE_BUENA} caracteres o más.")
         } else {
             "Contraseña guardada.".into()
+        };
+        if c.datos().emparejados.is_empty() {
+            texto.into()
+        } else {
+            format!(
+                "{texto} Los equipos emparejados siguen entrando: quítalos abajo si hace falta."
+            )
+            .into()
         }
     });
     let c = compartido.clone();
@@ -749,10 +792,26 @@ fn unir_ajustes(ventana: &VentanaPrincipal, compartido: &Arc<Compartido>) {
     let c = compartido.clone();
     ventana.on_olvidar_claves(move || {
         if c.cambiar(Datos::olvidar_claves).is_ok() {
+            c.refrescar();
             "Listo: te pedirá la contraseña de cada equipo.".into()
         } else {
             "No se pudo. Prueba otra vez.".into()
         }
+    });
+    let c = compartido.clone();
+    ventana.on_quitar_emparejado(move |id| {
+        let suyo = |e: &&datos::Emparejado| id_equipo(&e.equipo) == id.as_str();
+        let Some(quitado) = c.datos().emparejados.iter().find(suyo).cloned() else {
+            return;
+        };
+        if c.cambiar(|d| d.desemparejar(&quitado.equipo)).is_ok() {
+            let texto = format!(
+                "Se quitó un equipo emparejado.\nEquipo: {}\nLlave del equipo: {id}",
+                quitado.nombre
+            );
+            let _ = registro::anotar(Anotacion::Emparejamiento, &texto);
+        }
+        c.refrescar();
     });
 
     let c = compartido.clone();
@@ -936,8 +995,13 @@ struct Conector {
 
 /// Con qué se intenta entrar.
 enum Forma {
-    Escrita { clave: String, guardar: bool },
+    Escrita {
+        clave: String,
+        recordar: bool,
+    },
+    /// Clave que guardó una versión anterior: se cambia por una llave.
     Guardada(String),
+    Emparejada(String),
     Permiso,
 }
 
@@ -967,11 +1031,15 @@ impl Conector {
         });
     }
 
-    /// Entra con la contraseña guardada, o la pide.
+    /// Entra como equipo emparejado, o pide la contraseña.
     fn empezar(&self, destino: String) {
-        let guardada = self.compartido.datos().clave_de(&destino);
-        match guardada {
-            Some(clave) => self.lanzar(destino, Forma::Guardada(clave)),
+        let forma = {
+            let datos = self.compartido.datos();
+            let llave = datos.llave_de(&destino).map(Forma::Emparejada);
+            llave.or_else(|| datos.clave_de(&destino).map(Forma::Guardada))
+        };
+        match forma {
+            Some(forma) => self.lanzar(destino, forma),
             None => self.pedir_clave(&destino, ""),
         }
     }
@@ -984,11 +1052,17 @@ impl Conector {
                 Ok(()) => "La conexión terminó.".into(),
                 Err(Fin::Otro(texto)) => texto,
                 Err(Fin::Clave) => {
-                    let error = if matches!(forma, Forma::Guardada(_)) {
-                        let _ = yo.compartido.cambiar(|d| d.guardar_clave(&destino, None));
-                        "La contraseña guardada ya no sirve. Escribe la nueva."
-                    } else {
-                        "La contraseña no es correcta."
+                    let error = match forma {
+                        Forma::Emparejada(_) => {
+                            let _ = yo.compartido.cambiar(|d| d.guardar_llave(&destino, None));
+                            yo.compartido.refrescar();
+                            "Ese equipo ya no está emparejado con este. Escribe la contraseña."
+                        }
+                        Forma::Guardada(_) => {
+                            let _ = yo.compartido.cambiar(|d| d.guardar_clave(&destino, None));
+                            "La contraseña guardada ya no sirve. Escribe la nueva."
+                        }
+                        _ => "La contraseña no es correcta.",
                     };
                     yo.pedir_clave(&destino, error);
                     String::new()
@@ -999,12 +1073,12 @@ impl Conector {
         *abrir(&self.intento) = Some(tarea);
     }
 
-    /// Entra y recuerda el equipo. Devuelve la sesión, su nombre y una nota.
+    /// Entra y recuerda el equipo. Devuelve la sesión, su nombre y cómo empieza.
     async fn entrar(
         &self,
         texto: &str,
         forma: &Forma,
-    ) -> Result<(red::SesionVisor, String, &'static str), Fin> {
+    ) -> Result<(red::SesionVisor, String, Preferencias), Fin> {
         let c = &self.compartido;
         let red = self
             .red
@@ -1021,6 +1095,7 @@ impl Conector {
             Forma::Escrita { clave, .. } | Forma::Guardada(clave) => {
                 (Credencial::Clave(clave), "Contraseña correcta. Entrando…")
             }
+            Forma::Emparejada(llave) => (Credencial::Clave(llave), "Equipo emparejado. Entrando…"),
             Forma::Permiso => (
                 Credencial::Permiso,
                 "Esperando a que la otra persona acepte…",
@@ -1040,38 +1115,57 @@ impl Conector {
             .iter()
             .find(|v| Destino::Numero(v.numero) == destino)
             .map_or_else(|| texto.to_owned(), |v| v.nombre.clone());
-        let mut nota = "";
+        let quiere = matches!(
+            forma,
+            Forma::Escrita { recordar: true, .. } | Forma::Guardada(_)
+        );
+        let permanente = sesion.cual == Some(CualClave::Permanente);
+        let inicio = Preferencias {
+            emparejar: quiere && permanente,
+            resolucion: c.datos().resolucion_de(texto),
+            nota: if quiere && !permanente {
+                "La contraseña es temporal: no se emparejó."
+            } else {
+                ""
+            },
+        };
         let _ = c.cambiar(|d| {
-            if let Forma::Escrita {
-                clave,
-                guardar: true,
-            } = forma
-            {
-                if sesion.cual == Some(CualClave::Permanente) {
-                    d.guardar_clave(texto, Some(clave));
-                    nota = " Contraseña guardada.";
-                } else {
-                    nota = " La contraseña es temporal: no se guardó.";
-                }
-            }
             let llave = sesion.conexion.remote_id();
             d.recordar(texto, &nombre, *llave.as_bytes(), datos::ahora());
         });
         c.refrescar();
         c.preguntar.notify_one();
         let nombre = c.datos().equipo(texto).map_or(nombre, |e| e.nombre.clone());
-        Ok((sesion, nombre, nota))
+        Ok((sesion, nombre, inicio))
     }
 
     async fn conectar(&self, texto: &str, forma: &Forma) -> Result<(), Fin> {
-        let (sesion, nombre, nota) = self.entrar(texto, forma).await?;
+        let (sesion, nombre, inicio) = self.entrar(texto, forma).await?;
         self.compartido
-            .mensaje(format!("Conectado a {nombre}.{nota}"), true);
+            .mensaje(format!("Conectado a {nombre}."), true);
         // Durante la sesión solo queda a la vista la ventana del otro equipo.
         let _vuelve = Aparte::nueva(&self.compartido);
-        entrar::mirar(sesion, &nombre, &self.barra, &self.admin, &self.botonera)
-            .await
-            .map_err(Fin::Otro)
+        let recordar = |recuerdo| {
+            let _ = self.compartido.cambiar(|d| match &recuerdo {
+                Recuerdo::Llave(llave) => {
+                    d.guardar_llave(texto, Some(llave));
+                    d.guardar_clave(texto, None);
+                }
+                Recuerdo::Resolucion(cual) => d.guardar_resolucion(texto, *cual),
+            });
+            self.compartido.refrescar();
+        };
+        entrar::mirar(
+            sesion,
+            &nombre,
+            inicio,
+            &recordar,
+            &self.barra,
+            &self.admin,
+            &self.botonera,
+        )
+        .await
+        .map_err(Fin::Otro)
     }
 }
 
@@ -1136,10 +1230,10 @@ fn unir_conexion(
         c.compartido.mensaje("", false);
     });
     let (c, p) = (conector.clone(), popup.as_weak());
-    popup.on_entrar(move |destino, clave, guardar| {
+    popup.on_entrar(move |destino, clave, recordar| {
         ocultar(&p);
         let clave = clave.trim().to_owned();
-        c.lanzar(destino.into(), Forma::Escrita { clave, guardar });
+        c.lanzar(destino.into(), Forma::Escrita { clave, recordar });
     });
     let (c, p) = (conector, popup.as_weak());
     popup.on_pedir_permiso(move |destino| {
@@ -1197,6 +1291,14 @@ fn unir_barra(barra: &BarraControl, admin: &VentanaAdmin, botonera: &Arc<Botoner
         if let (Some(v), Ok(cual)) = (v.upgrade(), u8::try_from(cual)) {
             v.set_pantalla(cual.into());
             b.pulsar(Boton::Control(Control::ElegirPantalla { cual }));
+        }
+    });
+    let (b, v) = (botonera.clone(), barra.as_weak());
+    barra.on_elegir_resolucion(move |cual| {
+        if let (Some(v), Some(resolucion)) = (v.upgrade(), entrar::RESOLUCIONES.get(cual as usize))
+        {
+            v.set_resolucion(cual);
+            b.pulsar(Boton::Resolucion(*resolucion));
         }
     });
     let (b, v) = (botonera.clone(), barra.as_weak());

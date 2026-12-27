@@ -14,6 +14,7 @@ pub mod mando;
 mod pantallas;
 pub mod permiso;
 pub mod registro;
+pub mod resolucion;
 pub mod secreto;
 pub mod servicio;
 pub mod ventana;

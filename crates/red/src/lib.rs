@@ -334,6 +334,10 @@ impl Red {
         self.punto.online().await;
     }
 
+    pub fn llave(&self) -> EndpointId {
+        self.punto.id()
+    }
+
     pub fn puerto(&self) -> u16 {
         self.puerto
     }

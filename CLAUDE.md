@@ -9,7 +9,7 @@ App propia de escritorio remoto de Fabio. Un solo programa para Windows que sirv
 - **Red (desde la fase 1):** iroh, que une equipos por su llave con QUIC, abre paso en los routers y usa relés de reserva. Si los equipos se ven por la red local o por Tailscale, iroh usa ese camino. Nada de BitTorrent.
 - **Directorio de números (fase 2):** Cloudflare Workers, plan gratuito. Solo traduce el número de 9 cifras a la llave del equipo.
 - **Video (fase 1):** captura con DXGI Desktop Duplication y H.264 por la tarjeta gráfica (Media Foundation: NVENC, AMF o Quick Sync) en modo de baja latencia: cada cuadro sale apenas se captura. La tarjeta gráfica no es obligatoria: si no hay o no sirve, el procesador hace la captura y el H.264 que ya trae Windows, a menos cuadros por segundo.
-- **Android (fase 4):** pantalla en Kotlin y el mismo núcleo de Rust para red y cifrado.
+- **Android (al final, fase 8):** pantalla en Kotlin y el mismo núcleo de Rust para red y cifrado.
 
 ## Reglas de trabajo
 
@@ -31,7 +31,11 @@ App propia de escritorio remoto de Fabio. Un solo programa para Windows que sirv
 - **Al pulsar Conectar** sale una ventana que pide la clave, con dos caminos:
   - **Entrar:** con la clave correcta se entra directo, sin que nadie acepte. La otra persona ve la barra «Fulano está conectado».
   - **Pedir autorización:** sin clave. A la otra persona le sale «Fulano quiere conectarse» y pulsa Aceptar o Rechazar. Si no acepta en 30 segundos, se rechaza.
-- **Guardar la clave:** opción en esa ventana, solo para la permanente. La temporal nunca se guarda. Queda protegida con DPAPI; si deja de servir, se olvida y se vuelve a pedir. En Ajustes se pueden olvidar todas.
+- **Recordar este equipo (emparejar, fase 5):** opción en esa ventana. Ya no se guardan contraseñas de otros equipos: el otro equipo entrega una llave propia, protegida con DPAPI, y la próxima vez se entra sin escribir la clave. Decidido por Fabio el 2026-12-26:
+  - Solo se empareja al entrar con la **permanente**. Con la temporal o con autorización, no.
+  - El otro equipo ve la lista en **Ajustes → Acceso a este equipo → Equipos emparejados** y puede quitar cada uno. Quitarlo invalida su llave.
+  - Emparejar ahorra la clave, no el permiso: con «Preguntarme siempre» se pregunta igual.
+  - Con el acceso desatendido activo, un emparejado entra sin aviso, igual que con la permanente, y queda anotado.
 - **Preguntarme siempre:** opción en Ajustes, apagada por defecto. Con ella, además de la clave, la persona acepta cada conexión.
 
 ## Acceso desatendido y sin aviso
@@ -41,7 +45,7 @@ Fabio quiere, como el acceso desatendido de TightVNC, poder conectarse para audi
 - **Solo lo activa un administrador** del PC, en Ajustes, y Windows pide la elevación (UAC) en ese momento. Un usuario normal no puede activarlo ni verlo activado.
 - **Siempre deja registro.** Cada conexión (quién, cuándo, desde qué dirección, si fue con aviso o sin aviso, cuánto duró) se escribe en el Visor de eventos de Windows, en un registro propio que un usuario normal no puede borrar. El registro no es opcional: es lo que hace que esto sea auditoría y no espionaje oculto.
 - **No se esconde del sistema.** El programa aparece en Procesos y en los programas instalados. No se oculta del Administrador de tareas, no registra teclas ni enciende cámara o micrófono, y no copia archivos a escondidas.
-- **La clave sigue siendo obligatoria.** «Sin aviso» quita el aviso al usuario, no la contraseña.
+- **La clave sigue siendo obligatoria.** «Sin aviso» quita el aviso al usuario, no la contraseña. Vale también un equipo emparejado, que ya demostró la permanente.
 
 **Versión sin instalar (se hace en la fase 2):** no pide permiso de administrador. Como no puede crear el registro propio, anota las conexiones en el registro general de Windows («Aplicación»), que un usuario normal tampoco puede borrar. Sigue sin ser opcional: si no se puede anotar, no hay sesión. El acceso desatendido no está disponible sin un administrador.
 
@@ -83,10 +87,11 @@ La versión sin instalar no debe pedir permiso de administrador para el uso norm
 | 1 | Ver y controlar otro PC por red local o Tailscale; el otro lado acepta | Fabio controla su PC de la oficina desde la suya |
 | 2 | Por internet sin Tailscale: directorio en Cloudflare (número ligado a la llave, TTL, rate limiting, sin IPs), relés de iroh configurables, Mis equipos con renombrar/agrupar/borrar; permisos al mínimo (salida sin firewall, registro general de Windows) | Fabio entra a un PC en otra casa sin Tailscale |
 | 3 | Interfaz de dos columnas como la captura; instalador Siguiente-Siguiente, arranque con Windows, versión Soporte rápido; icono junto al reloj; modo administrador | Un usuario lo instala sin ayuda y Fabio abre algo con permisos de administrador en el otro PC |
-| 4 | Primero, un solo `MiRemoto.exe` para dar soporte sin instalar y para instalar. Después, app Android: modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos | Fabio usa el Explorador del PC solo con el dedo |
-| 5 | Recordar la clave emparejando equipos; resolución automática (2K, celular) | Entra sin clave a un equipo emparejado y la resolución se ajusta sola |
+| 4 | Un solo `MiRemoto.exe` para dar soporte sin instalar y para instalar | Fabio lo instala con el botón y conserva su número |
+| 5 | Recordar la clave emparejando equipos; resolución automática del otro PC, que vuelve a la suya al terminar | Entra sin clave a un equipo emparejado y la resolución se ajusta sola |
 | 6 | Archivos y portapapeles en los dos sentidos, también desde el celular | Envía una foto del celular al PC y la recibe |
 | 7 | Seguridad y empresa: código de 6 dígitos, registro de conexiones, relé propio, .msi, ficha del equipo, terminal, GLPI | Lista definida con Fabio al llegar |
+| 8 | App Android (Fabio la dejó para el final): modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos, resolución para celular | Fabio usa el Explorador del PC solo con el dedo |
 
 ## Modo administrador (fase 3)
 

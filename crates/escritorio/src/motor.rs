@@ -217,7 +217,7 @@ pub async fn trabajar(puertas: Puertas, administrador: Option<Administrador>) ->
     // Conectar, quitar o cambiar una pantalla a mitad de la sesión.
     let vigilar = async {
         loop {
-            tokio::time::sleep(Duration::from_secs(2)).await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
             let nuevas = equipo::pantallas();
             if nuevas == lista {
                 continue;
@@ -225,7 +225,12 @@ pub async fn trabajar(puertas: Puertas, administrador: Option<Administrador>) ->
             lista = nuevas;
             let mut elegida = abrir(&flujo.vista).pantalla;
             if !elegida.is_some_and(|p| lista.contains(&p)) {
-                elegida = lista.first().copied();
+                // La misma con otra resolución, o la principal si ya no está.
+                elegida = lista
+                    .iter()
+                    .find(|p| elegida.is_some_and(|e| e.es(p)))
+                    .or(lista.first())
+                    .copied();
                 poner_pantalla(elegida);
             }
             let _ = respuestas.send(contar_pantallas(&lista, elegida));

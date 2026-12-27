@@ -3,6 +3,7 @@
 use crate::{
     Compartido,
     caudal::SIN_CONFIRMAR,
+    datos::{self, Emparejado},
     elevado::{self, Ayudante},
     motor::{self, Puertas},
     ventana::{AvisoEntrada, BarraSesion},
@@ -10,10 +11,14 @@ use crate::{
 use equipo::{
     administrador,
     registro::{self, Anotacion},
+    resolucion,
 };
 use nucleo::{
     acceso::Verificador,
-    mensajes::{Control, Cuadro, CualClave, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo},
+    mensajes::{
+        Control, Cuadro, CualClave, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Secreto,
+        Tamano,
+    },
 };
 use red::{Decision, Entrada, Portero, SesionAnfitrion, Suceso, Visitante, enviar, recibir};
 use slint::{ComponentHandle, Weak};
@@ -96,8 +101,8 @@ impl Recepcion {
 }
 
 impl Portero for Recepcion {
-    fn verificadores(&self) -> [Verificador; 2] {
-        self.compartido.verificadores()
+    fn verificadores(&self, visitante: &Visitante) -> [Verificador; 3] {
+        self.compartido.verificadores(visitante.llave.as_bytes())
     }
 
     fn cambiar_clave(&self) {
@@ -113,8 +118,11 @@ impl Portero for Recepcion {
     }
 
     async fn decidir(&self, visitante: &Visitante, entrada: Entrada) -> Decision {
-        let desatendido =
-            entrada == Entrada::Clave(CualClave::Permanente) && administrador::desatendido_activo();
+        // El emparejado tuvo que entrar antes con la permanente.
+        let desatendido = matches!(
+            entrada,
+            Entrada::Clave(CualClave::Permanente | CualClave::Emparejada)
+        ) && administrador::desatendido_activo();
         // Sin clave se pregunta siempre, sin excepción.
         let preguntar = entrada == Entrada::Permiso
             || (!desatendido && self.compartido.datos().preguntar_siempre);
@@ -124,6 +132,7 @@ impl Portero for Recepcion {
         let como = match entrada {
             Entrada::Clave(CualClave::Temporal) => "Entró con: clave temporal",
             Entrada::Clave(CualClave::Permanente) => "Entró con: clave permanente",
+            Entrada::Clave(CualClave::Emparejada) => "Entró con: equipo emparejado, sin clave",
             Entrada::Permiso => "Entró con: autorización de la persona, sin clave",
         };
         // Sin anotación no hay sesión.
@@ -134,6 +143,9 @@ impl Portero for Recepcion {
         );
         if registro::anotar(Anotacion::Empieza, &texto).is_err() {
             return Decision::Rechazar(Motivo::SinRegistro);
+        }
+        if entrada == Entrada::Clave(CualClave::Emparejada) {
+            self.compartido.vino(visitante.llave.as_bytes());
         }
         self.con_aviso.store(!desatendido, Relaxed);
         let (ancho, alto) = equipo::pantalla();
@@ -148,6 +160,8 @@ impl Portero for Recepcion {
             self.poner_barra(&visitante, false);
         }
         let (motivo, fallo, camino) = self.atender(sesion, con_aviso).await;
+        // Pase lo que pase, la pantalla queda como estaba.
+        let _ = tokio::task::spawn_blocking(resolucion::volver).await;
         if con_aviso {
             let _ = self.barra.upgrade_in_event_loop(|barra| {
                 let _ = barra.hide();
@@ -182,6 +196,36 @@ async fn seguir_camino(conexion: &red::Connection, camino: &mut String) {
             *camino = actual.to_string();
         }
     }
+}
+
+/// Cambia la resolución cuando lo pide el visor. No termina nunca.
+async fn ajustar_pantalla(
+    mut pedidos: mpsc::UnboundedReceiver<Control>,
+    respuestas: mpsc::UnboundedSender<Control>,
+) {
+    let turno = resolucion::empezar();
+    let (mut monitor, mut pedido, mut cual) = (None, None, 0);
+    while let Some(orden) = pedidos.recv().await {
+        match orden {
+            Control::MiMonitor { ancho, alto, .. } => {
+                monitor = Some(Tamano { ancho, alto });
+                continue;
+            }
+            Control::Resolucion(nuevo) => pedido = Some(nuevo),
+            Control::ElegirPantalla { cual: nueva } => cual = usize::from(nueva),
+            _ => continue,
+        }
+        let Some(pedido) = pedido else { continue };
+        // Windows puede tardar un par de segundos.
+        let hecho = tokio::task::spawn_blocking(move || {
+            let pantalla = *equipo::pantallas().get(cual)?;
+            Some(resolucion::cambiar(turno, &pantalla, pedido, monitor))
+        });
+        if let Ok(Some((Tamano { ancho, alto }, bien))) = hecho.await {
+            let _ = respuestas.send(Control::ResolucionPuesta { ancho, alto, bien });
+        }
+    }
+    std::future::pending().await
 }
 
 const MUY_BREVE: &str = "muy breve para saberlo";
@@ -241,6 +285,31 @@ impl Elegido {
 }
 
 impl Recepcion {
+    /// Da a este visitante una llave para volver a entrar sin la clave.
+    async fn emparejar(&self, visitante: &Visitante) -> Option<Secreto> {
+        let (compartido, visitante) = (self.compartido.clone(), visitante.clone());
+        let hecho = tokio::task::spawn_blocking(move || {
+            let equipo = *visitante.llave.as_bytes();
+            if !compartido.datos().cabe(&equipo) {
+                return None;
+            }
+            let llave = datos::llave_nueva().ok()?;
+            let nuevo = Emparejado {
+                equipo,
+                verificador: Verificador::nuevo(&llave).ok()?,
+                nombre: quien(&visitante),
+                ultima: datos::ahora(),
+            };
+            // Sin anotación no se empareja.
+            let texto = format!("Se emparejó un equipo.\n{}", ficha(&visitante));
+            registro::anotar(Anotacion::Emparejamiento, &texto).ok()?;
+            compartido.cambiar(|d| d.emparejar(nuevo)).ok()?;
+            compartido.refrescar();
+            Some(Secreto(llave))
+        });
+        hecho.await.ok().flatten()
+    }
+
     fn poner_barra(&self, visitante: &Visitante, administrador: bool) {
         let como = if administrador {
             " como administrador"
@@ -275,6 +344,11 @@ impl Recepcion {
         let (cuadros, mut salen) = mpsc::channel::<Cuadro>(SIN_CONFIRMAR);
         let (entregar, mut llegan) = mpsc::unbounded_channel();
         let responder = respuestas.clone();
+        let (a_pantalla, para_pantalla) = mpsc::unbounded_channel();
+        let ajustar = ajustar_pantalla(para_pantalla, respuestas.clone());
+        // Solo quien demostró la clave permanente, y nunca sin instalar.
+        let mut puede_emparejar =
+            sesion.entrada == Entrada::Clave(CualClave::Permanente) && !crate::es_soporte();
 
         let mandar = async {
             while let Some(cuadro) = salen.recv().await {
@@ -290,7 +364,21 @@ impl Recepcion {
                     Ok(Control::Ping { marca }) => {
                         let _ = responder.send(Control::Pong { marca });
                     }
+                    Ok(Control::Emparejar) => {
+                        let llave = if std::mem::take(&mut puede_emparejar) {
+                            self.emparejar(&visitante).await
+                        } else {
+                            None
+                        };
+                        let _ = responder.send(Control::Emparejado(llave));
+                    }
+                    Ok(orden @ (Control::MiMonitor { .. } | Control::Resolucion(_))) => {
+                        let _ = a_pantalla.send(orden);
+                    }
                     Ok(orden) => {
+                        if matches!(orden, Control::ElegirPantalla { .. }) {
+                            let _ = a_pantalla.send(orden.clone());
+                        }
                         let _ = entregar.send(orden);
                     }
                 }
@@ -314,6 +402,7 @@ impl Recepcion {
         let mut camino = String::from(MUY_BREVE);
         let fallo = tokio::select! {
             () = seguir_camino(&conexion, &mut camino) => None,
+            () = ajustar => None,
             () = contestar => None,
             () = mandar => None,
             () = escuchar => None,

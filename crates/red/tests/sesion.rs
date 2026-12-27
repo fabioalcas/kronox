@@ -13,9 +13,12 @@ use std::sync::{Arc, Mutex};
 
 const TEMPORAL: &str = "vpPQFix2Xv";
 const PERMANENTE: &str = "una clave larga de verdad";
+const LLAVE: &str = "llave de emparejado";
 
 struct Prueba {
     claves: [Verificador; 2],
+    /// Único visitante emparejado.
+    emparejado: Mutex<Option<red::Llave>>,
     decision: Decision,
     decididas: Mutex<Vec<(String, Entrada)>>,
     sucesos: Mutex<Vec<Suceso>>,
@@ -23,8 +26,15 @@ struct Prueba {
 }
 
 impl Portero for Prueba {
-    fn verificadores(&self) -> [Verificador; 2] {
-        self.claves.clone()
+    fn verificadores(&self, visitante: &Visitante) -> [Verificador; 3] {
+        let [temporal, permanente] = self.claves.clone();
+        let suyo = *self.emparejado.lock().unwrap() == Some(visitante.llave);
+        let emparejada = if suyo {
+            Verificador::nuevo(LLAVE)
+        } else {
+            Verificador::imposible()
+        };
+        [temporal, permanente, emparejada.unwrap()]
     }
     fn cambiar_clave(&self) {
         *self.cambios.lock().unwrap() += 1;
@@ -67,6 +77,7 @@ impl Portero for Prueba {
 fn portero(decision: Decision) -> Arc<Prueba> {
     Arc::new(Prueba {
         claves: [TEMPORAL, PERMANENTE].map(|c| Verificador::nuevo(c).unwrap()),
+        emparejado: Mutex::default(),
         decision,
         decididas: Mutex::default(),
         sucesos: Mutex::default(),
@@ -286,4 +297,30 @@ async fn sin_clave_solo_entra_si_la_persona_acepta() {
         Some(ErrorRed::Rechazo(Motivo::HayQueEsperar { .. }))
     ));
     assert_eq!(no.decididas.lock().unwrap().len(), 5);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn la_llave_de_emparejado_solo_sirve_a_su_duenno() {
+    let portero = portero(ACEPTAR);
+    let red_a = anfitrion(12, portero.clone()).await;
+    let (suyo, otro) = (equipo(13).await, equipo(14).await);
+    *portero.emparejado.lock().unwrap() = Some(suyo.llave());
+    let entrar = async |red: &Red| {
+        red.conectar_a_puerto(
+            "127.0.0.1",
+            red_a.puerto(),
+            Credencial::Clave(LLAVE),
+            &quien(),
+            || {},
+        )
+        .await
+        .map(|s| s.cual)
+    };
+    let mal = Err(ErrorRed::Rechazo(Motivo::ClaveIncorrecta));
+    assert_eq!(entrar(&suyo).await, Ok(Some(CualClave::Emparejada)));
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(entrar(&otro).await, mal, "copiada a otro equipo no sirve");
+    // Al quitarlo de la lista deja de entrar.
+    *portero.emparejado.lock().unwrap() = None;
+    assert_eq!(entrar(&suyo).await, mal);
 }

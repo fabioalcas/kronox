@@ -3,16 +3,20 @@
 use windows::{
     Win32::{
         Foundation::{LPARAM, RECT},
-        Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO},
+        Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW},
         UI::WindowsAndMessaging::MONITORINFOF_PRIMARY,
     },
     core::BOOL,
 };
 
+/// Nombre que Windows da a la salida, terminado en cero.
+pub(crate) type Dispositivo = [u16; 32];
+
 /// Una pantalla y su lugar en el escritorio de Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pantalla {
     monitor: isize,
+    pub(crate) dispositivo: Dispositivo,
     principal: bool,
     pub x: i32,
     pub y: i32,
@@ -26,22 +30,30 @@ impl Pantalla {
     }
 
     fn leer(monitor: HMONITOR) -> Option<Self> {
-        let mut datos = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: `datos` lleva su tamaño y vive toda la llamada. Si la
-        // pantalla ya no existe, Windows devuelve un error.
-        unsafe { GetMonitorInfoW(monitor, &mut datos) }.ok().ok()?;
+        let mut todo = MONITORINFOEXW::default();
+        todo.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        // SAFETY: `todo` lleva su tamaño, que dice a Windows que es la
+        // versión con nombre, y vive toda la llamada. Si la pantalla ya no
+        // existe, devuelve un error.
+        unsafe { GetMonitorInfoW(monitor, std::ptr::from_mut(&mut todo).cast()) }
+            .ok()
+            .ok()?;
+        let datos = todo.monitorInfo;
         let r = datos.rcMonitor;
         Some(Self {
             monitor: monitor.0 as isize,
+            dispositivo: todo.szDevice,
             principal: datos.dwFlags & MONITORINFOF_PRIMARY != 0,
             x: r.left,
             y: r.top,
             ancho: (r.right - r.left).max(2) as u32,
             alto: (r.bottom - r.top).max(2) as u32,
         })
+    }
+
+    /// ¿Es la misma, aunque haya cambiado de resolución o de lugar?
+    pub fn es(&self, otra: &Self) -> bool {
+        self.dispositivo == otra.dispositivo
     }
 
     /// ¿Sigue igual? `false` si la quitaron, movieron o cambió de resolución.

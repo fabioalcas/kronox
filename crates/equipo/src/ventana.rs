@@ -26,7 +26,7 @@ use windows::{
             LibraryLoader::GetModuleHandleW,
         },
         UI::{
-            HiDpi::GetDpiForWindow,
+            HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::{
                 GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_HOME, VK_MENU, VK_RETURN,
             },
@@ -91,6 +91,27 @@ impl Asa {
     /// La pone delante, aunque esté minimizada.
     pub fn traer(&self) {
         self.mandar(Orden::Traer);
+    }
+
+    /// Monitor donde está: ancho y alto en puntos reales, y escala en %.
+    pub fn monitor(&self) -> Option<(u16, u16, u16)> {
+        let ventana = HWND(self.ventana as *mut _);
+        let mut datos = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let (mut puntos, mut igual) = (96, 96);
+        // SAFETY: estructuras locales con su tamaño. Si la ventana ya no
+        // existe, Windows devuelve el monitor más cercano.
+        unsafe {
+            let monitor = MonitorFromWindow(ventana, MONITOR_DEFAULTTONEAREST);
+            GetMonitorInfoW(monitor, &mut datos).ok().ok()?;
+            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut puntos, &mut igual);
+        }
+        let r = datos.rcMonitor;
+        let corto = |n: i32| u16::try_from(n).ok();
+        let escala = u16::try_from(puntos * 100 / 96).unwrap_or(100);
+        Some((corto(r.right - r.left)?, corto(r.bottom - r.top)?, escala))
     }
 
     /// El teclado vuelve al otro equipo.

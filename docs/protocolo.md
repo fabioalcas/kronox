@@ -2,7 +2,7 @@
 
 Aquí se describe todo mensaje que viaja entre equipos **antes** de programarlo.
 
-Versión del protocolo: **6** (fase 3). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
+Versión del protocolo: **7** (fase 5). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
 
 ## 1. Objetivos y límites
 - Ver y controlar otro Windows por internet, por la red local o por Tailscale.
@@ -73,8 +73,8 @@ El video se abre solo después de `Resultado::Aceptado`. Así un clic nunca espe
 La clave nunca viaja. Grupo de 2048 bits de RFC 5054 y SHA-256, con la librería `srp`. La entrada de SRP no es la clave sino `Argon2id(clave, sal)` (19 MiB, 2 vueltas), para que un verificador robado cueste más de adivinar.
 
 1. Visor → `Saludo { version, nombre_equipo, usuario, a_pub }`
-2. Anfitrión → `Retos { retos: [{ sal, b_pub }; 2] }`. Uno es de la clave temporal y otro de la permanente, siempre en ese orden. Si una no existe, su reto es falso: no se distingue desde fuera.
-3. Visor → `Pruebas { pruebas: [{ m1, atadura }; 2] }`
+2. Anfitrión → `Retos { retos: [{ sal, b_pub }; 3] }`: de la clave temporal, de la permanente y de la llave de emparejado de ese visor (5.1), siempre en ese orden. Si una no existe, su reto es falso.
+3. Visor → `Pruebas { pruebas: [{ m1, atadura }; 3] }`, las tres con lo mismo: la clave que escribió la persona o su llave de emparejado.
 4. Anfitrión → `ClaveCorrecta { cual, m2 }` o `Rechazo`. El visor comprueba `m2` antes de seguir.
 
 **Atadura al canal:** `atadura = HMAC-SHA256(K, "miremoto visor" ‖ E)`. `K` es la clave que sale de SRP y `E` son 32 bytes que TLS exporta para esa conexión (RFC 5705, etiqueta `EXPORTER-miremoto-srp`). Un intermediario tendría dos canales con dos `E` distintos, así que la prueba no le sirve.
@@ -82,6 +82,17 @@ La clave nunca viaja. Grupo de 2048 bits de RFC 5054 y SHA-256, con la librería
 **Cifrado de la sesión:** lo hace TLS 1.3 de iroh, y SRP lo ata a la clave. No se añade una segunda capa de cifrado propia (regla 1).
 
 **Fallos:** se cuentan por todo el equipo, no por dirección. Del quinto en adelante hay espera de 5, 10, 20… hasta 300 segundos. Al décimo, la clave temporal cambia sola. Un acierto pone la cuenta a cero. Un saludo sin terminar cuenta como fallo y vence a los 15 segundos. Solo se atiende una negociación a la vez.
+
+### 5.1 Emparejar
+Sirve para entrar otra vez sin escribir la clave. La clave no se guarda en ningún lado: se usa una llave aparte, distinta para cada pareja de equipos.
+
+- Visor → `Emparejar`, con la sesión ya aceptada y solo si la persona marcó «Recordar este equipo».
+- Anfitrión → `Emparejado(Some(llave) | None)`. `llave` son 32 bytes al azar en hexadecimal. Viaja una sola vez, por el canal cifrado de una sesión que ya demostró la clave.
+- El anfitrión solo la da si se entró con la clave **permanente**. Con la temporal, con autorización o sin instalar responde `None`.
+- **El anfitrión no guarda la llave**, sino su verificador SRP, junto a la llave de iroh del visor. Solo sirve desde ese visor. Guarda como máximo 100; al llegar, no empareja más. Un visor que empareja otra vez reemplaza su llave.
+- **El visor** la guarda con DPAPI, ligada al número o dirección con que entró.
+- **Al volver**, la llave hace de clave en los pasos 1 a 4: no viaja, y vale `CualClave::Emparejada`. Si ya no sirve, cuenta como clave incorrecta, el visor la olvida y pide la contraseña.
+- Quitar un equipo de la lista del anfitrión invalida su llave desde la siguiente conexión. Cambiar la clave permanente no quita los emparejados.
 
 ## 6. Quién puede entrar
 Hay dos caminos: demostrar la clave (punto 5) o pedir permiso.
@@ -103,7 +114,8 @@ En los dos casos:
 
 - Anfitrión → `Esperando` mientras la persona decide.
 - Anfitrión → `Resultado::Aceptado { ancho, alto }` o `Resultado::Rechazado { motivo }`.
-- El desatendido solo vale con la clave **permanente**. Con la temporal se aplica el modo normal.
+- El desatendido solo vale con la clave **permanente** o con un equipo emparejado, que tuvo que entrar antes con ella. Con la temporal se aplica el modo normal.
+- Emparejar ahorra la clave, no el permiso: en «Preguntarme siempre» se pregunta igual.
 - Si no se puede escribir en el registro de Windows, no se acepta ninguna conexión.
 - Una sola sesión a la vez.
 
@@ -150,6 +162,20 @@ Sin instalar falta el servicio, así que antes del paso 1:
 3. Con el permiso, se copia el programa a «Archivos de programa», donde solo escribe un administrador, y se enciende un servicio temporal, que queda marcado para borrarse al parar.
 4. El servicio temporal atiende un solo pedido, y solo de la app que lo pidió, por un tubo propio. Vuelve a comprobar la cuenta y lo anota igual que el instalado. Se para cuando termina el ayudante o se cierra la app. La copia se borra al reiniciar Windows o la próxima vez que se use.
 
+### 7.3 Resolución del anfitrión
+Cambia de verdad el monitor del anfitrión. No es lo mismo que `ElegirAltura`, que solo encoge la imagen.
+
+- `MiMonitor { ancho: u16, alto: u16, escala: u16 }` del visor, al empezar y antes de cada `Resolucion(Igual)`: el monitor donde está su ventana, en puntos reales, y su escala en tanto por ciento. La escala es informativa: Windows no ofrece una forma oficial de cambiarla desde un programa.
+- `Resolucion(Igual | Fija { ancho, alto } | Original | NoCambiar)` del visor, al empezar y al elegir en la barra.
+  - `Igual`: el modo admitido más parecido a `MiMonitor`. Es lo que se usa la primera vez.
+  - `Fija`: solo ese tamaño exacto.
+  - `Original`: la que tenía antes de la sesión.
+  - `NoCambiar`: deja la que hay.
+- `ResolucionPuesta { ancho, alto, bien }` del anfitrión, siempre: cómo quedó la pantalla. `bien` es falso si no se pudo o el monitor no lo admite; entonces se queda como estaba.
+- Vale para la pantalla que se ve. Si se elige otra con `ElegirPantalla`, se aplica también a esa.
+- Solo se usan modos que Windows dice que ese monitor admite, de 1024 × 720 en adelante, y se prueban antes de ponerlos.
+- **Siempre vuelve.** Al terminar la sesión, por lo que sea, el anfitrión repone la original; si Windows no lo permite en ese momento (pantalla bloqueada), insiste hasta lograrlo. El cambio es temporal y no se guarda en Windows: si el programa se cierra de golpe o el PC se reinicia, vuelve sola.
+
 ## 8. Ratón y teclado
 Solo del visor al anfitrión, por control, y solo con la sesión aceptada.
 
@@ -172,12 +198,13 @@ En el Visor de eventos de Windows, con el origen `MiRemoto`: en el registro gene
 
 | Id | Cuándo |
 | --- | --- |
-| 1 | empieza una sesión: quién, dirección (o por qué relé llegó), con o sin aviso, y si entró con la clave temporal, la permanente o autorización |
+| 1 | empieza una sesión: quién, dirección (o por qué relé llegó), con o sin aviso, y si entró con la clave temporal, la permanente, emparejado o con autorización |
 | 2 | termina: lo anterior, por qué camino fue, cuánto duró y, si no hubo video, por qué |
 | 3 | conexión rechazada o sin respuesta |
 | 4 | clave incorrecta |
 | 5 | se activó o desactivó el acceso desatendido |
 | 6 | alguien pidió el modo administrador: quién, desde dónde, con qué cuenta y si se activó |
+| 7 | se emparejó un equipo o se quitó: quién, desde dónde y su llave pública |
 
 El inicio se escribe **antes** de enviar la primera imagen; si no se puede escribir, no hay sesión.
 
@@ -193,12 +220,13 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 - Se ve una pantalla cada vez.
 
 ## 12. Pendiente
-- Emparejamiento y resolución (fase 5). Archivos y portapapeles (fase 6).
+- Archivos y portapapeles (fase 6).
 
 ## 13. Historial de cambios
 | Fecha | Cambio |
 | --- | --- |
 | 2026-12-26 | Esqueleto inicial |
+| 2026-12-26 | Versión 7: emparejar equipos y resolución del anfitrión |
 | 2026-12-26 | Versión 1: fase 1 completa |
 | 2026-12-26 | Versión 2: `PedirPermiso`; con la clave se entra sin preguntar; video sin tarjeta gráfica |
 | 2026-12-26 | Versión 3: `FalloVideo`; si la tarjeta falla después de arrancar, sigue el procesador |
