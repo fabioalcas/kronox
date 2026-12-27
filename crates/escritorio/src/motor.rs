@@ -215,22 +215,32 @@ pub async fn trabajar(puertas: Puertas, administrador: Option<Administrador>) ->
             }
         }
     };
-    let (mut dicho, mut visto) = (Frente::Libre, Frente::Libre);
-    // Avisa cuando Windows no deja usar el ratón, y lo recupera si puede.
+    let (mut dicho, mut visto, mut veces) = (None, Frente::Libre, 0u32);
+    // Cuando Windows no deja usar el ratón, lo recupera si puede y si no avisa.
     let mut mirar_frente = || {
         if privilegiado {
             return;
         }
-        // Dos veces seguidas: al cambiar de ventana hay instantes raros.
         let ahora = frente::estado();
-        if std::mem::replace(&mut visto, ahora) != ahora || dicho == ahora {
+        veces = if ahora == visto { veces + 1 } else { 1 };
+        visto = ahora;
+        // Al cambiar de ventana hay instantes raros: hacen falta dos miradas.
+        if veces == 2
+            && (ahora == Frente::Oculto
+                || ahora == Frente::Administrador && frente::recien_minimizada())
+        {
+            std::thread::spawn(frente::recuperar);
             return;
         }
-        dicho = ahora;
-        if ahora == Frente::Oculto {
-            std::thread::spawn(frente::recuperar);
+        // Si no se recuperó, hay que decirlo.
+        if veces >= 2 && (ahora != Frente::Oculto || veces >= 6) {
+            let tapa = (ahora != Frente::Libre)
+                .then(|| frente::programa().unwrap_or_else(|| "desconocido".into()));
+            if tapa != dicho {
+                dicho.clone_from(&tapa);
+                let _ = respuestas.send(Control::Tapado(tapa));
+            }
         }
-        let _ = respuestas.send(Control::Tapado(ahora == Frente::Administrador));
     };
     // Conectar, quitar o cambiar una pantalla a mitad de la sesión.
     let vigilar = async {

@@ -6,7 +6,8 @@ use crate::{
 };
 use equipo::ventana::{Asa, Aviso, sin_boton};
 use nucleo::mensajes::{
-    Control, Cuadro, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Resolucion, Secreto, Tamano,
+    Control, Cuadro, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Resolucion, Secreto,
+    Tamano, limpiar,
 };
 use red::{ErrorRed, SesionVisor, enviar, recibir};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
@@ -198,7 +199,7 @@ impl Barra<'_> {
         self.cambiar(move |b| {
             b.set_administrador(activo);
             if activo {
-                b.set_tapado(false);
+                b.set_tapado(Default::default());
             }
             if matches!(estado, EstadoAdmin::Activo | EstadoAdmin::Terminado) {
                 b.set_aviso(texto.into());
@@ -232,7 +233,7 @@ async fn mostrar(barra: &Barra<'_>, nombre: &str, inicio: &Preferencias) -> Opti
         b.set_completa(false);
         b.set_plegada(false);
         b.set_administrador(false);
-        b.set_tapado(false);
+        b.set_tapado(Default::default());
         b.set_aviso(nota.into());
         let _ = b.show();
         let cual = asa(b.window());
@@ -421,7 +422,10 @@ pub async fn mirar(
                         b.set_pantalla(elegida.into());
                     });
                 }
-                Ok(Control::Tapado(si)) => barra.cambiar(move |b| b.set_tapado(si)),
+                Ok(Control::Tapado(programa)) => {
+                    let programa = programa.map(|p| limpiar(&p)).unwrap_or_default();
+                    barra.cambiar(move |b| b.set_tapado(programa.into()));
+                }
                 Ok(Control::Emparejado(llave)) => {
                     let aviso = match llave {
                         Some(Secreto(llave)) => {

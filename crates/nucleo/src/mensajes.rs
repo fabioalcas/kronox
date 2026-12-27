@@ -4,7 +4,7 @@
 use crate::acceso::{Prueba, Reto};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION_PROTOCOLO: u8 = 8;
+pub const VERSION_PROTOCOLO: u8 = 9;
 pub const ALPN: &[u8] = b"miremoto/1";
 pub const ETIQUETA_CANAL: &[u8] = b"EXPORTER-miremoto-srp";
 pub const PUERTO: u16 = 47820;
@@ -229,8 +229,9 @@ pub enum Control {
         alto: u16,
         bien: bool,
     },
-    /// Delante hay una ventana de administrador: el ratón no responde.
-    Tapado(bool),
+    /// Delante hay una ventana con más permisos, de este programa, y el ratón
+    /// no responde. Con `None` ya responde.
+    Tapado(Option<String>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

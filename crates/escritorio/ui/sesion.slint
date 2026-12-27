@@ -61,7 +61,8 @@ export component BarraControl inherits Window {
     // Ya se entró con una cuenta de administrador.
     in property <bool> administrador;
     // Delante hay una ventana de administrador y el ratón no responde.
-    in property <bool> tapado;
+    // Nombre del programa; vacío si no pasa nada.
+    in property <string> tapado;
     in-out property <string> aviso;
     callback elegir-pantalla(int);
     callback elegir-altura(int);
@@ -119,7 +120,7 @@ export component BarraControl inherits Window {
             Text {
                 horizontal-stretch: 1;
                 vertical-alignment: center;
-                text: root.aviso != "" ? root.aviso : root.tapado ? "Ventana de administrador delante. Para salir: Acciones → Mostrar escritorio" : root.nombre + (root.administrador ? " · administrador" : "");
+                text: root.aviso != "" ? root.aviso : root.tapado != "" ? "Windows bloquea el ratón por " + root.tapado + ". Prueba Acciones → Mostrar escritorio" : root.nombre + (root.administrador ? " · administrador" : "");
                 color: Tema.texto-suave;
                 font-size: 14px;
                 overflow: elide;

@@ -173,6 +173,7 @@
 ### Versión 0.5.1: el ratón se perdía al minimizar (2026-12-27)
 - **Fallo:** controlando un PC con la app sin instalar, al minimizar allí Mi Remoto ya no respondía el ratón. Con «Entrar como administrador» sí, y con «Mostrar escritorio» también. Es la protección de Windows: queda delante algo con más permisos, aunque no se vea.
 - **Cambio:** al conectarse alguien, Mi Remoto se minimiza solo, instalado o no (con el acceso desatendido no se toca). Al minimizar deja delante una ventana normal o el escritorio. Si aun así algo invisible bloquea el ratón, lo detecta y muestra el escritorio.
+- **0.5.2:** Fabio probó la 0.5.1 en `pc-pruebas` y seguía. La barra decía «Ventana de administrador delante» sin que él viera ninguna: Windows da por visible una ventana que no se ve. Ahora se reconocen las transparentes, diminutas, sin título o fuera de la pantalla, y tras minimizar se recupera el ratón tape lo que tape. La barra dice qué programa es.
 - Si es una ventana de administrador a la vista, la barra lo explica. «Mostrar escritorio» está en Acciones.
 - **Comprobado con dos copias:** se minimiza sola, el ratón sigue tras minimizarla a mano desde lejos, y «Mostrar escritorio» funciona. El bloqueo original no se pudo reproducir en el PC de Fabio: falta que lo confirme en el otro equipo.
 
