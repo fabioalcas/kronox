@@ -44,7 +44,7 @@ Fabio quiere, como el acceso desatendido de TightVNC, poder conectarse para audi
 
 - **Solo lo activa un administrador** del PC, en Ajustes, y Windows pide la elevación (UAC) en ese momento. Un usuario normal no puede activarlo ni verlo activado.
 - **Siempre deja registro.** Cada conexión (quién, cuándo, desde qué dirección, si fue con aviso o sin aviso, cuánto duró) se escribe en el Visor de eventos de Windows, en un registro propio que un usuario normal no puede borrar. El registro no es opcional: es lo que hace que esto sea auditoría y no espionaje oculto.
-- **No se esconde del sistema.** El programa aparece en Procesos y en los programas instalados. No se oculta del Administrador de tareas, no registra teclas ni enciende cámara o micrófono, y no copia archivos a escondidas.
+- **No se esconde del sistema.** El programa aparece en Procesos y en los programas instalados. No se oculta del Administrador de tareas, no registra teclas ni enciende cámara o micrófono, y no copia archivos sin dejarlo anotado.
 - **La clave sigue siendo obligatoria.** «Sin aviso» quita el aviso al usuario, no la contraseña. Vale también un equipo emparejado, que ya demostró la permanente.
 
 **Versión sin instalar (se hace en la fase 2):** no pide permiso de administrador. Como no puede crear el registro propio, anota las conexiones en el registro general de Windows («Aplicación»), que un usuario normal tampoco puede borrar. Sigue sin ser opcional: si no se puede anotar, no hay sesión. El acceso desatendido no está disponible sin un administrador.
@@ -90,7 +90,7 @@ La versión sin instalar no debe pedir permiso de administrador para el uso norm
 | 4 | Un solo `MiRemoto.exe` para dar soporte sin instalar y para instalar | Fabio lo instala con el botón y conserva su número |
 | 5 | Recordar la clave emparejando equipos; resolución automática del otro PC, que vuelve a la suya al terminar | Entra sin clave a un equipo emparejado y la resolución se ajusta sola |
 | 6 | Archivos y portapapeles en los dos sentidos (Fabio la llama «fase 5»; lo del celular va con la app Android) | Copia un archivo y una carpeta de ida y vuelta, y sigue tras un corte |
-| 7 | Seguridad y empresa: código de 6 dígitos, registro de conexiones, relé propio, .msi, ficha del equipo, terminal, GLPI | Lista definida con Fabio al llegar |
+| 7 | Escritorio seguro y empresa (Fabio las llama «6 y 7»): Ctrl + Alt + Supr, pantalla de bloqueo, teclado en pantalla, .msi, ficha del equipo, terminal, número en el registro para GLPI. Para más adelante, solo si Fabio lo pide: código de 6 dígitos y relé propio | Fabio entra con el otro PC bloqueado, abre la terminal e instala con el .msi |
 | 8 | App Android (Fabio la dejó para el final): modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos, resolución para celular | Fabio usa el Explorador del PC solo con el dedo |
 
 ## Modo administrador (fase 3)
@@ -119,8 +119,19 @@ Lo pidió Fabio el 2026-12-27. El detalle está en `docs/protocolo.md`, 7.4.
 
 - Ventana de dos lados: este equipo a la izquierda, el otro a la derecha. Junto a la pantalla remota o sin verla. Funciona sin instalar.
 - El dueño puede desactivar en Ajustes que se copien archivos. Se respeta siempre y corta lo que esté en marcha.
-- **Nunca a escondidas:** en una sesión sin aviso no hay archivos ni portapapeles, y una sesión solo de archivos muestra siempre la barra. Cada copia se anota en el registro antes de empezar; si no se puede, no se copia.
+- **También sin aviso** (lo decidió Fabio el 2026-12-27, para poder auditar): en el acceso desatendido funcionan archivos y portapapeles, con el mismo permiso de Ajustes y el mismo registro. Una sesión solo de archivos muestra siempre la barra.
+- Cada copia se anota en el registro antes de empezar; si no se puede, no se copia. Del texto del portapapeles se anota cuántas letras, nunca lo que dice.
 - El equipo controlado no puede mirar ni tocar el disco de quien controla.
+
+## Escritorio seguro y empresa (fase 7)
+
+Lo pidió Fabio el 2026-12-27. El detalle está en `docs/protocolo.md`, 7.1, 7.2, 7.5 y 7.6.
+
+- **Pantalla de bloqueo, avisos de permiso y Ctrl + Alt + Supr:** solo en modo administrador, con una cuenta de administrador del otro PC.
+- **Teclado en pantalla:** es propio y se dibuja en el equipo que controla. El de Windows no obedece clics que llegan de lejos.
+- **Terminal:** pide siempre una cuenta de administrador del otro PC, muestra siempre la barra y queda en el registro. No se anota el texto de las órdenes, que puede llevar contraseñas. Al cerrar no queda ningún proceso.
+- **GLPI:** el de Fabio es interno y sin API. No se llama a GLPI ni se crean tickets: el servicio escribe el número en `HKLM\SOFTWARE\MiRemoto` y lo recoge el inventario. Nunca una contraseña. Ver `docs/glpi.md`.
+- **`.msi`:** se arma con lo que trae Windows, sin instalar herramientas. Ver `instalador/README.md`.
 
 ## Icono junto al reloj (fase 3)
 

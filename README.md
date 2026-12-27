@@ -2,11 +2,11 @@
 
 App propia de escritorio remoto. Un solo programa para Windows que sirve para controlar otro PC y para ser controlado. Más adelante tendrá una app para Android.
 
-**Estado: archivos y portapapeles listos.** Ve y controla otro PC por internet con su número de 9 cifras, y copia archivos en los dos sentidos. No hace falta tarjeta gráfica ni permiso de administrador. El avance está en [docs/avance.md](docs/avance.md).
+**Estado: completa para Windows.** Ve y controla otro PC por internet con su número de 9 cifras, también bloqueado, y copia archivos en los dos sentidos. Además muestra la ficha del equipo y abre una terminal sin ver la pantalla. No hace falta tarjeta gráfica ni permiso de administrador. El avance está en [docs/avance.md](docs/avance.md).
 
 ## Descargar
 1. Entra a [Releases](https://github.com/fabioalcas/mi-remoto/releases) con tu cuenta de GitHub (el repositorio es privado).
-2. En la versión más reciente, baja `MiRemoto.exe`. Es el único archivo.
+2. En la versión más reciente, baja `MiRemoto.exe`. Es lo único que hace falta. `MiRemoto.msi` es para [repartirlo en una empresa](instalador/README.md).
 3. Ábrelo. Sin instalar ya sirve para recibir ayuda. Con el botón «Instalar en este equipo» tendrás todo lo demás.
 
 Windows puede mostrar un aviso azul, porque el programa aún no tiene firma digital. Si lo bajaste de aquí, pulsa «Más información» y «Ejecutar de todas formas».
@@ -46,5 +46,5 @@ Queda en `target\entregables`.
 - `directorio`: el servicio de Cloudflare que traduce números a llaves. [Cómo publicarlo](directorio/README.md).
 - `crates/equipo`: video, ratón, teclado y permisos de Windows.
 - `crates/escritorio`: la ventana de Windows, hecha con [Slint](https://slint.dev).
-- `instalador`: el asistente de instalación.
-- `docs`: [protocolo](docs/protocolo.md), [guía visual](docs/diseno.md) y [avance](docs/avance.md).
+- `instalador`: el asistente de instalación y el `.msi` para [repartirlo por directiva de grupo](instalador/README.md).
+- `docs`: [protocolo](docs/protocolo.md), [guía visual](docs/diseno.md), [GLPI](docs/glpi.md) y [avance](docs/avance.md).

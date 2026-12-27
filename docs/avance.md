@@ -223,3 +223,38 @@ Fabio la pidió como «fase 5».
 - No viaja lo que se copia desde un gestor de contraseñas.
 - Los accesos a otras carpetas (enlaces) y los archivos abiertos en exclusiva por otro programa se saltan y se avisa.
 - Los dos equipos necesitan la misma versión.
+
+## Fase 7: escritorio seguro y empresa
+**Estado:** programada el 2026-12-27, versión 0.7.0. Falta que Fabio pruebe lo que pide permiso de administrador. Fabio la llama «fases 6 y 7».
+
+### Hecho
+- **Pantalla protegida:** si el otro PC está bloqueado o muestra un aviso de permiso, la sesión ya no se corta. La barra lo explica y, si está bloqueado, se abre sola la ventana de la cuenta de administrador. Con ella se ve y se maneja.
+- **Ctrl + Alt + Supr:** lo envía el servicio, solo en modo administrador. También sin instalar, con el servicio temporal.
+- **Bloquear:** lo hace siempre la app de la persona, también en modo administrador.
+- **Teclado en pantalla:** propio, en el lado que controla, con las letras del teclado de quien lo usa.
+- **Ficha del equipo** y **Terminal de administrador**, en el menú «…» de cada tarjeta.
+- **Archivos y portapapeles sin aviso:** quitado el límite, como pidió Fabio. Siguen el permiso de Ajustes y el registro. Del texto copiado se anota cuántas letras.
+- **Número para GLPI** en el registro de Windows, escrito por el servicio. Guía en `docs/glpi.md`.
+- **`MiRemoto.msi`**, armado sin instalar ninguna herramienta. Guía en `instalador/README.md`.
+
+### Comprobado (2026-12-27, dos copias en el PC de Fabio)
+- Ficha: del menú «…» a los datos, completa.
+- Terminal: una cuenta inventada no entra. Por dentro, con permisos normales y una copia de prueba: órdenes, tildes, «Detener», mucho texto y cerrar. Un programa abierto desde ella se cerró con ella.
+- Teclado en pantalla: escribió «Hola 1!» solo con clics, sin quitarle el foco a la sesión.
+- `.msi`: Windows lo abre, saca el mismo programa y reconoce la instalación anterior. No se instaló.
+
+### Pendiente: necesita a Fabio
+- Entrar con el otro PC bloqueado, contestar un aviso de permiso y enviar Ctrl + Alt + Supr.
+- La terminal con una cuenta de administrador real.
+- Copiar archivos en una sesión sin aviso.
+- Instalar el `.msi` en un PC y después por directiva.
+- El número en GLPI, forzando un inventario.
+- `pc-pruebas` no se pudo usar: Windows no deja abrir el programa allí desde este PC.
+
+### Límites
+- Si el PC se reinició y nadie ha iniciado sesión en Windows, Mi Remoto no contesta: la app se abre al iniciar sesión.
+- La pantalla de bloqueo se ve con una cuenta de administrador del otro PC, no solo con la clave.
+- Ctrl + Alt + Supr no llega si la persona está por Escritorio remoto o si la empresa lo prohibió por directiva.
+- La terminal no sirve para programas que hacen preguntas mientras funcionan.
+- El número para GLPI es del último usuario de Windows que abrió Mi Remoto en ese PC.
+- Los dos equipos necesitan la versión 0.7.0.
