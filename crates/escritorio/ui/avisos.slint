@@ -5,8 +5,6 @@ import { Boton, Campo, Casilla, Opcion, Parrafo } from "piezas.slint";
 export component AvisoEntrada inherits Window {
     in property <string> quien;
     in property <string> direccion;
-    // Pide usar la red, no ver la pantalla.
-    in property <bool> tunel;
     in-out property <int> quedan;
     callback responder(bool);
     public function enfocar() { rechazar.focus(); }
@@ -27,14 +25,14 @@ export component AvisoEntrada inherits Window {
         padding: 24px;
         spacing: 16px;
         Text {
-            text: root.quien + (root.tunel ? " quiere usar la red de este equipo" : " quiere conectarse");
+            text: root.quien + " quiere conectarse";
             color: Tema.texto;
             font-size: 20px;
             font-weight: 600;
             wrap: word-wrap;
         }
         Parrafo {
-            text: (root.tunel ? "Podrá llegar a otros equipos y servicios de tu red. No verá tu pantalla." : "Verá tu pantalla y podrá usar tu ratón y tu teclado.") + " Acepta solo si conoces a esta persona.";
+            text: "Verá tu pantalla y podrá usar tu ratón y tu teclado. Acepta solo si conoces a esta persona.";
             color: Tema.texto;
         }
         Parrafo { text: "Viene de " + root.direccion + ". Se rechaza sola en " + root.quedan + " s."; }

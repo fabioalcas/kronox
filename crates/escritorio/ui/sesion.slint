@@ -55,11 +55,13 @@ export component BarraControl inherits Window {
     in property <int> calidad;
     in property <bool> completa;
     in property <bool> plegada;
+    // Ya se entró con una cuenta de administrador.
+    in property <bool> administrador;
     in-out property <string> aviso;
     callback elegir-pantalla(int);
     callback elegir-altura(int);
     callback elegir-calidad(int);
-    // Una de: completa, plegar, tareas, bloquear, teclado, archivos, volver, desconectar.
+    // Una de: completa, plegar, tareas, bloquear, teclado, administrador, consola, archivos, volver, desconectar.
     callback hacer(string);
     property <string> latencia: ms < 0 ? "… ms" : ms + " ms";
     property <string> cuadros: fps + " FPS";
@@ -112,7 +114,7 @@ export component BarraControl inherits Window {
             Text {
                 horizontal-stretch: 1;
                 vertical-alignment: center;
-                text: root.aviso != "" ? root.aviso : root.nombre;
+                text: root.aviso != "" ? root.aviso : root.nombre + (root.administrador ? " · administrador" : "");
                 color: Tema.texto-suave;
                 font-size: 14px;
                 overflow: elide;
@@ -202,6 +204,17 @@ export component BarraControl inherits Window {
                 menu-acciones := ContextMenuArea {
                     Menu {
                         MenuItem {
+                            title: root.administrador ? "Ya entraste como administrador" : "Entrar como administrador…";
+                            enabled: !root.administrador;
+                            activated => { root.hacer("administrador"); }
+                        }
+                        MenuItem {
+                            title: "Símbolo del sistema como administrador";
+                            enabled: root.administrador;
+                            activated => { root.hacer("consola"); }
+                        }
+                        MenuSeparator { }
+                        MenuItem {
                             title: "Administrador de tareas";
                             activated => { root.hacer("tareas"); }
                         }
@@ -210,7 +223,7 @@ export component BarraControl inherits Window {
                             activated => { root.hacer("teclado"); }
                         }
                         MenuItem {
-                            title: "Bloquear (no podrás desbloquearlo desde aquí)";
+                            title: root.administrador ? "Bloquear" : "Bloquear (no podrás desbloquearlo desde aquí)";
                             activated => { root.hacer("bloquear"); }
                         }
                         MenuSeparator { }
@@ -244,22 +257,23 @@ export component BarraControl inherits Window {
     }
 }
 
-// Pide a dónde lleva el túnel y por qué puerto de este PC se entra.
-export component VentanaTunel inherits Window {
-    in property <bool> elegir-equipo;
-    in-out property <string> equipo <=> cual.text;
-    in-out property <string> destino <=> campo.text;
-    in-out property <string> puerto <=> local.text;
-    in property <string> error;
-    callback abrir(string, string, string);
-    callback sugerir(string) -> string;
+// Pide una cuenta de administrador del otro equipo.
+export component VentanaAdmin inherits Window {
+    in property <string> equipo;
+    in-out property <string> usuario <=> cuenta.text;
+    in-out property <string> clave <=> campo.text;
+    in property <string> mensaje;
+    in property <bool> ocupado;
+    callback entrar(string, string);
     callback cancelar();
-    public function enfocar() { if (root.elegir-equipo) { cual.focus(); } else { campo.focus(); } }
-    function intentar() { root.abrir(cual.text, campo.text, local.text); }
-    // El puerto se propone solo, hasta que la persona escriba uno.
-    in-out property <bool> tocado;
+    public function enfocar() { if (cuenta.text == "") { cuenta.focus(); } else { campo.focus(); } }
+    function intentar() {
+        if (!root.ocupado && cuenta.text != "" && campo.text != "") {
+            root.entrar(cuenta.text, campo.text);
+        }
+    }
 
-    title: "Mi Remoto: abrir túnel";
+    title: "Mi Remoto: entrar como administrador";
     icon: @image-url("../recursos/icono.png");
     background: Tema.fondo;
     default-font-family: Tema.fuente;
@@ -277,47 +291,27 @@ export component VentanaTunel inherits Window {
             padding: 24px;
             spacing: 16px;
             Text {
-                text: "Abrir túnel";
+                text: "Entrar como administrador";
                 color: Tema.texto;
                 font-size: 20px;
                 font-weight: 600;
             }
-            VerticalLayout {
-                spacing: 8px;
-                Parrafo { text: "A través de este equipo"; }
-                cual := Campo {
-                    placeholder: "Número o nombre del equipo";
-                    etiqueta: "Equipo";
-                    accepted => { campo.focus(); }
-                }
+            Parrafo { text: "Escribe una cuenta de administrador de " + root.equipo + ". Podrás manejar las ventanas de permisos y abrir programas como administrador. No se guarda."; }
+            cuenta := Campo {
+                placeholder: "Usuario, o DOMINIO\\usuario";
+                etiqueta: "Usuario administrador";
+                accepted => { campo.focus(); }
             }
-            VerticalLayout {
-                spacing: 8px;
-                Parrafo { text: "Destino, visto desde ese equipo"; }
-                campo := Campo {
-                    placeholder: "10.20.10.140:3389";
-                    etiqueta: "Destino";
-                    accepted => { root.intentar(); }
-                    edited => {
-                        if (!root.tocado) {
-                            local.text = root.sugerir(self.text);
-                        }
-                    }
-                }
+            campo := Campo {
+                placeholder: "Contraseña de Windows";
+                etiqueta: "Contraseña de administrador";
+                secreto: true;
+                accepted => { root.intentar(); }
             }
-            VerticalLayout {
-                spacing: 8px;
-                Parrafo { text: "Puerto en este PC. Luego te conectas a localhost y este puerto"; }
-                local := Campo {
-                    placeholder: "13389";
-                    etiqueta: "Puerto en este PC";
-                    accepted => { root.intentar(); }
-                    edited => { root.tocado = true; }
-                }
-            }
-            if root.error != "": Parrafo {
-                text: root.error;
+            if root.mensaje != "": Parrafo {
+                text: root.mensaje;
                 color: Tema.texto;
+                accessible-role: text;
             }
             HorizontalLayout {
                 spacing: 16px;
@@ -329,7 +323,7 @@ export component VentanaTunel inherits Window {
                 Boton {
                     horizontal-stretch: 1;
                     principal: true;
-                    text: "Abrir";
+                    text: "Entrar";
                     clicked => { root.intentar(); }
                 }
             }

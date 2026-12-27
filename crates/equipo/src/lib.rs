@@ -9,10 +9,12 @@
 
 mod acciones;
 pub mod administrador;
+pub mod bandeja;
 pub mod mando;
 mod pantallas;
 pub mod registro;
 pub mod secreto;
+pub mod servicio;
 pub mod ventana;
 pub mod video;
 

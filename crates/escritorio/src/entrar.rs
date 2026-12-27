@@ -1,9 +1,13 @@
 //! Este equipo mira y controla a otro.
 
-use crate::{abrir, ventana::BarraControl};
-use equipo::ventana::{Asa, Aviso};
-use nucleo::mensajes::{Control, Cuadro, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Tamano};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use crate::{
+    abrir, asa,
+    ventana::{BarraControl, VentanaAdmin},
+};
+use equipo::ventana::{Asa, Aviso, sin_boton};
+use nucleo::mensajes::{
+    Control, Cuadro, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Secreto, Tamano,
+};
 use red::{ErrorRed, SesionVisor, enviar, recibir};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 use std::{
@@ -16,6 +20,7 @@ use tokio::sync::{mpsc, oneshot};
 /// Lo que se pulsa en la barra de la sesión.
 pub enum Boton {
     Control(Control),
+    Administrador { usuario: String, clave: Secreto },
     Plegar,
     Completa,
     Volver,
@@ -77,7 +82,7 @@ impl Latencia {
 }
 
 /// Esconde la barra al terminar, pase lo que pase.
-struct Barra<'a>(&'a Weak<BarraControl>, &'a Botonera);
+struct Barra<'a>(&'a Weak<BarraControl>, &'a Weak<VentanaAdmin>, &'a Botonera);
 
 impl Barra<'_> {
     fn cambiar(&self, cambio: impl FnOnce(&BarraControl) + Send + 'static) {
@@ -87,9 +92,52 @@ impl Barra<'_> {
 
 impl Drop for Barra<'_> {
     fn drop(&mut self) {
-        abrir(&self.1.0).take();
+        abrir(&self.2.0).take();
+        let _ = self.1.upgrade_in_event_loop(|admin| esconder(&admin));
         self.cambiar(|barra| {
             let _ = barra.hide();
+        });
+    }
+}
+
+/// Cierra la ventana de la cuenta de administrador y borra lo escrito.
+pub fn esconder(admin: &VentanaAdmin) {
+    admin.set_clave(Default::default());
+    admin.set_mensaje(Default::default());
+    admin.set_ocupado(false);
+    let _ = admin.hide();
+}
+
+impl Barra<'_> {
+    /// Respuesta del otro equipo al modo administrador.
+    fn administrador(&self, estado: EstadoAdmin) {
+        let texto = match estado {
+            EstadoAdmin::Activo => "Ya eres administrador en este equipo.",
+            EstadoAdmin::Terminado => "Terminó el modo administrador.",
+            EstadoAdmin::ClaveIncorrecta => "El usuario o la contraseña no son correctos.",
+            EstadoAdmin::NoEsAdministrador => "Esa cuenta no es de administrador.",
+            EstadoAdmin::SinServicio => {
+                "Hace falta que el otro equipo tenga Mi Remoto instalado, no solo abierto."
+            }
+            EstadoAdmin::SinRegistro => {
+                "El otro equipo no pudo anotarlo en su registro, así que no lo permitió."
+            }
+            EstadoAdmin::Fallo => "Windows no lo permitió en el otro equipo. Prueba otra vez.",
+        };
+        let activo = estado == EstadoAdmin::Activo;
+        self.cambiar(move |b| {
+            b.set_administrador(activo);
+            if matches!(estado, EstadoAdmin::Activo | EstadoAdmin::Terminado) {
+                b.set_aviso(texto.into());
+            }
+        });
+        let _ = self.1.upgrade_in_event_loop(move |admin| {
+            if activo {
+                return esconder(&admin);
+            }
+            admin.set_clave(Default::default());
+            admin.set_ocupado(false);
+            admin.set_mensaje(texto.into());
         });
     }
 }
@@ -108,13 +156,13 @@ async fn mostrar(barra: &Barra<'_>, nombre: &str) -> Option<isize> {
         b.set_calidad(0);
         b.set_completa(false);
         b.set_plegada(false);
+        b.set_administrador(false);
         b.set_aviso(Default::default());
         let _ = b.show();
-        let asa = b.window().window_handle();
-        let cual = match asa.window_handle().map(|a| a.as_raw()) {
-            Ok(RawWindowHandle::Win32(a)) => Some(a.hwnd.get()),
-            _ => None,
-        };
+        let cual = asa(b.window());
+        if let Some(cual) = cual {
+            sin_boton(cual, None);
+        }
         let _ = responde.send(cual);
     });
     tokio::time::timeout(Duration::from_secs(2), respuesta)
@@ -136,11 +184,12 @@ pub async fn mirar(
     mut sesion: SesionVisor,
     nombre: &str,
     barra: &Weak<BarraControl>,
+    admin: &Weak<VentanaAdmin>,
     botonera: &Botonera,
 ) -> Result<(), String> {
     let (avisar, mut avisos) = mpsc::unbounded_channel();
     *abrir(&botonera.0) = Some(avisar.clone());
-    let barra = Barra(barra, botonera);
+    let barra = Barra(barra, admin, botonera);
     let titulo = format!("{nombre} - Mi Remoto (pantalla completa: Ctrl + Alt + Enter)");
     let tamano = (u32::from(sesion.ancho), u32::from(sesion.alto));
     let ventana: Asa = tokio::task::spawn_blocking(move || {
@@ -206,6 +255,10 @@ pub async fn mirar(
                     barra.cambiar(move |b| b.set_plegada(si));
                     continue;
                 }
+                // El teclado se queda en la ventana de la cuenta.
+                Suceso::Boton(Boton::Administrador { usuario, clave }) => {
+                    Control::Administrador { usuario, clave }
+                }
                 Suceso::Boton(Boton::Desconectar) => Control::Adios(Motivo::Normal),
                 Suceso::Boton(boton) => {
                     // Tras pulsar un botón, el teclado vuelve al otro equipo.
@@ -220,7 +273,9 @@ pub async fn mirar(
                             ventana.pantalla_completa();
                             continue;
                         }
-                        Boton::Volver | Boton::Desconectar => continue,
+                        Boton::Volver | Boton::Desconectar | Boton::Administrador { .. } => {
+                            continue;
+                        }
                     }
                 }
             };
@@ -249,6 +304,7 @@ pub async fn mirar(
                         b.set_pantalla(elegida.into());
                     });
                 }
+                Ok(Control::EstadoAdministrador(estado)) => barra.administrador(estado),
                 Err(_) => return (Motivo::Normal, detalle),
                 Ok(_) => {}
             }

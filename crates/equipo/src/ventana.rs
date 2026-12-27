@@ -21,12 +21,16 @@ use windows::{
                 MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient,
             },
         },
-        System::LibraryLoader::GetModuleHandleW,
+        System::{
+            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+            LibraryLoader::GetModuleHandleW,
+        },
         UI::{
             HiDpi::GetDpiForWindow,
             Input::KeyboardAndMouse::{
                 GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_HOME, VK_MENU, VK_RETURN,
             },
+            Shell::{ITaskbarList, TaskbarList},
             WindowsAndMessaging::*,
         },
     },
@@ -107,6 +111,40 @@ impl Asa {
 impl Drop for Asa {
     fn drop(&mut self) {
         self.mandar(Orden::Cerrar);
+    }
+}
+
+/// Pone una ventana delante y le da el teclado, si Windows lo permite.
+pub fn traer(ventana: isize) {
+    // SAFETY: si la ventana ya no existe, solo devuelve que no se pudo.
+    unsafe {
+        let _ = SetForegroundWindow(HWND(ventana as *mut _));
+    }
+}
+
+/// Quita el botón de una ventana de la barra de tareas. Con dueño, además va
+/// siempre delante de él y se minimiza con él.
+pub fn sin_boton(ventana: isize, dueno: Option<isize>) {
+    let ventana = HWND(ventana as *mut _);
+    // SAFETY: ventanas de este programa; si alguna ya no existe, las llamadas
+    // solo devuelven error. La lista de tareas se suelta sola.
+    unsafe {
+        let estilo = GetWindowLongPtrW(ventana, GWL_EXSTYLE);
+        let mut nuevo = estilo & !(WS_EX_APPWINDOW.0 as isize);
+        match dueno {
+            Some(dueno) => {
+                SetWindowLongPtrW(ventana, GWLP_HWNDPARENT, dueno);
+            }
+            None => nuevo |= WS_EX_TOOLWINDOW.0 as isize,
+        }
+        SetWindowLongPtrW(ventana, GWL_EXSTYLE, nuevo);
+        let lista: Resultado<ITaskbarList> =
+            CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER);
+        if let Ok(lista) = lista
+            && lista.HrInit().is_ok()
+        {
+            let _ = lista.DeleteTab(ventana);
+        }
     }
 }
 
@@ -470,7 +508,7 @@ impl Visor {
                 }
                 if OTRO_TAMANO.take() {
                     // El próximo cuadro se dibuja con el tamaño nuevo.
-                    avisar(Aviso::Control(Control::CuadroCompleto));
+                    avisar(Aviso::Control(Control::Repintar));
                 }
             } else if !self.entrada(&aviso, avisar) {
                 // SAFETY: el mensaje llegó tal cual de `GetMessageW`.
@@ -498,7 +536,7 @@ impl Visor {
                         );
                     }
                     colocar_barra(self.ventana);
-                    avisar(Aviso::Control(Control::CuadroCompleto));
+                    avisar(Aviso::Control(Control::Repintar));
                     continue;
                 }
                 Orden::Plegar(plegada) => {
@@ -536,7 +574,7 @@ impl Visor {
             BARRA.set((barra, plegada));
             colocar_barra(self.ventana);
             avisar(Aviso::Plegada(plegada));
-            avisar(Aviso::Control(Control::CuadroCompleto));
+            avisar(Aviso::Control(Control::Repintar));
         }
     }
 

@@ -7,7 +7,6 @@ mod canal;
 mod direcciones;
 mod directorio;
 mod presentacion;
-mod tunel;
 mod visor;
 
 pub use anfitrion::{
@@ -18,7 +17,6 @@ pub use direcciones::{Destino, permitida};
 pub use directorio::{Directorio, ErrorDirectorio, Ficha, leer_url};
 pub use iroh::EndpointId as Llave;
 pub use iroh::endpoint::{Connection, RecvStream, SendStream};
-pub use tunel::{escuchar, leer_destino, llevar, probar, servir_tuneles};
 pub use visor::{Credencial, Quien, SesionVisor};
 
 use iroh::{

@@ -13,8 +13,7 @@ use nucleo::{
     NumeroEquipo,
     acceso::Aspirante,
     mensajes::{
-        ALPN, CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, PUERTO, Proposito,
-        VERSION_PROTOCOLO,
+        ALPN, CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, PUERTO, VERSION_PROTOCOLO,
     },
 };
 use std::{net::IpAddr, time::Duration};
@@ -27,7 +26,6 @@ const PLAZO: Duration = Duration::from_secs(15);
 pub struct Quien {
     pub equipo: String,
     pub usuario: String,
-    pub para: Proposito,
 }
 
 /// Cómo quiere entrar.
@@ -212,12 +210,6 @@ async fn negociar(
                 MAXIMO_NEGOCIACION,
             )
             .await?;
-            enviar(
-                &mut control,
-                &Negociacion::Para(quien.para),
-                MAXIMO_NEGOCIACION,
-            )
-            .await?;
             None
         }
     };
@@ -262,7 +254,6 @@ async fn probar_clave(
         MAXIMO_NEGOCIACION,
     )
     .await?;
-    enviar(control, &Negociacion::Para(quien.para), MAXIMO_NEGOCIACION).await?;
     let Negociacion::Retos([reto_t, reto_p]) = siguiente(llega, PLAZO).await? else {
         return Err(ErrorRed::MensajeInvalido);
     };

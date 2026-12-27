@@ -3,7 +3,7 @@
 use nucleo::{
     NumeroEquipo,
     acceso::Verificador,
-    mensajes::{Control, Cuadro, CualClave, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Proposito},
+    mensajes::{Control, Cuadro, CualClave, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo},
 };
 use red::{
     AjustesRed, Credencial, Decision, Destino, Entrada, ErrorRed, Portero, Quien, Red, Rele,
@@ -99,7 +99,6 @@ fn quien() -> Quien {
     Quien {
         equipo: "PC\nde prueba".into(),
         usuario: "fabio".into(),
-        para: Proposito::Ver,
     }
 }
 

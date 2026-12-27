@@ -2,8 +2,9 @@
 //! con permiso (UAC), hace una sola cosa y se cierra.
 
 use crate::{
-    Resultado,
+    Resultado, bandeja,
     registro::{self, Anotacion},
+    servicio,
 };
 use std::{os::windows::process::CommandExt, path::PathBuf, process::Command};
 use windows::{
@@ -38,20 +39,23 @@ const PERMISOS: &str = "O:BAG:SYD:(A;;0xf0007;;;SY)(A;;0x7;;;BA)(A;;0x2;;;IU)";
 pub enum Tarea {
     ActivarDesatendido,
     DesactivarDesatendido,
-    /// Las tres siguientes las pide el instalador.
+    /// Las siguientes las pide el instalador.
     Instalar,
     /// Además, recibir de la red local y Tailscale.
     InstalarConRed,
     Desinstalar,
+    /// Antes de cambiar el programa por uno nuevo.
+    PararServicio,
 }
 
 impl Tarea {
-    const TODAS: [(Self, &str); 5] = [
+    const TODAS: [(Self, &str); 6] = [
         (Self::ActivarDesatendido, "activar-desatendido"),
         (Self::DesactivarDesatendido, "desactivar-desatendido"),
         (Self::Instalar, "instalar"),
         (Self::InstalarConRed, "instalar-con-red"),
         (Self::Desinstalar, "desinstalar"),
+        (Self::PararServicio, "parar-servicio"),
     ];
 
     /// Lee `--administrador <tarea>`.
@@ -116,8 +120,16 @@ pub fn hacer(tarea: Tarea) -> Resultado<()> {
     match tarea {
         Tarea::ActivarDesatendido => crear_registro().and_then(|()| desatendido(true)),
         Tarea::DesactivarDesatendido => desatendido(false),
-        Tarea::Instalar => crear_registro().and_then(|()| cerrar_red_local()),
-        Tarea::InstalarConRed => crear_registro().and_then(|()| abrir_red_local()),
+        Tarea::Instalar => crear_registro()
+            .and_then(|()| cerrar_red_local())
+            .and_then(|()| completar()),
+        Tarea::InstalarConRed => crear_registro()
+            .and_then(|()| abrir_red_local())
+            .and_then(|()| completar()),
+        Tarea::PararServicio => {
+            bandeja::cerrar_la_otra();
+            servicio::parar()
+        }
         Tarea::Desinstalar => desinstalar(),
     }
 }
@@ -128,6 +140,20 @@ pub fn red_local_permitida() -> bool {
     ruta().is_ok_and(|ruta| {
         leer_texto("Programa").is_some_and(|p| p.eq_ignore_ascii_case(&ruta.to_string_lossy()))
     })
+}
+
+/// ¿Es esta la copia que puso el instalador?
+pub fn instalada() -> bool {
+    ruta().is_ok_and(|ruta| {
+        leer_texto("Instalado").is_some_and(|p| p.eq_ignore_ascii_case(&ruta.to_string_lossy()))
+    })
+}
+
+/// Apunta qué copia es la instalada y enciende su servicio.
+fn completar() -> Resultado<()> {
+    let programa = ruta()?.to_string_lossy().into_owned();
+    escribir_texto(AJUSTES, "Instalado", &programa, REG_SZ)?;
+    servicio::instalar(&programa)
 }
 
 /// ¿Lo activó un administrador?
@@ -191,7 +217,11 @@ fn desinstalar() -> Resultado<()> {
     if desatendido_activo() {
         desatendido(false)?;
     }
-    cerrar_red_local()
+    bandeja::cerrar_la_otra();
+    let quitado = servicio::desinstalar();
+    escribir_texto(AJUSTES, "Instalado", "", REG_SZ)?;
+    cerrar_red_local()?;
+    quitado
 }
 
 fn netsh(argumentos: &[&str]) -> Resultado<()> {

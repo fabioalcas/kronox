@@ -4,20 +4,25 @@
 
 mod caudal;
 mod datos;
+mod elevado;
 mod entrar;
 mod instalar;
+mod motor;
 mod recibir;
-mod tuneles;
 mod vecindario;
 
 use datos::{Datos, Grupo};
 use entrar::{Boton, Botonera};
-use equipo::administrador::{self, Tarea};
+use equipo::{
+    administrador::{self, Tarea},
+    bandeja::{self, Bandeja, Toque},
+};
 use nucleo::{
     ClaveTemporal, NumeroEquipo,
     acceso::Verificador,
-    mensajes::{Accion, Calidad, Control, CualClave, FalloTunel, Motivo, PUERTO, Proposito},
+    mensajes::{Accion, Calidad, Control, CualClave, Motivo, PUERTO, Secreto},
 };
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use recibir::Recepcion;
 use red::{
     AjustesRed, Credencial, Destino, ErrorDirectorio, ErrorRed, Llave, Quien, Red, Rele, Vecino,
@@ -34,7 +39,6 @@ use tokio::{
     runtime::Runtime,
     sync::{Notify, OnceCell},
 };
-use tuneles::{Pedido, Tuneles};
 
 mod ventana {
     // Código que genera Slint a partir de los archivos .slint.
@@ -42,8 +46,8 @@ mod ventana {
     slint::include_modules!();
 }
 use ventana::{
-    AvisoEntrada, BarraControl, BarraSesion, Equipo, GrupoEquipos, VentanaClave, VentanaEquipo,
-    VentanaPrincipal, VentanaTunel,
+    AvisoEntrada, BarraControl, BarraSesion, Equipo, GrupoEquipos, VentanaAdmin, VentanaClave,
+    VentanaEquipo, VentanaPrincipal,
 };
 
 /// Cuál de los dos programas es este.
@@ -121,6 +125,7 @@ pub struct Compartido {
     /// Cambió la dirección del directorio.
     registrar: Notify,
     ventana: Weak<VentanaPrincipal>,
+    icono: Mutex<Option<std::sync::Weak<Bandeja>>>,
 }
 
 /// Un hilo que falló con el candado puesto no deja la app inservible.
@@ -152,6 +157,26 @@ impl Compartido {
                 .ventana
                 .upgrade_in_event_loop(move |v| v.set_clave(texto.into()));
         }
+    }
+
+    /// Lo que dice el icono al pasar el ratón.
+    fn rotulo(&self) -> String {
+        match self.datos().numero() {
+            Ok(numero) => format!("Mi Remoto\nNúmero de este equipo: {numero}"),
+            Err(_) => "Mi Remoto".into(),
+        }
+    }
+
+    /// Muestra la ventana principal delante de las demás.
+    fn mostrar_ventana(&self) {
+        let _ = self.ventana.upgrade_in_event_loop(|v| {
+            v.window().set_minimized(false);
+            let _ = v.show();
+            if let Some(asa) = asa(v.window()) {
+                equipo::ventana::traer(asa);
+            }
+        });
+        self.preguntar.notify_one();
     }
 
     fn clave(&self) -> String {
@@ -271,12 +296,9 @@ impl Compartido {
         });
     }
 
-    /// Mensaje que no cambia si hay o no una conexión en marcha.
+    /// Cambia el mensaje de una conexión en marcha.
     fn decir(&self, texto: impl Into<String>) {
-        let texto = texto.into();
-        let _ = self
-            .ventana
-            .upgrade_in_event_loop(move |v| v.set_mensaje(texto.into()));
+        self.mensaje(texto, true);
     }
 
     fn mensaje(&self, texto: impl Into<String>, ocupado: bool) {
@@ -291,6 +313,13 @@ impl Compartido {
 /// Punto de entrada de los dos programas.
 pub fn arrancar(modo: Modo) {
     let _ = MODO.set(modo);
+    // Lo que abren Windows y el servicio, nunca una persona.
+    let mut argumentos = std::env::args().skip(1);
+    match argumentos.next().as_deref() {
+        Some("--servicio") => return elevado::ser_servicio(),
+        Some("--ayudante") => return elevado::ser_ayudante(argumentos),
+        _ => {}
+    }
     // Con permiso de administrador hace una sola cosa y termina.
     if let Some(tarea) = Tarea::de_argumentos(std::env::args()) {
         let bien = tarea.is_some_and(|t| administrador::hacer(t).is_ok());
@@ -308,15 +337,22 @@ fn mostrar_fallo(texto: &str) -> Result<(), slint::PlatformError> {
 }
 
 fn abrir_app() -> Result<(), Fallo> {
-    let _unica = datos::unica()?;
+    let al_inicio = std::env::args().any(|a| a == "--inicio");
+    let _unica = match datos::unica() {
+        Ok(unica) => unica,
+        // Ya está abierta, quizá solo junto al reloj: se muestra esa.
+        Err(_) if !es_soporte() && (al_inicio || bandeja::pedir_a_la_otra(Toque::Abrir)) => {
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
     let ventana = VentanaPrincipal::new()?;
     let aviso = AvisoEntrada::new()?;
     let barra = BarraSesion::new()?;
-    let barra_tunel = BarraSesion::new()?;
     let popup = VentanaClave::new()?;
     let ficha = VentanaEquipo::new()?;
     let controles = BarraControl::new()?;
-    let pide_tunel = VentanaTunel::new()?;
+    let admin = VentanaAdmin::new()?;
     let mut datos = Datos::cargar()?;
     if es_soporte() {
         // Aquí solo vale la temporal, y por tanto nunca se entra sin aviso.
@@ -334,6 +370,7 @@ fn abrir_app() -> Result<(), Fallo> {
         preguntar: Notify::new(),
         registrar: Notify::new(),
         ventana: ventana.as_weak(),
+        icono: Mutex::default(),
     });
     let motor = Arc::new(Runtime::new()?);
     let red: Arc<OnceCell<Red>> = Arc::default();
@@ -342,12 +379,12 @@ fn abrir_app() -> Result<(), Fallo> {
     unir_ventana(&ventana, &compartido);
     unir_ajustes(&ventana, &compartido);
     unir_internet(&ventana, &compartido, &motor, &red);
-    unir_equipos(&ventana, &ficha, &pide_tunel, &compartido);
+    unir_equipos(&ventana, &ficha, &compartido);
     unir_conexion(
         &ventana,
         &popup,
         &controles,
-        &pide_tunel,
+        &admin,
         &compartido,
         &motor,
         &red,
@@ -357,10 +394,10 @@ fn abrir_app() -> Result<(), Fallo> {
     let recepcion = Arc::new(Recepcion {
         compartido: compartido.clone(),
         aviso: aviso.as_weak(),
-        barras: [barra.as_weak(), barra_tunel.as_weak()],
+        barra: barra.as_weak(),
         respuesta: Arc::default(),
         desconectar: Default::default(),
-        con_aviso: [true.into(), true.into()],
+        con_aviso: true.into(),
     });
     let respuesta = recepcion.respuesta.clone();
     aviso.on_responder(move |acepta| {
@@ -368,23 +405,49 @@ fn abrir_app() -> Result<(), Fallo> {
             let _ = espera.send(acepta);
         }
     });
-    let [ver, tunel] = recepcion.desconectar.clone();
+    let desconectar = recepcion.desconectar.clone();
     // `notify_waiters` no deja avisos guardados para la próxima sesión.
-    barra.on_desconectar(move || ver.notify_waiters());
-    barra_tunel.on_desconectar(move || tunel.notify_waiters());
+    barra.on_desconectar(move || desconectar.notify_waiters());
 
+    let icono = poner_icono(&compartido);
     motor.spawn(vivir(compartido, recepcion, red.clone()));
-    // Al arrancar con Windows no estorba: queda en la barra de tareas.
-    if std::env::args().any(|a| a == "--inicio") {
-        ventana.window().set_minimized(true);
+    // Instalada, la X la deja junto al reloj. Sin instalar, la cierra.
+    let se_queda = icono.is_some() && administrador::instalada();
+    ventana.window().on_close_requested(move || {
+        if !se_queda {
+            let _ = slint::quit_event_loop();
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
+    // Al arrancar con Windows no se abre nada: queda el icono.
+    if !al_inicio || icono.is_none() {
+        ventana.show()?;
     }
-    ventana.run()?;
+    slint::run_event_loop_until_quit()?;
+    drop(icono);
     if let Some(red) = red.get() {
         motor.block_on(async {
             let _ = tokio::time::timeout(std::time::Duration::from_secs(2), red.cerrar()).await;
         });
     }
     Ok(())
+}
+
+/// Icono junto al reloj. Si Windows no lo pone, la app sigue sin él.
+fn poner_icono(compartido: &Arc<Compartido>) -> Option<Arc<Bandeja>> {
+    if es_soporte() {
+        return None;
+    }
+    let c = compartido.clone();
+    let icono = Bandeja::poner(compartido.rotulo(), move |toque| match toque {
+        Toque::Abrir => c.mostrar_ventana(),
+        Toque::Salir => {
+            let _ = slint::quit_event_loop();
+        }
+    });
+    let icono = Arc::new(icono.ok()?);
+    *abrir(&compartido.icono) = Some(Arc::downgrade(&icono));
+    Some(icono)
 }
 
 /// Enciende la red y atiende visitas mientras la app esté abierta.
@@ -502,6 +565,10 @@ async fn anunciar(compartido: &Compartido, red: &Red) {
                             let _ = compartido.ventana.upgrade_in_event_loop(move |v| {
                                 v.set_numero(nuevo.to_string().into());
                             });
+                            let icono = abrir(&compartido.icono).as_ref().and_then(|i| i.upgrade());
+                            if let Some(icono) = icono {
+                                icono.texto(&compartido.rotulo());
+                            }
                         }
                         continue;
                     }
@@ -562,7 +629,7 @@ async fn vigilar(compartido: &Compartido, red: &Red) {
 async fn a_la_vista(compartido: &Compartido) -> bool {
     let (responde, respuesta) = tokio::sync::oneshot::channel();
     let _ = compartido.ventana.upgrade_in_event_loop(move |v| {
-        let _ = responde.send(!v.window().is_minimized());
+        let _ = responde.send(v.window().is_visible() && !v.window().is_minimized());
     });
     respuesta.await.unwrap_or(false)
 }
@@ -775,28 +842,9 @@ fn unir_internet(
 }
 
 /// Renombrar, agrupar y borrar tarjetas de «Mis equipos».
-fn unir_equipos(
-    ventana: &VentanaPrincipal,
-    ficha: &VentanaEquipo,
-    tunel: &VentanaTunel,
-    compartido: &Arc<Compartido>,
-) {
-    let (c, f, t) = (compartido.clone(), ficha.as_weak(), tunel.as_weak());
+fn unir_equipos(ventana: &VentanaPrincipal, ficha: &VentanaEquipo, compartido: &Arc<Compartido>) {
+    let (c, f) = (compartido.clone(), ficha.as_weak());
     ventana.on_menu_equipo(move |destino, que| {
-        if que == "tunel" {
-            if let (Some(tunel), Some(ventana)) = (t.upgrade(), c.ventana.upgrade()) {
-                tunel.set_elegir_equipo(destino.is_empty());
-                tunel.set_equipo(destino);
-                tunel.set_destino(Default::default());
-                tunel.set_puerto(Default::default());
-                tunel.set_tocado(false);
-                tunel.set_error(Default::default());
-                let _ = tunel.show();
-                centrar_en(ventana.window(), tunel.window());
-                tunel.invoke_enfocar();
-            }
-            return;
-        }
         let guardado = c.datos().equipo(&destino).cloned();
         let (Some(ficha), Some(guardado)) = (f.upgrade(), guardado) else {
             return;
@@ -809,6 +857,7 @@ fn unir_equipos(
         let _ = ficha.show();
         if let Some(ventana) = c.ventana.upgrade() {
             centrar_en(ventana.window(), ficha.window());
+            anclar(ficha.window(), ventana.window());
         }
         ficha.invoke_enfocar();
     });
@@ -845,6 +894,22 @@ fn unir_equipos(
     ficha.on_cancelar(move || esconder(&f));
 }
 
+/// Cómo llama Windows a esta ventana.
+fn asa(ventana: &slint::Window) -> Option<isize> {
+    let asa = ventana.window_handle();
+    match asa.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(a) => Some(a.hwnd.get()),
+        _ => None,
+    }
+}
+
+/// La ventana pequeña va siempre delante y no sale aparte en la barra de tareas.
+fn anclar(chica: &slint::Window, base: &slint::Window) {
+    if let (Some(chica), Some(base)) = (asa(chica), asa(base)) {
+        equipo::ventana::sin_boton(chica, Some(base));
+    }
+}
+
 /// Pone una ventana pequeña en el centro de otra.
 fn centrar_en(base: &slint::Window, propia: &slint::Window) {
     let (lugar, grande, chica) = (base.position(), base.size(), propia.size());
@@ -865,19 +930,9 @@ struct Conector {
     red: Arc<OnceCell<Red>>,
     popup: Weak<VentanaClave>,
     barra: Weak<BarraControl>,
+    admin: Weak<VentanaAdmin>,
     botonera: Arc<Botonera>,
-    tuneles: Tuneles,
-    /// Para qué se está pidiendo la contraseña.
-    pendiente: Arc<Mutex<Para>>,
     intento: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
-}
-
-/// Para qué se entra.
-#[derive(Clone, Default)]
-enum Para {
-    #[default]
-    Ver,
-    Tunel(Pedido),
 }
 
 /// Con qué se intenta entrar.
@@ -897,8 +952,7 @@ fn nombre_destino(destino: &Destino) -> String {
 
 impl Conector {
     /// Abre la ventana que pide la clave.
-    fn pedir_clave(&self, destino: &str, error: &str, para: Para) {
-        *abrir(&self.pendiente) = para;
+    fn pedir_clave(&self, destino: &str, error: &str) {
         let (destino, error) = (destino.to_owned(), error.to_owned());
         let ventana = self.compartido.ventana.clone();
         let _ = self.popup.upgrade_in_event_loop(move |popup| {
@@ -908,41 +962,28 @@ impl Conector {
             let _ = popup.show();
             if let Some(ventana) = ventana.upgrade() {
                 centrar_en(ventana.window(), popup.window());
+                anclar(popup.window(), ventana.window());
             }
             popup.invoke_enfocar();
         });
     }
 
     /// Entra con la contraseña guardada, o la pide.
-    fn empezar(&self, destino: String, para: Para) {
-        let abierta = matches!(para, Para::Tunel(_)) && self.tuneles.sesion(&destino).is_some();
+    fn empezar(&self, destino: String) {
         let guardada = self.compartido.datos().clave_de(&destino);
         match guardada {
-            Some(clave) => self.lanzar(destino, Forma::Guardada(clave), para),
-            // Con una sesión de túnel ya abierta no hace falta.
-            None if abierta => self.lanzar(destino, Forma::Permiso, para),
-            None => self.pedir_clave(&destino, "", para),
+            Some(clave) => self.lanzar(destino, Forma::Guardada(clave)),
+            None => self.pedir_clave(&destino, ""),
         }
     }
 
-    fn lanzar(&self, destino: String, forma: Forma, para: Para) {
+    fn lanzar(&self, destino: String, forma: Forma) {
         let yo = self.clone();
-        let ver = matches!(para, Para::Ver);
-        if ver {
-            self.compartido.mensaje("Conectando…", true);
-        } else {
-            self.compartido.decir("Abriendo el túnel…");
-        }
+        self.compartido.mensaje("Conectando…", true);
         let tarea = self.motor.spawn(async move {
-            let resultado = match &para {
-                Para::Ver => yo
-                    .conectar(&destino, &forma)
-                    .await
-                    .map(|()| "La conexión terminó.".into()),
-                Para::Tunel(pedido) => yo.abrir_tunel(&destino, &forma, pedido).await,
-            };
-            let fin = match resultado {
-                Ok(texto) | Err(Fin::Otro(texto)) => texto,
+            let fin = match yo.conectar(&destino, &forma).await {
+                Ok(()) => "La conexión terminó.".into(),
+                Err(Fin::Otro(texto)) => texto,
                 Err(Fin::Clave) => {
                     let error = if matches!(forma, Forma::Guardada(_)) {
                         let _ = yo.compartido.cambiar(|d| d.guardar_clave(&destino, None));
@@ -950,76 +991,13 @@ impl Conector {
                     } else {
                         "La contraseña no es correcta."
                     };
-                    yo.pedir_clave(&destino, error, para);
+                    yo.pedir_clave(&destino, error);
                     String::new()
                 }
             };
-            if ver {
-                yo.compartido.mensaje(fin, false);
-            } else {
-                yo.compartido.decir(fin);
-            }
+            yo.compartido.mensaje(fin, false);
         });
-        if ver {
-            *abrir(&self.intento) = Some(tarea);
-        }
-    }
-
-    /// Abre un puerto en este PC que sale por el otro equipo.
-    async fn abrir_tunel(
-        &self,
-        texto: &str,
-        forma: &Forma,
-        pedido: &Pedido,
-    ) -> Result<String, Fin> {
-        let puerto = pedido.local;
-        // Primero el puerto: si está ocupado, no se molesta al otro equipo.
-        let oyente = red::escuchar(puerto).await.map_err(|_| {
-            Fin::Otro(format!(
-                "El puerto {puerto} de este PC ya está en uso. Elige otro."
-            ))
-        })?;
-        let c = &self.compartido;
-        let conexion = match self.tuneles.sesion(texto) {
-            Some(conexion) => conexion,
-            None => {
-                let (sesion, _, _) = self.entrar(texto, forma, Proposito::Tunel).await?;
-                let compartido = c.clone();
-                self.tuneles.poner_sesion(texto, sesion, move || {
-                    compartido.decir("Se cortó la conexión y sus túneles se cerraron.");
-                })
-            }
-        };
-        let nombre = c
-            .datos()
-            .equipo(texto)
-            .map_or_else(|| texto.to_owned(), |e| e.nombre.clone());
-        let listo = format!("Túnel abierto. Conéctate a localhost:{puerto}.");
-        let aviso = match red::probar(&conexion, &pedido.hacia).await {
-            Ok(()) => listo,
-            Err(FalloTunel::NoResponde) => {
-                format!("{listo} Ojo: ahora mismo nadie contesta en ese destino.")
-            }
-            Err(FalloTunel::Invalido) => {
-                self.tuneles.soltar_vacia(texto);
-                return Err(Fin::Otro("El otro equipo no entiende ese destino.".into()));
-            }
-            Err(FalloTunel::SinRegistro) => {
-                self.tuneles.soltar_vacia(texto);
-                return Err(Fin::Otro(
-                    "El otro equipo no pudo anotar el túnel en su registro, así que no lo abrió."
-                        .into(),
-                ));
-            }
-        };
-        let puesto = self
-            .tuneles
-            .poner(texto, &nombre, &conexion, oyente, pedido.clone());
-        if puesto {
-            Ok(aviso)
-        } else {
-            Err(Fin::Otro("Se cortó la conexión con el otro equipo.".into()))
-        }
+        *abrir(&self.intento) = Some(tarea);
     }
 
     /// Entra y recuerda el equipo. Devuelve la sesión, su nombre y una nota.
@@ -1027,7 +1005,6 @@ impl Conector {
         &self,
         texto: &str,
         forma: &Forma,
-        para: Proposito,
     ) -> Result<(red::SesionVisor, String, &'static str), Fin> {
         let c = &self.compartido;
         let red = self
@@ -1040,7 +1017,6 @@ impl Conector {
         let quien = Quien {
             equipo: nombre_equipo(),
             usuario: std::env::var("USERNAME").unwrap_or_default(),
-            para,
         };
         let (credencial, aviso) = match forma {
             Forma::Escrita { clave, .. } | Forma::Guardada(clave) => {
@@ -1089,12 +1065,32 @@ impl Conector {
     }
 
     async fn conectar(&self, texto: &str, forma: &Forma) -> Result<(), Fin> {
-        let (sesion, nombre, nota) = self.entrar(texto, forma, Proposito::Ver).await?;
+        let (sesion, nombre, nota) = self.entrar(texto, forma).await?;
         self.compartido
             .mensaje(format!("Conectado a {nombre}.{nota}"), true);
-        entrar::mirar(sesion, &nombre, &self.barra, &self.botonera)
+        // Durante la sesión solo queda a la vista la ventana del otro equipo.
+        let _vuelve = Aparte::nueva(&self.compartido);
+        entrar::mirar(sesion, &nombre, &self.barra, &self.admin, &self.botonera)
             .await
             .map_err(Fin::Otro)
+    }
+}
+
+/// Esconde la ventana principal y la devuelve al terminar, pase lo que pase.
+struct Aparte<'a>(&'a Compartido);
+
+impl<'a> Aparte<'a> {
+    fn nueva(compartido: &'a Compartido) -> Self {
+        let _ = compartido.ventana.upgrade_in_event_loop(|v| {
+            let _ = v.hide();
+        });
+        Self(compartido)
+    }
+}
+
+impl Drop for Aparte<'_> {
+    fn drop(&mut self) {
+        self.0.mostrar_ventana();
     }
 }
 
@@ -1108,22 +1104,15 @@ fn unir_conexion(
     ventana: &VentanaPrincipal,
     popup: &VentanaClave,
     barra: &BarraControl,
-    tunel: &VentanaTunel,
+    admin: &VentanaAdmin,
     compartido: &Arc<Compartido>,
     motor: &Arc<Runtime>,
     red: &Arc<OnceCell<Red>>,
 ) {
-    let v = ventana.as_weak();
-    let tuneles = Tuneles::nuevos(move |lista| {
-        let _ = v.upgrade_in_event_loop(move |v| {
-            v.set_tuneles(ModelRc::new(VecModel::from(lista)));
-        });
-    });
     let conector = Conector {
         barra: barra.as_weak(),
         botonera: Arc::default(),
-        tuneles,
-        pendiente: Arc::default(),
+        admin: admin.as_weak(),
         compartido: compartido.clone(),
         motor: motor.clone(),
         red: red.clone(),
@@ -1134,12 +1123,11 @@ fn unir_conexion(
     ventana.on_conectar(move |texto| match c.compartido.leer_destino(&texto) {
         Ok(destino) => {
             c.compartido.mensaje("", false);
-            c.empezar(destino, Para::Ver);
+            c.empezar(destino);
         }
         Err(error) => c.compartido.mensaje(error, false),
     });
-    unir_tunel(ventana, tunel, &conector);
-    unir_barra(barra, &conector.botonera);
+    unir_barra(barra, admin, &conector.botonera);
     let c = conector.clone();
     ventana.on_cancelar(move || {
         if let Some(tarea) = abrir(&c.intento).take() {
@@ -1151,49 +1139,58 @@ fn unir_conexion(
     popup.on_entrar(move |destino, clave, guardar| {
         ocultar(&p);
         let clave = clave.trim().to_owned();
-        let para = std::mem::take(&mut *abrir(&c.pendiente));
-        c.lanzar(destino.into(), Forma::Escrita { clave, guardar }, para);
+        c.lanzar(destino.into(), Forma::Escrita { clave, guardar });
     });
     let (c, p) = (conector, popup.as_weak());
     popup.on_pedir_permiso(move |destino| {
         ocultar(&p);
-        let para = std::mem::take(&mut *abrir(&c.pendiente));
-        c.lanzar(destino.into(), Forma::Permiso, para);
+        c.lanzar(destino.into(), Forma::Permiso);
     });
     let p = popup.as_weak();
     popup.on_cancelar(move || ocultar(&p));
 }
 
-/// Ventana «Abrir túnel» y botones Cerrar de la lista.
-fn unir_tunel(ventana: &VentanaPrincipal, tunel: &VentanaTunel, conector: &Conector) {
-    let t = conector.tuneles.clone();
-    ventana.on_cerrar_tunel(move |id| t.cerrar(id));
-    tunel.on_sugerir(|destino| tuneles::sugerir(&destino).into());
-    let v = tunel.as_weak();
-    tunel.on_cancelar(move || {
-        if let Some(v) = v.upgrade() {
-            let _ = v.hide();
+/// Ventana que pide la cuenta de administrador del otro equipo.
+fn unir_admin(barra: &BarraControl, admin: &VentanaAdmin, botonera: &Arc<Botonera>) {
+    let (b, a) = (botonera.clone(), admin.as_weak());
+    admin.on_entrar(move |usuario, clave| {
+        if let Some(admin) = a.upgrade() {
+            admin.set_clave(Default::default());
+            admin.set_ocupado(true);
+            admin.set_mensaje("Comprobando la cuenta en el otro equipo…".into());
+        }
+        b.pulsar(Boton::Administrador {
+            usuario: usuario.chars().take(200).collect(),
+            clave: Secreto(clave.chars().take(200).collect()),
+        });
+    });
+    let (b, a, v) = (botonera.clone(), admin.as_weak(), barra.as_weak());
+    admin.on_cancelar(move || {
+        if let (Some(admin), Some(_)) = (a.upgrade(), v.upgrade()) {
+            entrar::esconder(&admin);
+            b.pulsar(Boton::Volver);
         }
     });
-    let (c, v) = (conector.clone(), tunel.as_weak());
-    tunel.on_abrir(move |equipo, destino, local| {
-        let Some(v) = v.upgrade() else { return };
-        let leido = c
-            .compartido
-            .leer_destino(&equipo)
-            .and_then(|equipo| Ok((equipo, tuneles::leer(&destino, &local)?)));
-        match leido {
-            Ok((equipo, pedido)) => {
-                let _ = v.hide();
-                c.empezar(equipo, Para::Tunel(pedido));
-            }
-            Err(error) => v.set_error(error.into()),
+    let a = admin.as_weak();
+    admin.window().on_close_requested(move || {
+        if let Some(admin) = a.upgrade() {
+            entrar::esconder(&admin);
         }
+        slint::CloseRequestResponse::HideWindow
     });
 }
 
+fn pedir_cuenta(barra: &BarraControl, admin: &VentanaAdmin) {
+    admin.set_equipo(barra.get_nombre());
+    let _ = admin.show();
+    centrar_bajo(barra.window(), admin.window());
+    anclar(admin.window(), barra.window());
+    admin.invoke_enfocar();
+}
+
 /// Botones de la barra de la sesión.
-fn unir_barra(barra: &BarraControl, botonera: &Arc<Botonera>) {
+fn unir_barra(barra: &BarraControl, admin: &VentanaAdmin, botonera: &Arc<Botonera>) {
+    unir_admin(barra, admin, botonera);
     let (b, v) = (botonera.clone(), barra.as_weak());
     barra.on_elegir_pantalla(move |cual| {
         if let (Some(v), Ok(cual)) = (v.upgrade(), u8::try_from(cual)) {
@@ -1220,13 +1217,20 @@ fn unir_barra(barra: &BarraControl, botonera: &Arc<Botonera>) {
             b.pulsar(Boton::Control(Control::Calidad(calidad)));
         }
     });
-    let (b, v) = (botonera.clone(), barra.as_weak());
+    let (b, v, a) = (botonera.clone(), barra.as_weak(), admin.as_weak());
     barra.on_hacer(move |que| {
         let accion = |a| Boton::Control(Control::Hacer(a));
         b.pulsar(match que.as_str() {
             "tareas" => accion(Accion::AdministradorTareas),
             "bloquear" => accion(Accion::Bloquear),
             "teclado" => accion(Accion::TecladoPantalla),
+            "consola" => accion(Accion::Consola),
+            "administrador" => {
+                if let (Some(v), Some(a)) = (v.upgrade(), a.upgrade()) {
+                    pedir_cuenta(&v, &a);
+                }
+                return;
+            }
             "completa" => Boton::Completa,
             "plegar" => Boton::Plegar,
             "desconectar" => Boton::Desconectar,
@@ -1260,16 +1264,22 @@ fn ocultar(popup: &Weak<VentanaClave>) {
     }
 }
 
-/// Pone un aviso arriba, en el centro de la pantalla. El segundo va debajo.
-fn centrar_arriba(barra: &BarraSesion, lugar: usize) {
+/// Pone la ventana pequeña debajo de la barra, centrada con ella.
+fn centrar_bajo(barra: &slint::Window, propia: &slint::Window) {
+    let (lugar, ancha, chica) = (barra.position(), barra.size(), propia.size());
+    let x = lugar.x + (i64::from(ancha.width) - i64::from(chica.width)) as i32 / 2;
+    let y = lugar.y + (ancha.height * 2) as i32;
+    propia.set_position(slint::PhysicalPosition::new(x, y));
+}
+
+/// Pone un aviso arriba, en el centro de la pantalla.
+fn centrar_arriba(barra: &BarraSesion) {
     let (ancho, _) = equipo::pantalla();
-    let tamano = barra.window().size();
-    let propio = tamano.width;
-    let y = (tamano.height * lugar as u32) as i32;
+    let propio = barra.window().size().width;
     let x = i32::from(ancho).saturating_sub(propio as i32) / 2;
     barra
         .window()
-        .set_position(slint::PhysicalPosition::new(x, y));
+        .set_position(slint::PhysicalPosition::new(x, 0));
 }
 
 /// Copia al portapapeles. Lo secreto no se guarda en el historial de Windows (Win + V).

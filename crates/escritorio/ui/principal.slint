@@ -1,12 +1,12 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Tema } from "tema.slint";
-import { Boton, Campo, Equipo, GrupoEquipos, Pagina, Parrafo, Pulsable, Tarjeta, TarjetaEquipo, Titulo, ListaTuneles, TunelAbierto } from "piezas.slint";
+import { Boton, Campo, Equipo, GrupoEquipos, Pagina, Parrafo, Pulsable, Tarjeta, TarjetaEquipo, Titulo } from "piezas.slint";
 import { IconoAjustes, IconoRefrescar } from "iconos.slint";
 import { PantallaAjustes } from "ajustes.slint";
 import { AvisoEntrada, BarraSesion, VentanaClave, VentanaEquipo, VentanaFallo } from "avisos.slint";
-import { BarraControl, VentanaTunel } from "sesion.slint";
+import { BarraControl, VentanaAdmin } from "sesion.slint";
 
-export { Equipo, GrupoEquipos, TunelAbierto, AvisoEntrada, BarraSesion, BarraControl, VentanaClave, VentanaEquipo, VentanaFallo, VentanaTunel }
+export { Equipo, GrupoEquipos, AvisoEntrada, BarraSesion, BarraControl, VentanaClave, VentanaEquipo, VentanaFallo, VentanaAdmin }
 
 enum Pantalla { principal, ajustes, acerca-de }
 
@@ -203,7 +203,6 @@ export component VentanaPrincipal inherits Window {
     in property <string> direccion;
     in property <[GrupoEquipos]> grupos;
     in property <[Equipo]> vecinos;
-    in property <[TunelAbierto]> tuneles;
     in property <bool> con-red-local;
     in property <bool> buscando;
     in property <bool> listo;
@@ -226,7 +225,6 @@ export component VentanaPrincipal inherits Window {
     callback menu-equipo(string, string);
     callback refrescar();
     callback instalar() -> string;
-    callback cerrar-tunel(int);
     callback guardar-rele(string) -> string;
     callback guardar-directorio(string) -> string;
     callback guardar-permanente(string) -> string;
@@ -335,15 +333,6 @@ export component VentanaPrincipal inherits Window {
                     }
                 }
 
-                if root.tuneles.length > 0: VerticalLayout {
-                    spacing: 8px;
-                    Titulo { text: "Túneles abiertos"; }
-                    ListaTuneles {
-                        tuneles: root.tuneles;
-                        cerrar(id) => { root.cerrar-tunel(id); }
-                    }
-                }
-
                 VerticalLayout {
                     spacing: 8px;
                     Titulo { text: "Tus equipos"; }
@@ -394,7 +383,6 @@ export component VentanaPrincipal inherits Window {
         preguntar-siempre <=> root.preguntar-siempre;
         rele: root.rele;
         directorio: root.directorio;
-        tuneles: root.tuneles;
         puede-instalar: root.puede-instalar;
         guardar-rele(url) => { root.guardar-rele(url) }
         guardar-directorio(url) => { root.guardar-directorio(url) }
@@ -407,8 +395,6 @@ export component VentanaPrincipal inherits Window {
         elegir-preguntar-siempre(si) => { root.elegir-preguntar-siempre(si) }
         administrar(que) => { root.administrar(que); }
         olvidar-claves => { root.olvidar-claves() }
-        abrir-tunel => { root.menu-equipo("", "tunel"); }
-        cerrar-tunel(id) => { root.cerrar-tunel(id); }
         instalar => { root.instalar() }
     }
 

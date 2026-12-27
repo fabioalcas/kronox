@@ -82,16 +82,28 @@ La versión sin instalar no debe pedir permiso de administrador para el uso norm
 | 0 | Base del proyecto, ventana principal de muestra, compilación automática en GitHub | Fabio baja el .exe desde Releases y la ventana abre |
 | 1 | Ver y controlar otro PC por red local o Tailscale; el otro lado acepta | Fabio controla su PC de la oficina desde la suya |
 | 2 | Por internet sin Tailscale: directorio en Cloudflare (número ligado a la llave, TTL, rate limiting, sin IPs), relés de iroh configurables, Mis equipos con renombrar/agrupar/borrar; permisos al mínimo (salida sin firewall, registro general de Windows) | Fabio entra a un PC en otra casa sin Tailscale |
-| 3 | Interfaz de dos columnas como la captura; instalador Siguiente-Siguiente, arranque con Windows, versión Soporte rápido; túnel TCP | Un usuario lo instala sin ayuda y Fabio abre un túnel a un puerto remoto |
+| 3 | Interfaz de dos columnas como la captura; instalador Siguiente-Siguiente, arranque con Windows, versión Soporte rápido; icono junto al reloj; modo administrador | Un usuario lo instala sin ayuda y Fabio abre algo con permisos de administrador en el otro PC |
 | 4 | App Android: modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos | Fabio usa el Explorador del PC solo con el dedo |
 | 5 | Recordar la clave emparejando equipos; resolución automática (2K, celular) | Entra sin clave a un equipo emparejado y la resolución se ajusta sola |
 | 6 | Archivos y portapapeles en los dos sentidos, también desde el celular | Envía una foto del celular al PC y la recibe |
 | 7 | Seguridad y empresa: código de 6 dígitos, registro de conexiones, relé propio, .msi, ficha del equipo, terminal, GLPI | Lista definida con Fabio al llegar |
 
-## Túnel TCP y acceso a la red (fases 3 y 7)
+## Modo administrador (fase 3)
 
-- **Túnel TCP (fase 3):** en Ajustes o en el menú de un equipo, «Abrir túnel»: elige un destino en la red del PC remoto (por ejemplo `10.20.10.140:3389`) y un puerto local (por ejemplo `13389`). La app abre ese puerto en «localhost» y lo que llegue ahí viaja por el túnel de iroh hasta el PC remoto, que lo conecta a ese destino. No necesita adaptador virtual ni permiso de administrador. Es como el `-L` de SSH.
-- **Acceso a toda la subred (opcional, fase 7):** pasar todas las IPs `10.20.*.*` como un Subnet Router de Tailscale necesita un adaptador de red virtual (tipo wintun) y administrador. No se programa salvo que Fabio lo pida a propósito; para llegar a uno o pocos servicios, el túnel TCP ya alcanza.
+Fabio lo pidió el 2026-12-26, junto con quitar el túnel TCP. No hay túneles ni acceso a la red del otro equipo salvo que Fabio lo vuelva a pedir.
+
+- **Solo en la versión instalada.** El instalador crea un servicio de Windows. Sin instalar, la opción explica que hace falta instalar.
+- **Dentro de una sesión ya aceptada**, en Acciones → «Entrar como administrador», quien controla escribe un usuario y una contraseña de administrador **del otro PC**. Windows los comprueba. Sin ellos, el servicio no hace nada.
+- Con eso se ven y manejan las ventanas de administrador, los avisos de permiso (UAC) y la pantalla de bloqueo, y se abren el Administrador de tareas y el Símbolo del sistema como administrador.
+- Termina con la sesión. La contraseña no se guarda ni se anota nunca.
+- Cada intento queda en el registro: quién, desde dónde, con qué cuenta y si entró. Si no se puede anotar, no se activa.
+- La barra del otro PC lo dice: «está conectado como administrador».
+
+## Icono junto al reloj (fase 3)
+
+- Al arrancar con Windows no se abre ninguna ventana: queda el icono junto al reloj. Al pasar el ratón muestra el número y con un clic abre la app.
+- Instalada, la X de la ventana la deja junto al reloj; se cierra del todo con clic derecho → Salir. Sin instalar, la X cierra.
+- Durante una sesión, quien controla ve una sola ventana en la barra de tareas.
 
 ## Al terminar cada fase
 

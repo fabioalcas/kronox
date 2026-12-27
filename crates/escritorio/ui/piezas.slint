@@ -140,12 +140,6 @@ export struct Equipo {
     detalle: string,
 }
 
-export struct TunelAbierto {
-    id: int,
-    local: string,
-    hacia: string,
-}
-
 export struct GrupoEquipos {
     nombre: string,
     equipos: [Equipo],
@@ -154,7 +148,7 @@ export struct GrupoEquipos {
 export component TarjetaEquipo inherits Pulsable {
     in property <Equipo> equipo;
     in property <bool> editable;
-    // Qué se eligió en el menú: tunel, renombrar, grupo o borrar.
+    // Qué se eligió en el menú: renombrar, grupo o borrar.
     callback menu(string);
     callback archivos();
     etiqueta: equipo.nombre + ", " + equipo.estado + ", " + equipo.detalle;
@@ -207,11 +201,6 @@ export component TarjetaEquipo inherits Pulsable {
         enabled: root.editable;
         Menu {
             MenuItem {
-                title: "Abrir túnel…";
-                activated => { root.menu("tunel"); }
-            }
-            MenuSeparator { }
-            MenuItem {
                 title: "Renombrar…";
                 activated => { root.menu("renombrar"); }
             }
@@ -258,40 +247,6 @@ export component Parrafo inherits Text {
     color: Tema.texto-suave;
     font-size: 14px;
     wrap: word-wrap;
-}
-
-// Túneles abiertos, cada uno con su botón Cerrar.
-export component ListaTuneles inherits Tarjeta {
-    in property <[TunelAbierto]> tuneles;
-    callback cerrar(int);
-    VerticalLayout {
-        padding: 16px;
-        spacing: 16px;
-        for tunel in root.tuneles: HorizontalLayout {
-            spacing: 16px;
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                spacing: 4px;
-                Text {
-                    text: tunel.local;
-                    color: Tema.texto;
-                    font-size: 14px;
-                    font-weight: 600;
-                    accessible-role: text;
-                }
-                Parrafo {
-                    text: tunel.hacia;
-                    accessible-role: text;
-                }
-            }
-            Boton {
-                text: "Cerrar";
-                etiqueta: "Cerrar túnel " + tunel.local;
-                clicked => { root.cerrar(tunel.id); }
-            }
-        }
-    }
 }
 
 // Opción que se elige entre varias.

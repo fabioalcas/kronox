@@ -4,7 +4,7 @@
 use crate::acceso::{Prueba, Reto};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION_PROTOCOLO: u8 = 4;
+pub const VERSION_PROTOCOLO: u8 = 5;
 pub const ALPN: &[u8] = b"miremoto/1";
 pub const ETIQUETA_CANAL: &[u8] = b"EXPORTER-miremoto-srp";
 pub const PUERTO: u16 = 47820;
@@ -49,15 +49,6 @@ impl Motivo {
     }
 }
 
-/// Para qué se entra. Cada clase de sesión es una conexión aparte.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Proposito {
-    /// Ver y controlar la pantalla.
-    Ver,
-    /// Solo túneles TCP hacia la red del otro equipo.
-    Tunel,
-}
-
 /// Mensajes de antes de aceptar la sesión.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Negociacion {
@@ -85,8 +76,6 @@ pub enum Negociacion {
         nombre_equipo: String,
         usuario: String,
     },
-    /// Va justo después de `Saludo` o `PedirPermiso`.
-    Para(Proposito),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -119,26 +108,31 @@ pub enum Accion {
     AdministradorTareas,
     Bloquear,
     TecladoPantalla,
+    /// Símbolo del sistema, solo en modo administrador.
+    Consola,
 }
 
-/// Primer mensaje de cada canal de una sesión `Tunel`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AbrirTunel {
-    pub destino: String,
-    pub puerto: u16,
+/// Texto que nunca se muestra al depurar.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Secreto(pub String);
+
+impl std::fmt::Debug for Secreto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secreto(oculto)")
+    }
 }
 
+/// Qué pasó con el modo administrador.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RespuestaTunel {
-    Listo,
-    Fallo(FalloTunel),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum FalloTunel {
-    NoResponde,
-    Invalido,
+pub enum EstadoAdmin {
+    Activo,
+    Terminado,
+    ClaveIncorrecta,
+    NoEsAdministrador,
+    /// La app no está instalada en ese equipo.
+    SinServicio,
     SinRegistro,
+    Fallo,
 }
 
 /// Mensajes de control de una sesión aceptada.
@@ -191,6 +185,14 @@ pub enum Control {
     },
     Calidad(Calidad),
     Hacer(Accion),
+    /// Pide el modo administrador con una cuenta del anfitrión.
+    Administrador {
+        usuario: String,
+        clave: Secreto,
+    },
+    EstadoAdministrador(EstadoAdmin),
+    /// Basta un cuadro normal: el visor cambió de tamaño.
+    Repintar,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

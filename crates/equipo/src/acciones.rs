@@ -24,6 +24,8 @@ pub fn hacer(accion: Accion) -> Resultado<()> {
             .map_err(|_| E_FAIL.into()),
         // SAFETY: llamada sin argumentos.
         Accion::Bloquear => unsafe { LockWorkStation() },
+        // Solo existe en modo administrador.
+        Accion::Consola => Err(E_FAIL.into()),
         Accion::TecladoPantalla => abrir(Path::new(&de_sistema("osk.exe"))),
     }
 }

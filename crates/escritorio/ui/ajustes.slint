@@ -1,5 +1,5 @@
 import { Tema } from "tema.slint";
-import { Boton, Campo, Opcion, ListaTuneles, Pagina, Parrafo, Tarjeta, Titulo, TunelAbierto } from "piezas.slint";
+import { Boton, Campo, Opcion, Pagina, Parrafo, Tarjeta, Titulo } from "piezas.slint";
 
 // Dirección de un servidor, con su botón Guardar.
 component Servidor inherits VerticalLayout {
@@ -48,11 +48,8 @@ export component PantallaAjustes inherits FocusScope {
     callback guardar-rele(string) -> string;
     callback guardar-directorio(string) -> string;
     in property <string> mensaje-admin;
-    in property <[TunelAbierto]> tuneles;
     in property <bool> puede-instalar;
     callback acerca-de();
-    callback abrir-tunel();
-    callback cerrar-tunel(int);
     callback instalar() -> string;
     property <string> mensaje-instalar;
     callback volver();
@@ -256,35 +253,6 @@ export component PantallaAjustes inherits FocusScope {
                     vertical-alignment: center;
                     text: root.mensaje-admin;
                     color: Tema.texto;
-                }
-            }
-            VerticalLayout {
-                spacing: 8px;
-                Titulo {
-                    text: "Túneles";
-                    font-size: 20px;
-                }
-                Tarjeta {
-                    HorizontalLayout {
-                        padding: 16px;
-                        spacing: 16px;
-                        Parrafo {
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                            text: "Un puerto de este PC que lleva a un servicio de la red del otro equipo, como un escritorio remoto o una web interna.";
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            Boton {
-                                text: "Abrir túnel";
-                                clicked => { root.abrir-tunel(); }
-                            }
-                        }
-                    }
-                }
-                if root.tuneles.length > 0: ListaTuneles {
-                    tuneles: root.tuneles;
-                    cerrar(id) => { root.cerrar-tunel(id); }
                 }
             }
             VerticalLayout {
