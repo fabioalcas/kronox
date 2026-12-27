@@ -1,0 +1,494 @@
+import { Tema } from "tema.slint";
+import { Boton, Campo, Parrafo, Pulsable } from "piezas.slint";
+import { IconoActualizar, IconoAlerta, IconoCalidad, IconoCarpeta, IconoCompleta, IconoMonitor, IconoPlegar, IconoRayo, IconoResolucion, IconoSalir } from "iconos.slint";
+
+// Botón bajo con un icono delante. Con `flecha` abre un menú; `corto` deja
+// solo el icono.
+component BotonBarra inherits Pulsable {
+    in property <string> text;
+    in property <bool> flecha;
+    in property <bool> corto;
+    in property <bool> peligro;
+    in property <bool> destaca;
+    // Lo que se lee al pasar el ratón.
+    in property <string> ayuda: self.etiqueta;
+    property <color> tinta: peligro ? Tema.peligro : destaca ? Tema.acento : Tema.texto;
+    etiqueta: text;
+    height: 28px;
+    horizontal-stretch: 0;
+    border-radius: 6px;
+    background: peligro ? (self.encima ? Tema.peligro-encima : Tema.peligro-fondo) : self.encima ? Tema.encima : transparent;
+    border-width: destaca ? 1px : 0px;
+    border-color: Tema.acento;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        // Aquí va el icono de cada uno.
+        Rectangle {
+            width: 16px;
+            @children
+        }
+        if !root.corto: Text {
+            vertical-alignment: center;
+            text: root.text;
+            color: root.tinta;
+            font-size: 13px;
+        }
+        if root.flecha && !root.corto: VerticalLayout {
+            alignment: center;
+            Path {
+                width: 8px;
+                height: 5px;
+                viewbox-width: 8;
+                viewbox-height: 5;
+                commands: "M 0.5 0.5 L 4 4 L 7.5 0.5";
+                stroke: Tema.texto-suave;
+                stroke-width: 1.5px;
+            }
+        }
+    }
+}
+
+component Separador inherits Rectangle {
+    width: 9px;
+    Rectangle {
+        width: 1px;
+        height: 16px;
+        background: Tema.borde;
+    }
+}
+
+component Punto inherits Rectangle {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: Tema.en-linea;
+}
+
+// Barra sobre la pantalla remota. Plegada, solo deja ver la latencia.
+export component BarraControl inherits Window {
+    in property <string> nombre;
+    // Negativo: todavía sin medir.
+    in property <int> ms: -1;
+    in property <int> fps;
+    // Por dónde viajan los datos: «Directa (LAN)», «Por relé»… Vacío: aún no se sabe.
+    in property <string> via;
+    // La dirección o el relé.
+    in property <string> via-detalle;
+    // Lleva un rato por el relé: ya no va a pasar a directa enseguida.
+    in property <bool> por-rele;
+    in property <[string]> pantallas;
+    in property <int> pantalla;
+    in property <int> altura;
+    // 0 no cambiar, 1 igual a la mía, 2 1920 × 1080, 3 nunca.
+    in property <int> resolucion;
+    callback elegir-resolucion(int);
+    in property <int> calidad;
+    in property <bool> completa;
+    in property <bool> plegada;
+    // Ya se entró con una cuenta de administrador.
+    in property <bool> administrador;
+    // La app está instalada allí: se ve y se maneja todo sin dar una cuenta.
+    in property <bool> ve-todo;
+    // Delante hay una ventana de administrador y el ratón no responde.
+    // Nombre del programa; vacío si no pasa nada.
+    in property <string> tapado;
+    // Windows muestra allí una pantalla que no se puede ver: 1 aviso de permiso, 2 bloqueo.
+    in property <int> protegida;
+    // La conexión lleva unos segundos sin dar para más.
+    in property <bool> lenta;
+    // 0 nada, 1 el otro equipo tiene una versión más vieja, 2 la vieja es esta.
+    in property <int> actualizar;
+    in property <string> version-otro;
+    in-out property <bool> enviando;
+    // Lo que hay que saber ahora. Primero sale entero; luego queda el icono.
+    property <string> explica: protegida == 2 ? "Está bloqueado. Para verlo: Acciones → Entrar como administrador" : protegida == 1 ? "Windows pide un permiso allí. Para verlo: Acciones → Entrar como administrador" : tapado != "" ? "Windows bloquea el ratón por " + tapado + ". Prueba Acciones → Mostrar escritorio" : lenta ? "La conexión va lenta: " + cuadros + ". Prueba Calidad → Fluidez" : por-rele ? "Va por un relé, con rodeo: más lenta, y los archivos tardan mucho" : "";
+    property <bool> explicando;
+    changed explica => { explicando = explica != ""; }
+    // Descripción del botón que está bajo el ratón.
+    property <string> ayuda;
+    // Sin sitio para todos los letreros.
+    property <bool> corta: self.width < (actualizar > 0 ? 1320px : 1216px);
+    // Ventana pequeña: solo iconos.
+    property <bool> minima: self.width < (actualizar > 0 ? 1080px : 960px);
+    property <string> texto: ayuda != "" ? ayuda : aviso != "" ? aviso : explicando ? explica : "";
+    in-out property <string> aviso;
+    callback elegir-pantalla(int);
+    callback elegir-altura(int);
+    callback elegir-calidad(int);
+    // Una de: completa, plegar, escritorio, tareas, bloquear, teclado, sin-teclado, administrador, consola, ctrl-alt-supr, archivos, actualizar, volver, desconectar.
+    callback hacer(string);
+    property <string> latencia: ms < 0 ? "… ms" : ms + " ms";
+    property <string> cuadros: fps + " FPS";
+    property <string> camino: via == "" ? "Buscando el camino" : via + ", " + via-detalle;
+
+    title: "KRONOX: controles";
+    icon: @image-url("../recursos/icono.png");
+    no-frame: true;
+    background: Tema.tarjeta;
+    default-font-family: Tema.fuente;
+    preferred-width: 960px;
+    preferred-height: 40px;
+
+    function explicar(encima: bool, que: string) {
+        if (encima) {
+            self.ayuda = que;
+        } else if (self.ayuda == que) {
+            self.ayuda = "";
+        }
+    }
+
+    Timer {
+        interval: 6s;
+        running: root.aviso != "" && !root.enviando;
+        triggered => { root.aviso = ""; }
+    }
+    Timer {
+        interval: 8s;
+        running: root.explicando;
+        triggered => { root.explicando = false; }
+    }
+    if root.plegada: Pulsable {
+        border-radius: 0px;
+        etiqueta: "Mostrar la barra. " + root.latencia + ", " + root.cuadros + ", " + root.camino + (root.explica != "" ? ". " + root.explica : "");
+        background: self.encima ? Tema.encima : Tema.tarjeta;
+        clicked => { root.hacer("plegar"); }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                if root.explica == "": Punto { }
+                if root.explica != "": IconoAlerta { width: 14px; height: 14px; }
+            }
+            Text {
+                vertical-alignment: center;
+                text: root.latencia;
+                color: Tema.texto;
+                font-size: 12px;
+                font-weight: 600;
+            }
+        }
+    }
+    if !root.plegada: FocusScope {
+        key-pressed(evento) => {
+            if (evento.text == Key.Escape) {
+                root.hacer("volver");
+                return accept;
+            }
+            return reject;
+        }
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Tema.borde;
+        }
+        HorizontalLayout {
+            padding: 6px;
+            padding-left: 16px;
+            padding-right: 8px;
+            spacing: 2px;
+            VerticalLayout {
+                alignment: center;
+                Punto { }
+            }
+            Rectangle { width: 8px; }
+            Text {
+                horizontal-stretch: 0;
+                max-width: self.preferred-width;
+                vertical-alignment: center;
+                text: root.nombre + (root.administrador ? " · administrador" : "") + " · " + root.latencia + (root.via == "" || root.minima ? "" : " · " + root.via);
+                color: Tema.texto;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+                accessible-role: text;
+                accessible-label: self.text + ", " + root.cuadros + ", " + root.camino;
+                medida := TouchArea {
+                    changed has-hover => { root.explicar(self.has-hover, "Latencia " + root.latencia + ", " + root.cuadros + ". " + root.camino); }
+                }
+            }
+            Rectangle { width: 6px; }
+            if root.explica != "": Pulsable {
+                width: 28px;
+                height: 28px;
+                border-radius: 6px;
+                etiqueta: "Aviso: " + root.explica;
+                background: self.encima ? Tema.encima : transparent;
+                changed encima => { root.explicar(self.encima, root.explica); }
+                clicked => { root.explicando = !root.explicando; }
+                IconoAlerta { width: 18px; height: 18px; }
+            }
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                vertical-alignment: center;
+                text: root.texto;
+                color: Tema.texto-suave;
+                font-size: 12px;
+                overflow: elide;
+                accessible-role: text;
+            }
+            if root.actualizar > 0: BotonBarra {
+                text: root.enviando ? "Enviando…" : "Actualizar";
+                activo: !root.enviando;
+                destaca: true;
+                corto: root.minima;
+                ayuda: root.actualizar == 1 ? "Ese equipo tiene la versión " + root.version-otro + ". Pulsa para ponerlo al día" : "Ese equipo tiene la " + root.version-otro + ", más nueva que esta. Pulsa para bajarla";
+                etiqueta: "Actualizar. " + self.ayuda;
+                changed encima => { root.explicar(self.encima, self.ayuda); }
+                clicked => { root.hacer("actualizar"); }
+                IconoActualizar { width: 16px; height: 16px; stroke: Tema.acento; }
+            }
+            if root.actualizar > 0: Separador { }
+            if root.pantallas.length > 1: Rectangle {
+                horizontal-stretch: 0;
+                boton-pantalla := BotonBarra {
+                    text: "Pantalla " + (root.pantalla + 1);
+                    corto: root.minima;
+                    ayuda: "Elegir qué pantalla ver";
+                    flecha: true;
+                    changed encima => { root.explicar(self.encima, self.ayuda); }
+                    IconoMonitor { width: 16px; height: 16px; }
+                    clicked => { menu-pantalla.show({ x: 0px, y: 34px }); }
+                }
+                menu-pantalla := ContextMenuArea {
+                    Menu {
+                        for nombre[i] in root.pantallas: MenuItem {
+                            title: nombre;
+                            checkable: true;
+                            checked: root.pantalla == i;
+                            activated => { root.elegir-pantalla(i); }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 0;
+                BotonBarra {
+                    text: root.calidad == 1 ? "Calidad" : root.calidad == 2 ? "Fluidez" : "Automático";
+                    etiqueta: "Calidad: " + self.text;
+                    corto: root.minima;
+                    ayuda: "Qué cuidar cuando la red no da para todo";
+                    flecha: true;
+                    changed encima => { root.explicar(self.encima, self.ayuda); }
+                    IconoCalidad { width: 16px; height: 16px; }
+                    clicked => { menu-calidad.show({ x: 0px, y: 34px }); }
+                }
+                menu-calidad := ContextMenuArea {
+                    Menu {
+                        MenuItem {
+                            title: "Automático: según la red";
+                            checkable: true;
+                            checked: root.calidad == 0;
+                            activated => { root.elegir-calidad(0); }
+                        }
+                        MenuItem {
+                            title: "Calidad: imagen más nítida";
+                            checkable: true;
+                            checked: root.calidad == 1;
+                            activated => { root.elegir-calidad(1); }
+                        }
+                        MenuItem {
+                            title: "Fluidez: responde más rápido";
+                            checkable: true;
+                            checked: root.calidad == 2;
+                            activated => { root.elegir-calidad(2); }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 0;
+                BotonBarra {
+                    text: "Resolución";
+                    corto: root.minima;
+                    ayuda: "Tamaño de la pantalla del otro equipo";
+                    flecha: true;
+                    changed encima => { root.explicar(self.encima, self.ayuda); }
+                    IconoResolucion { width: 16px; height: 16px; }
+                    clicked => { menu-altura.show({ x: 0px, y: 34px }); }
+                }
+                menu-altura := ContextMenuArea {
+                    Menu {
+                        for opcion[i] in ["No cambiar (solo se adapta en pantalla completa)", "Igual a mi pantalla", "1920 × 1080", "No cambiar nunca, tampoco en pantalla completa"]: MenuItem {
+                            title: opcion;
+                            checkable: true;
+                            checked: root.resolucion == i;
+                            activated => { root.elegir-resolucion(i); }
+                        }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: "Imagen completa";
+                            checkable: true;
+                            checked: root.altura == 0;
+                            activated => { root.elegir-altura(0); }
+                        }
+                        for alto in [1440, 1080, 720]: MenuItem {
+                            title: "Imagen hasta " + alto + "p (gasta menos red)";
+                            checkable: true;
+                            checked: root.altura == alto;
+                            activated => { root.elegir-altura(alto); }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 0;
+                BotonBarra {
+                    text: "Acciones";
+                    corto: root.minima;
+                    ayuda: "Administrador, escritorio, teclado, bloquear…";
+                    flecha: true;
+                    changed encima => { root.explicar(self.encima, self.ayuda); }
+                    IconoRayo { width: 16px; height: 16px; }
+                    clicked => { menu-acciones.show({ x: 0px, y: 34px }); }
+                }
+                menu-acciones := ContextMenuArea {
+                    Menu {
+                        if !root.ve-todo: MenuItem {
+                            title: root.administrador ? "Ya entraste como administrador" : "Entrar como administrador…";
+                            enabled: !root.administrador;
+                            activated => { root.hacer("administrador"); }
+                        }
+                        MenuItem {
+                            title: "Símbolo del sistema como administrador";
+                            enabled: root.administrador || root.ve-todo;
+                            activated => { root.hacer("consola"); }
+                        }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: "Mostrar escritorio";
+                            activated => { root.hacer("escritorio"); }
+                        }
+                        MenuItem {
+                            title: "Administrador de tareas";
+                            activated => { root.hacer("tareas"); }
+                        }
+                        MenuItem {
+                            title: "Teclado en pantalla";
+                            activated => { root.hacer("teclado"); }
+                        }
+                        MenuItem {
+                            title: "Bloquear";
+                            activated => { root.hacer("bloquear"); }
+                        }
+                        MenuItem {
+                            title: root.administrador || root.ve-todo ? "Enviar Ctrl + Alt + Supr" : "Enviar Ctrl + Alt + Supr (como administrador)…";
+                            activated => { root.hacer("ctrl-alt-supr"); }
+                        }
+                    }
+                }
+            }
+            Separador { }
+            BotonBarra {
+                text: "Archivos";
+                corto: root.minima;
+                ayuda: "Copiar archivos entre los dos equipos";
+                changed encima => { root.explicar(self.encima, self.ayuda); }
+                clicked => { root.hacer("archivos"); }
+                IconoCarpeta { width: 16px; height: 16px; }
+            }
+            BotonBarra {
+                text: root.completa ? "Salir de completa" : "Pantalla completa";
+                ayuda: self.text + " (Ctrl + Alt + Enter)";
+                corto: root.corta;
+                changed encima => { root.explicar(self.encima, self.ayuda); }
+                clicked => { root.hacer("completa"); }
+                IconoCompleta { width: 16px; height: 16px; }
+            }
+            BotonBarra {
+                text: "Ocultar";
+                etiqueta: "Ocultar la barra";
+                corto: root.corta;
+                changed encima => { root.explicar(self.encima, self.ayuda); }
+                clicked => { root.hacer("plegar"); }
+                IconoPlegar { width: 16px; height: 16px; }
+            }
+            Rectangle { width: 4px; }
+            BotonBarra {
+                text: "Desconectar";
+                corto: root.minima;
+                peligro: true;
+                changed encima => { root.explicar(self.encima, self.ayuda); }
+                clicked => { root.hacer("desconectar"); }
+                IconoSalir { width: 16px; height: 16px; stroke: Tema.peligro; }
+            }
+        }
+    }
+}
+
+// Pide una cuenta de administrador del otro equipo.
+export component VentanaAdmin inherits Window {
+    in property <string> equipo;
+    in-out property <string> usuario <=> cuenta.text;
+    in-out property <string> clave <=> campo.text;
+    in property <string> mensaje;
+    in property <bool> ocupado;
+    callback entrar(string, string);
+    callback cancelar();
+    public function enfocar() { if (cuenta.text == "") { cuenta.focus(); } else { campo.focus(); } }
+    function intentar() {
+        if (!root.ocupado && cuenta.text != "" && campo.text != "") {
+            root.entrar(cuenta.text, campo.text);
+        }
+    }
+
+    title: "KRONOX: entrar como administrador";
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    width: 480px;
+
+    FocusScope {
+        key-pressed(evento) => {
+            if (evento.text == Key.Escape) {
+                root.cancelar();
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Text {
+                text: "Entrar como administrador";
+                color: Tema.texto;
+                font-size: 20px;
+                font-weight: 600;
+            }
+            Parrafo { text: "Escribe una cuenta de administrador de " + root.equipo + ". Podrás ver la pantalla de bloqueo y los avisos de permiso, y abrir programas como administrador. No se guarda."; }
+            cuenta := Campo {
+                placeholder: "Usuario, o DOMINIO\\usuario";
+                etiqueta: "Usuario administrador";
+                accepted => { campo.focus(); }
+            }
+            campo := Campo {
+                placeholder: "Contraseña de Windows";
+                etiqueta: "Contraseña de administrador";
+                secreto: true;
+                accepted => { root.intentar(); }
+            }
+            if root.mensaje != "": Parrafo {
+                text: root.mensaje;
+                color: Tema.texto;
+                accessible-role: text;
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                Boton {
+                    horizontal-stretch: 1;
+                    text: "Cancelar";
+                    clicked => { root.cancelar(); }
+                }
+                Boton {
+                    horizontal-stretch: 1;
+                    principal: true;
+                    text: "Entrar";
+                    clicked => { root.intentar(); }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,462 @@
+import { Tema } from "tema.slint";
+import { Boton, Campo, Casilla, EquipoEmparejado, Opcion, Pagina, Parrafo, Pulsable, Tarjeta, Titulo } from "piezas.slint";
+
+// La «i» que abre y cierra una explicación.
+component Info inherits Pulsable {
+    in property <bool> abierta;
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: root.abierta ? Tema.acento : Tema.borde-campo;
+    background: self.encima ? Tema.encima : transparent;
+    accessible-expandable: true;
+    accessible-expanded: root.abierta;
+    accessible-action-expand => { root.clicked(); }
+    Text {
+        text: "i";
+        color: Tema.texto;
+        font-size: 14px;
+        font-weight: 600;
+    }
+}
+
+// Dirección de un servidor, con su botón Guardar.
+component Servidor inherits VerticalLayout {
+    in property <string> nombre;
+    in property <string> detalle;
+    in property <string> ejemplo;
+    in property <string> explica;
+    in property <string> empresas;
+    in property <string> valor;
+    callback guardar(string) -> string;
+    property <string> mensaje;
+    property <bool> abierta;
+    spacing: 8px;
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        Text {
+            vertical-alignment: center;
+            text: root.nombre;
+            color: Tema.texto;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        Info {
+            etiqueta: "Qué es: " + root.nombre;
+            abierta: root.abierta;
+            clicked => { root.abierta = !root.abierta; }
+        }
+    }
+    Parrafo { text: root.detalle; }
+    if root.abierta: Rectangle {
+        background: Tema.encima;
+        border-radius: Tema.radio;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            Parrafo {
+                text: root.explica;
+                color: Tema.texto;
+                accessible-role: text;
+            }
+            Text {
+                text: "Para empresas";
+                color: Tema.texto;
+                font-size: 14px;
+                font-weight: 600;
+            }
+            Parrafo {
+                text: root.empresas;
+                color: Tema.texto;
+                accessible-role: text;
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 16px;
+        campo := Campo {
+            placeholder: root.ejemplo;
+            etiqueta: root.nombre;
+            accepted => { boton.clicked(); }
+            edited => { root.mensaje = ""; }
+            init => { self.text = root.valor; }
+        }
+        boton := Boton {
+            height: 48px;
+            text: "Guardar";
+            etiqueta: "Guardar " + root.nombre;
+            clicked => {
+                root.mensaje = root.guardar(campo.text);
+                if (root.mensaje.starts-with("Guardado")) {
+                    // La predeterminada no se enseña, aunque la escriban.
+                    campo.text = root.valor;
+                }
+            }
+        }
+    }
+    if root.mensaje != "": Parrafo {
+        text: root.mensaje;
+        color: Tema.texto;
+    }
+}
+
+// Cómo está algo, de un vistazo.
+component Estado inherits Rectangle {
+    in property <string> letrero;
+    in property <bool> encendido;
+    height: 24px;
+    border-radius: 12px;
+    background: Tema.encima;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: root.encendido ? Tema.en-linea : transparent;
+                border-width: root.encendido ? 0px : 1px;
+                border-color: Tema.texto-suave;
+            }
+        }
+        Text {
+            vertical-alignment: center;
+            text: root.letrero;
+            color: root.encendido ? Tema.en-linea : Tema.texto-suave;
+            font-size: 12px;
+            font-weight: 600;
+            accessible-role: text;
+        }
+    }
+}
+
+export component PantallaAjustes inherits FocusScope {
+    in property <string> clave;
+    in property <bool> hay-permanente;
+    in-out property <bool> preguntar-siempre;
+    in-out property <bool> dejar-archivos;
+    callback elegir-dejar-archivos(bool) -> bool;
+    in property <string> rele;
+    // Si el internet de este equipo permite unirse sin relé.
+    in property <string> internet;
+    in property <string> directorio;
+    callback guardar-rele(string) -> string;
+    callback guardar-directorio(string) -> string;
+    in property <string> mensaje-admin;
+    // Estado de verdad del acceso desatendido, leído de Windows.
+    in property <bool> desatendido;
+    // Windows está preguntando: los dos botones esperan.
+    in property <bool> cambiando;
+    callback acerca-de();
+    callback volver();
+    callback regenerar();
+    callback guardar-permanente(string) -> string;
+    callback quitar-permanente() -> string;
+    callback elegir-preguntar-siempre(bool) -> bool;
+    callback administrar(string);
+    callback olvidar-claves() -> string;
+    in property <[EquipoEmparejado]> emparejados;
+    callback quitar-emparejado(string);
+    property <string> mensaje-olvidar;
+    property <string> mensaje-clave;
+
+    key-pressed(evento) => {
+        if (evento.text == Key.Escape) {
+            root.volver();
+            return accept;
+        }
+        return reject;
+    }
+    Pagina {
+        VerticalLayout {
+            alignment: start;
+            padding: 24px;
+            spacing: 24px;
+            HorizontalLayout {
+                spacing: 16px;
+                Boton {
+                    text: "Volver";
+                    clicked => { root.volver(); }
+                    init => { self.focus(); }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: "Ajustes";
+                    color: Tema.texto;
+                    font-size: 24px;
+                    font-weight: 600;
+                }
+                Boton {
+                    text: "Acerca de";
+                    clicked => { root.acerca-de(); }
+                }
+            }
+            Titulo {
+                text: "Acceso a este equipo";
+                font-size: 20px;
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Contraseña temporal"; }
+                Tarjeta {
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 16px;
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: root.clave;
+                            color: Tema.texto;
+                            font-size: 20px;
+                            font-weight: 600;
+                        }
+                        Boton {
+                            text: "Regenerar";
+                            clicked => { root.regenerar(); }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Contraseña permanente"; }
+                Tarjeta {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 16px;
+                        Parrafo {
+                            text: root.hay-permanente ? "Hay una contraseña guardada. Los puntos solo indican que existe. Escribe otra para cambiarla." : "Opcional. Sirve siempre, aunque cambie la temporal. Que sea larga.";
+                        }
+                        HorizontalLayout {
+                            spacing: 16px;
+                            nueva := Campo {
+                                // Siempre los mismos puntos: no dicen ni el largo.
+                                placeholder: root.hay-permanente ? "••••••••••••" : "Contraseña nueva";
+                                etiqueta: root.hay-permanente ? "Contraseña permanente nueva. Ya hay una guardada" : "Contraseña permanente nueva";
+                                secreto: true;
+                                accepted => { if (guardar.activo) { guardar.clicked(); } }
+                                edited => { root.mensaje-clave = ""; }
+                            }
+                            guardar := Boton {
+                                height: 48px;
+                                text: root.hay-permanente ? "Cambiar" : "Guardar";
+                                activo: nueva.text != "";
+                                principal: self.activo;
+                                clicked => {
+                                    root.mensaje-clave = root.guardar-permanente(nueva.text);
+                                    if (root.mensaje-clave != "" && !root.mensaje-clave.starts-with("Muy corta")) {
+                                        nueva.text = "";
+                                    }
+                                }
+                            }
+                            if root.hay-permanente: Boton {
+                                height: 48px;
+                                text: "Quitar";
+                                etiqueta: "Quitar la contraseña permanente";
+                                peligro: true;
+                                clicked => { root.mensaje-clave = root.quitar-permanente(); }
+                            }
+                        }
+                        if root.mensaje-clave != "": Parrafo {
+                            text: root.mensaje-clave;
+                            color: Tema.texto;
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Archivos"; }
+                Tarjeta {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 8px;
+                        Casilla {
+                            titulo: "Permitir copiar archivos de este equipo y hacia él";
+                            marcada: root.dejar-archivos;
+                            clicked => {
+                                // Esto sustituye al cambio propio de la casilla.
+                                if (root.elegir-dejar-archivos(!root.dejar-archivos)) {
+                                    root.dejar-archivos = !root.dejar-archivos;
+                                }
+                            }
+                        }
+                        Parrafo { text: "Si la quitas, quien se conecte no podrá copiar archivos, y se corta lo que se esté copiando. Copiar y pegar texto sigue funcionando."; }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Equipos emparejados"; }
+                Tarjeta {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 16px;
+                        Parrafo {
+                            text: root.emparejados.length == 0 ? "Ninguno. Aquí verás los equipos que pueden entrar a este sin contraseña." : "Entran a este equipo sin contraseña. Si quitas uno, la próxima vez se la pedirá.";
+                        }
+                        for equipo in root.emparejados: HorizontalLayout {
+                            spacing: 16px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 4px;
+                                Text {
+                                    text: equipo.nombre;
+                                    color: Tema.texto;
+                                    font-size: 14px;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                    accessible-role: text;
+                                }
+                                Parrafo { text: equipo.detalle; }
+                            }
+                            Boton {
+                                text: "Quitar";
+                                etiqueta: "Quitar " + equipo.nombre;
+                                clicked => { root.quitar-emparejado(equipo.id); }
+                            }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Cuando alguien se conecte"; }
+                Tarjeta {
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 8px;
+                        Opcion {
+                            titulo: "Con la contraseña entra directo";
+                            detalle: "Verás una barra mientras esté conectado. Quien no tenga contraseña puede pedirte autorización.";
+                            elegida: !root.preguntar-siempre;
+                            clicked => { if (root.elegir-preguntar-siempre(false)) { root.preguntar-siempre = false; } }
+                        }
+                        Opcion {
+                            titulo: "Preguntarme siempre";
+                            detalle: "Tú aceptas cada conexión, también las de equipos emparejados. Si no respondes en 30 segundos, se rechaza.";
+                            elegida: root.preguntar-siempre;
+                            clicked => { if (root.elegir-preguntar-siempre(true)) { root.preguntar-siempre = true; } }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Equipos que recuerdas"; }
+                Tarjeta {
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 16px;
+                        Parrafo {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: root.mensaje-olvidar != "" ? root.mensaje-olvidar : "Entras sin contraseña a los que marcaste con «Recordar este equipo». Se guarda cifrado en este PC.";
+                        }
+                        Boton {
+                            text: "Olvidar todos";
+                            clicked => { root.mensaje-olvidar = root.olvidar-claves(); }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    Titulo { text: "Acceso desatendido"; }
+                    Estado {
+                        encendido: root.desatendido;
+                        letrero: root.desatendido ? "Activado" : "Desactivado";
+                    }
+                }
+                Tarjeta {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 16px;
+                        Parrafo { text: "Lo gestiona un administrador. Permite entrar con la contraseña permanente, o emparejado con ella, sin pregunta ni barra. Cada conexión queda en el registro de Windows."; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 16px;
+                            Boton {
+                                text: "Activar";
+                                etiqueta: root.desatendido ? "Activar acceso desatendido: ya está activado" : "Activar acceso desatendido";
+                                activo: !root.desatendido && !root.cambiando;
+                                principal: self.activo;
+                                clicked => { root.administrar("activar"); }
+                            }
+                            Boton {
+                                text: "Desactivar";
+                                etiqueta: root.desatendido ? "Desactivar acceso desatendido" : "Desactivar acceso desatendido: ya está desactivado";
+                                activo: root.desatendido && !root.cambiando;
+                                peligro: true;
+                                clicked => { root.administrar("desactivar"); }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    height: 24px;
+                    vertical-alignment: center;
+                    text: root.mensaje-admin;
+                    color: Tema.texto;
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo {
+                    text: "Por internet";
+                    font-size: 20px;
+                }
+                Tarjeta {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 24px;
+                        Servidor {
+                            nombre: "Directorio";
+                            detalle: "Traduce los números de 9 cifras. Usa el mismo en todos tus equipos.";
+                            ejemplo: "Servidor predeterminado de KRONOX";
+                            explica: "Es como una guía telefónica: dice a qué equipo corresponde cada número. Guarda el número, la llave pública del equipo y cuándo se vio por última vez. Por él no pasan ni tu pantalla, ni tus archivos, ni tus contraseñas.";
+                            empresas: "El predeterminado va bien para empezar y para pocos equipos. Si tienes muchos o no quieres depender de nadie, el personal técnico puede montar uno propio en Cloudflare. Escríbelo aquí en todos los equipos: con directorios distintos no se encuentran por el número. Para volver al predeterminado, borra el campo y pulsa Guardar.";
+                            valor: root.directorio;
+                            guardar(url) => { root.guardar-directorio(url) }
+                        }
+                        Servidor {
+                            nombre: "Relé";
+                            detalle: "Ayuda a unir dos equipos. Vacío: los públicos de iroh. Usa el mismo en todos tus equipos.";
+                            ejemplo: "Relés públicos de iroh";
+                            explica: "KRONOX intenta unir los dos equipos directo. Cuando sus redes no lo permiten, el relé pasa los datos de uno a otro. Van cifrados: el relé no puede leerlos.";
+                            empresas: "Los públicos son gratuitos, pero pueden ir lentos y nadie garantiza que funcionen siempre. Si dependes de KRONOX para trabajar, el personal técnico puede montar uno propio con Docker, en un servidor cercano a tus equipos. Pon el mismo en todos. Para volver a los públicos, borra el campo y pulsa Guardar.";
+                            valor: root.rele;
+                            guardar(url) => { root.guardar-rele(url) }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text {
+                                text: "Conexión directa";
+                                color: Tema.texto;
+                                font-size: 14px;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: root.internet;
+                                color: Tema.texto-suave;
+                                wrap: word-wrap;
+                                accessible-role: text;
+                                accessible-label: "Conexión directa. " + self.text;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

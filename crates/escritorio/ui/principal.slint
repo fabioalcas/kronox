@@ -1,0 +1,584 @@
+import { AboutSlint } from "std-widgets.slint";
+import { Tema } from "tema.slint";
+import { Boton, Campo, Equipo, EquipoEmparejado, GrupoEquipos, Pagina, Parrafo, Pulsable, Tarjeta, TarjetaEquipo, Titulo } from "piezas.slint";
+import { Dibujo, IconoAjustes, IconoRefrescar } from "iconos.slint";
+import { PantallaAjustes } from "ajustes.slint";
+import { AvisoEntrada, BarraSesion, VentanaActualizar, VentanaClave, VentanaEquipo, VentanaFallo } from "avisos.slint";
+import { BarraControl, VentanaAdmin } from "sesion.slint";
+import { Copia, Fila, VentanaArchivos } from "archivos.slint";
+import { Dato, Tecla, VentanaFicha, VentanaTeclado, VentanaTerminal } from "equipo.slint";
+
+export { Equipo, EquipoEmparejado, GrupoEquipos, AvisoEntrada, BarraSesion, VentanaActualizar, BarraControl, VentanaClave, VentanaEquipo, VentanaFallo, VentanaAdmin, Copia, Fila, VentanaArchivos, Dato, Tecla, VentanaFicha, VentanaTeclado, VentanaTerminal }
+
+enum Pantalla { principal, ajustes, acerca-de }
+
+// Tarjetas de dos en dos, todas del mismo ancho.
+component Tarjetas inherits Rectangle {
+    in property <[Equipo]> equipos;
+    in property <bool> editables;
+    callback elegir(Equipo);
+    callback menu(Equipo, string);
+    callback archivos(Equipo);
+    property <int> columnas: max(2, floor(self.width / 320px));
+    property <length> ancho: (self.width - (columnas - 1) * 16px) / columnas;
+    height: ceil(equipos.length / columnas) * 124px - 16px;
+    for equipo[i] in root.equipos: TarjetaEquipo {
+        x: mod(i, root.columnas) * (root.ancho + 16px);
+        y: floor(i / root.columnas) * 124px;
+        width: root.ancho;
+        height: 108px;
+        equipo: equipo;
+        editable: root.editables;
+        clicked => { root.elegir(equipo); }
+        menu(que) => { root.menu(equipo, que); }
+        archivos => { root.archivos(equipo); }
+    }
+}
+
+component Vacio inherits Tarjeta {
+    in property <string> texto;
+    VerticalLayout {
+        padding: 16px;
+        Parrafo { text: root.texto; }
+    }
+}
+
+// Botón que copia y lo confirma un instante.
+component Copiar inherits Boton {
+    in property <string> que;
+    property <string> aviso;
+    pure callback copiar() -> bool;
+    text: aviso == "" ? "Copiar" : aviso;
+    etiqueta: aviso == "" ? "Copiar " + que : aviso;
+    dibujo: Dibujo.copiar;
+    clicked => { self.aviso = self.copiar() ? "Copiado" : "No se pudo"; }
+    Timer {
+        interval: 2s;
+        running: root.aviso != "";
+        triggered => { root.aviso = ""; }
+    }
+}
+
+// Hay una versión nueva.
+component Novedad inherits Tarjeta {
+    in property <string> version;
+    in property <string> texto;
+    in property <string> boton;
+    in property <bool> puede;
+    in property <bool> estrecha;
+    callback actualizar();
+    border-color: Tema.acento;
+    GridLayout {
+        padding: 16px;
+        spacing: 16px;
+        VerticalLayout {
+            row: 0;
+            col: 0;
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+            Titulo { text: "Hay una versión nueva: " + root.version; }
+            Parrafo {
+                text: root.texto;
+                accessible-role: text;
+            }
+        }
+        VerticalLayout {
+            row: root.estrecha ? 1 : 0;
+            col: root.estrecha ? 0 : 1;
+            alignment: center;
+            Boton {
+                principal: true;
+                activo: root.puede;
+                text: root.boton;
+                clicked => { root.actualizar(); }
+            }
+        }
+    }
+}
+
+// Número o contraseña, en grande.
+component Grande inherits Text {
+    color: Tema.texto;
+    font-size: 28px;
+    font-weight: 600;
+    accessible-role: text;
+}
+
+component TuEquipo inherits Rectangle {
+    in property <string> nombre;
+    in property <bool> listo;
+    in property <string> estado-red;
+    in property <string> numero;
+    in property <string> clave;
+    in property <string> direccion;
+    in property <bool> con-red-local;
+    in property <bool> soporte;
+    pure callback copiar-numero() -> bool;
+    pure callback copiar-clave() -> bool;
+    pure callback copiar-direccion() -> bool;
+    callback regenerar();
+    callback ajustes();
+    callback instalar() -> string;
+    callback acerca-de();
+    in property <string> nueva;
+    in property <string> texto-nueva;
+    callback actualizar();
+    property <string> mensaje-instalar;
+    background: Tema.tarjeta;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 24px;
+        VerticalLayout {
+            spacing: 8px;
+            Text {
+                text: root.nombre;
+                color: Tema.texto;
+                font-size: 20px;
+                font-weight: 600;
+                overflow: elide;
+                accessible-role: text;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    padding-top: 5px;
+                    alignment: start;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: root.listo ? Tema.en-linea : transparent;
+                        border-width: root.listo ? 0px : 1px;
+                        border-color: Tema.texto-suave;
+                    }
+                }
+                Parrafo {
+                    horizontal-stretch: 1;
+                    text: root.estado-red;
+                    accessible-role: text;
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 8px;
+            Parrafo { text: "Número de este equipo"; }
+            HorizontalLayout {
+                Grande {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: root.numero;
+                }
+                Copiar {
+                    que: "número";
+                    copiar => { root.copiar-numero() }
+                }
+            }
+            Parrafo { text: "Funciona en esta red y desde Internet"; }
+        }
+        VerticalLayout {
+            spacing: 8px;
+            Parrafo { text: "Contraseña temporal"; }
+            Grande { text: root.clave; }
+            HorizontalLayout {
+                spacing: 8px;
+                Copiar {
+                    horizontal-stretch: 1;
+                    que: "contraseña temporal";
+                    copiar => { root.copiar-clave() }
+                }
+                Boton {
+                    horizontal-stretch: 1;
+                    text: "Regenerar";
+                    etiqueta: "Regenerar contraseña temporal";
+                    dibujo: Dibujo.refrescar;
+                    clicked => { root.regenerar(); }
+                }
+            }
+            Parrafo { text: root.soporte ? "Dale el número y la contraseña solo a quien te va a ayudar." : "Cambia al reiniciar el equipo. También vale la permanente"; }
+        }
+        if !root.soporte: VerticalLayout {
+            spacing: 8px;
+            Parrafo { text: "Dirección en esta red"; }
+            HorizontalLayout {
+                Titulo {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: root.direccion;
+                }
+                Copiar {
+                    que: "dirección";
+                    copiar => { root.copiar-direccion() }
+                }
+            }
+            if !root.con-red-local: Parrafo { text: "Para entrar con ella, instala la app"; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        if root.soporte && root.nueva != "": Novedad {
+            estrecha: true;
+            version: root.nueva;
+            texto: root.texto-nueva;
+            boton: "Descargar";
+            puede: true;
+            actualizar => { root.actualizar(); }
+        }
+        if root.soporte: VerticalLayout {
+            spacing: 8px;
+            Boton {
+                principal: true;
+                text: "Instalar en este equipo";
+                clicked => { root.mensaje-instalar = root.instalar(); }
+            }
+            Parrafo { text: root.mensaje-instalar != "" ? root.mensaje-instalar : "Instalado también podrás conectarte a otros equipos y cambiar los ajustes."; }
+            Boton {
+                text: "Acerca de";
+                clicked => { root.acerca-de(); }
+            }
+        }
+        if !root.soporte: Pulsable {
+            height: 40px;
+            etiqueta: "Ajustes";
+            background: self.encima ? Tema.encima : transparent;
+            border-width: 1px;
+            border-color: Tema.borde-campo;
+            clicked => { root.ajustes(); }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    IconoAjustes { }
+                }
+                Text {
+                    vertical-alignment: center;
+                    text: "Ajustes";
+                    color: Tema.texto;
+                    font-size: 14px;
+                    font-weight: 600;
+                }
+            }
+        }
+    }
+}
+
+export component VentanaPrincipal inherits Window {
+    // Sin instalar: solo deja entrar.
+    in property <bool> soporte;
+    in property <string> version;
+    in property <string> nombre;
+    in property <string> numero;
+    in property <string> clave;
+    in property <string> direccion;
+    in property <[GrupoEquipos]> grupos;
+    in property <[Equipo]> vecinos;
+    in property <bool> con-red-local;
+    in property <bool> buscando;
+    in property <bool> listo;
+    in property <string> estado-red: "Preparando la conexión…";
+    in property <string> rele;
+    in property <string> internet: "Comprobando…";
+    in property <string> directorio;
+    in-out property <string> mensaje;
+    in property <bool> ocupado;
+    in property <bool> hay-permanente;
+    in-out property <bool> preguntar-siempre;
+    in-out property <bool> dejar-archivos;
+    in property <string> mensaje-admin;
+    in property <bool> desatendido;
+    in property <bool> cambiando;
+    in property <[EquipoEmparejado]> emparejados;
+    callback quitar-emparejado(string);
+    pure callback copiar-numero() -> bool;
+    pure callback copiar-clave() -> bool;
+    pure callback copiar-direccion() -> bool;
+    callback regenerar();
+    callback conectar(string);
+    callback copiar-archivos(string);
+    callback olvidar-claves() -> string;
+    callback cancelar();
+    callback menu-equipo(string, string);
+    // «ficha» o «terminal», sin abrir la pantalla.
+    callback mirar-equipo(string, string);
+    callback refrescar();
+    callback instalar() -> string;
+    callback guardar-rele(string) -> string;
+    callback guardar-directorio(string) -> string;
+    callback guardar-permanente(string) -> string;
+    callback quitar-permanente() -> string;
+    callback elegir-preguntar-siempre(bool) -> bool;
+    callback elegir-dejar-archivos(bool) -> bool;
+    callback administrar(string);
+    // Versión nueva publicada, si la hay.
+    in property <string> nueva;
+    in property <string> texto-nueva;
+    in property <bool> puede-actualizar;
+    // Se pulsó «Actualizar»: el texto cuenta cómo va.
+    in-out property <bool> actualizando;
+    in property <bool> se-actualiza;
+    callback actualizar();
+    // Se van a ver los Ajustes: que digan cómo están las cosas.
+    callback mirar-estado();
+
+    property <Pantalla> pantalla: Pantalla.principal;
+    property <string> destino;
+    property <length> alto-soporte: nueva != "" ? 768px : 584px;
+    function elegir(cual: string) {
+        self.destino = cual;
+        if (!self.ocupado) {
+            self.conectar(cual);
+        }
+    }
+    function archivos(cual: string) {
+        self.destino = cual;
+        if (!self.ocupado) {
+            self.copiar-archivos(cual);
+        }
+    }
+
+    title: "KRONOX";
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    default-font-size: 14px;
+    preferred-width: soporte ? 360px : 1040px;
+    preferred-height: soporte ? alto-soporte : 720px;
+    min-width: soporte ? 336px : 880px;
+    min-height: soporte ? alto-soporte : 640px;
+
+    if root.soporte && pantalla == Pantalla.principal: TuEquipo {
+        soporte: true;
+        nueva: root.nueva;
+        texto-nueva: root.texto-nueva;
+        actualizar => { root.actualizar(); }
+        nombre: root.nombre;
+        instalar => { root.instalar() }
+        acerca-de => { root.pantalla = Pantalla.acerca-de; }
+        listo: root.listo;
+        estado-red: root.estado-red;
+        numero: root.numero;
+        clave: root.clave;
+        copiar-numero => { root.copiar-numero() }
+        copiar-clave => { root.copiar-clave() }
+        regenerar => { root.regenerar(); }
+    }
+
+    if !root.soporte && pantalla == Pantalla.principal: HorizontalLayout {
+        TuEquipo {
+            width: 336px;
+            nombre: root.nombre;
+            listo: root.listo;
+            estado-red: root.estado-red;
+            numero: root.numero;
+            clave: root.clave;
+            direccion: root.direccion;
+            con-red-local: root.con-red-local;
+            copiar-numero => { root.copiar-numero() }
+            copiar-clave => { root.copiar-clave() }
+            copiar-direccion => { root.copiar-direccion() }
+            regenerar => { root.regenerar(); }
+            ajustes => {
+                root.mirar-estado();
+                root.pantalla = Pantalla.ajustes;
+            }
+        }
+        Rectangle {
+            width: 1px;
+            background: Tema.borde;
+        }
+        Pagina {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                padding: 24px;
+                spacing: 24px;
+
+                if root.nueva != "": Novedad {
+                    version: root.nueva;
+                    texto: root.texto-nueva;
+                    boton: "Actualizar";
+                    puede: root.puede-actualizar;
+                    actualizar => { root.actualizar(); }
+                }
+                VerticalLayout {
+                    spacing: 8px;
+                    Titulo {
+                        text: "Conectar a otro equipo";
+                        font-size: 20px;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Campo {
+                            placeholder: "Número, nombre o dirección del equipo";
+                            etiqueta: "Conectar a otro equipo";
+                            text <=> root.destino;
+                            edited => { root.mensaje = ""; }
+                            accepted => { if (!root.ocupado) { root.conectar(root.destino); } }
+                            init => { self.focus(); }
+                        }
+                        if root.ocupado: Boton {
+                            height: 48px;
+                            text: "Cancelar";
+                            clicked => { root.cancelar(); }
+                        }
+                        if !root.ocupado: Boton {
+                            height: 48px;
+                            principal: true;
+                            text: "Conectar";
+                            dibujo: Dibujo.entrar;
+                            clicked => { root.conectar(root.destino); }
+                        }
+                        Boton {
+                            height: 48px;
+                            text: "Archivos";
+                            dibujo: Dibujo.carpeta;
+                            clicked => { root.archivos(root.destino); }
+                        }
+                    }
+                    if root.mensaje != "": Parrafo {
+                        text: root.mensaje;
+                        color: Tema.texto;
+                        accessible-role: text;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 8px;
+                    Titulo { text: "Tus equipos"; }
+                    for grupo in root.grupos: VerticalLayout {
+                        spacing: 8px;
+                        Parrafo { text: grupo.nombre; }
+                        Tarjetas {
+                            equipos: grupo.equipos;
+                            editables: true;
+                            elegir(equipo) => { root.elegir(equipo.numero); }
+                            menu(equipo, que) => {
+                                if (que == "ficha" || que == "terminal") {
+                                    root.destino = equipo.numero;
+                                    if (!root.ocupado) {
+                                        root.mirar-equipo(equipo.numero, que);
+                                    }
+                                } else {
+                                    root.menu-equipo(equipo.numero, que);
+                                }
+                            }
+                            archivos(equipo) => { root.archivos(equipo.numero); }
+                        }
+                    }
+                    if root.grupos.length == 0: Vacio { texto: "Aquí verás los equipos a los que te conectes."; }
+                }
+
+                VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        Titulo {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: "En esta red y en Tailscale";
+                        }
+                        Pulsable {
+                            width: 40px;
+                            height: 40px;
+                            etiqueta: root.buscando ? "Buscando" : "Refrescar";
+                            background: self.encima ? Tema.encima : transparent;
+                            clicked => { if (!root.buscando) { root.refrescar(); } }
+                            IconoRefrescar { opacity: root.buscando ? 0.4 : 1; }
+                        }
+                    }
+                    if root.vecinos.length > 0: Tarjetas {
+                        equipos: root.vecinos;
+                        elegir(equipo) => { root.elegir(equipo.numero); }
+                    }
+                    if root.vecinos.length == 0: Vacio { texto: root.buscando ? "Buscando…" : "No hay más equipos con KRONOX abierto"; }
+                }
+            }
+        }
+    }
+
+    if !root.soporte && pantalla == Pantalla.ajustes: PantallaAjustes {
+        clave: root.clave;
+        hay-permanente: root.hay-permanente;
+        preguntar-siempre <=> root.preguntar-siempre;
+        dejar-archivos <=> root.dejar-archivos;
+        elegir-dejar-archivos(si) => { root.elegir-dejar-archivos(si) }
+        rele: root.rele;
+        internet: root.internet;
+        directorio: root.directorio;
+        guardar-rele(url) => { root.guardar-rele(url) }
+        guardar-directorio(url) => { root.guardar-directorio(url) }
+        mensaje-admin: root.mensaje-admin;
+        desatendido: root.desatendido;
+        cambiando: root.cambiando;
+        emparejados: root.emparejados;
+        quitar-emparejado(id) => { root.quitar-emparejado(id); }
+        volver => { root.pantalla = Pantalla.principal; }
+        acerca-de => { root.pantalla = Pantalla.acerca-de; }
+        regenerar => { root.regenerar(); }
+        guardar-permanente(clave) => { root.guardar-permanente(clave) }
+        quitar-permanente => { root.quitar-permanente() }
+        elegir-preguntar-siempre(si) => { root.elegir-preguntar-siempre(si) }
+        administrar(que) => { root.administrar(que); }
+        olvidar-claves => { root.olvidar-claves() }
+    }
+
+    if pantalla == Pantalla.acerca-de: FocusScope {
+        key-pressed(evento) => {
+            if (evento.text == Key.Escape) {
+                root.pantalla = root.soporte ? Pantalla.principal : Pantalla.ajustes;
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 24px;
+            HorizontalLayout {
+                alignment: start;
+                Boton {
+                    text: "Volver";
+                    clicked => { root.pantalla = root.soporte ? Pantalla.principal : Pantalla.ajustes; }
+                    init => { self.focus(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 16px;
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        source: 1px / 1phx < 1.25 ? @image-url("../recursos/logo-80.png") : 1px / 1phx < 1.75 ? @image-url("../recursos/logo-120.png") : @image-url("../recursos/logo-160.png");
+                        width: 80px;
+                        height: 80px;
+                        accessible-role: none;
+                    }
+                }
+                Text {
+                    horizontal-alignment: center;
+                    text: "KRONOX";
+                    color: Tema.texto;
+                    font-size: 24px;
+                    font-weight: 600;
+                }
+                Text {
+                    horizontal-alignment: center;
+                    text: "Versión " + root.version;
+                    color: Tema.texto-suave;
+                }
+                if root.se-actualiza: Text {
+                    horizontal-alignment: center;
+                    text: "Se actualiza sola cuando no hay ninguna sesión.";
+                    color: Tema.texto-suave;
+                }
+                Text {
+                    horizontal-alignment: center;
+                    text: "La ventana de esta app está hecha con Slint.";
+                    color: Tema.texto;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    AboutSlint { width: 240px; }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "nucleo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+getrandom = { version = "0.4.4", features = ["std"] }
+hmac = "0.12"
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+srp = "0.6"
+

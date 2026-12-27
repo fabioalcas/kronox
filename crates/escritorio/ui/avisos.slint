@@ -1,0 +1,443 @@
+import { Tema } from "tema.slint";
+import { Boton, Campo, Casilla, Opcion, Parrafo, Pulsable } from "piezas.slint";
+import { IconoMenos, IconoMonitor } from "iconos.slint";
+
+// Pregunta a la persona frente al PC si deja entrar a alguien.
+export component AvisoEntrada inherits Window {
+    // 0 pantalla, 1 archivos, 2 ficha del equipo, 3 terminal.
+    in property <int> para;
+    in property <string> quien;
+    in property <string> direccion;
+    in-out property <int> quedan;
+    callback responder(bool);
+    public function enfocar() { rechazar.focus(); }
+
+    title: "KRONOX: quieren conectarse";
+    icon: @image-url("../recursos/icono.png");
+    always-on-top: true;
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    width: 480px;
+
+    Timer {
+        interval: 1s;
+        running: root.quedan > 0;
+        triggered => { root.quedan -= 1; }
+    }
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+        Text {
+            text: root.quien + (root.para == 1 ? " quiere copiar archivos" : root.para == 2 ? " quiere ver los datos de este equipo" : root.para == 3 ? " quiere abrir una terminal" : " quiere conectarse");
+            color: Tema.texto;
+            font-size: 20px;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        Parrafo {
+            text: (root.para == 1 ? "Podrá ver tus carpetas y copiar archivos en los dos sentidos. No verá tu pantalla." : root.para == 2 ? "Verá el nombre, el usuario, la versión de Windows, la memoria, los discos y el número de serie. No verá tu pantalla." : root.para == 3 ? "Con una cuenta de administrador podrá dar órdenes a este equipo. No verá tu pantalla." : "Verá tu pantalla, podrá usar tu ratón y tu teclado, y copiar archivos.") + " Acepta solo si conoces a esta persona.";
+            color: Tema.texto;
+        }
+        Parrafo { text: "Viene de " + root.direccion + ". Se rechaza sola en " + root.quedan + " s."; }
+        HorizontalLayout {
+            spacing: 16px;
+            rechazar := Boton {
+                horizontal-stretch: 1;
+                text: "Rechazar";
+                clicked => { root.responder(false); }
+            }
+            Boton {
+                horizontal-stretch: 1;
+                principal: true;
+                text: "Aceptar";
+                clicked => { root.responder(true); }
+            }
+        }
+    }
+}
+
+// Se ve durante toda la sesión con aviso. Al principio sale entera; a los
+// pocos segundos se recoge en una marca pequeña, que nunca se quita.
+export component BarraSesion inherits Window {
+    in property <string> quien;
+    // «está conectado», «está copiando archivos»…
+    in property <string> hace;
+    in property <string> detalle;
+    in-out property <bool> recogida;
+    callback desconectar();
+    // Cambió de tamaño: hay que volver a centrarla.
+    callback acomodar();
+    public function mostrar() {
+        root.recogida = false;
+        reloj.running = true;
+        root.acomodar();
+    }
+    function recoger(si: bool) {
+        if (root.recogida != si) {
+            root.recogida = si;
+            root.acomodar();
+        }
+        if (!si) {
+            reloj.running = true;
+        }
+    }
+    out property <length> ancho: recogida ? marca.preferred-width : tarjeta.preferred-width;
+    out property <length> alto: recogida ? 28px : 72px;
+
+    title: "KRONOX: sesión en curso";
+    icon: @image-url("../recursos/icono.png");
+    always-on-top: true;
+    no-frame: true;
+    background: Tema.tarjeta;
+    default-font-family: Tema.fuente;
+
+    reloj := Timer {
+        interval: 7s;
+        running: false;
+        triggered => {
+            // Con el ratón encima espera otro turno.
+            if (!zona.has-hover && !cortar.encima && !menos.encima) {
+                self.running = false;
+                root.recoger(true);
+            }
+        }
+    }
+    zona := TouchArea {
+        width: 100%;
+        height: 100%;
+    }
+    marca := HorizontalLayout {
+        visible: root.recogida;
+        height: 28px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Tema.en-linea;
+            }
+        }
+        Text {
+            vertical-alignment: center;
+            text: root.quien;
+            color: Tema.texto;
+            font-size: 12px;
+        }
+    }
+    if root.recogida: Pulsable {
+        width: 100%;
+        height: 100%;
+        etiqueta: root.quien + " " + root.hace + ". Mostrar el aviso";
+        background: self.encima ? Tema.texto.with-alpha(8%) : transparent;
+        clicked => { root.recoger(false); }
+    }
+    tarjeta := HorizontalLayout {
+        visible: !root.recogida;
+        height: 72px;
+        padding: 16px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: 20px;
+                background: Tema.encima;
+                IconoMonitor { stroke: Tema.en-linea; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.quien + " " + root.hace;
+                color: Tema.texto;
+                font-size: 14px;
+                font-weight: 600;
+                accessible-role: text;
+            }
+            Text {
+                text: root.detalle;
+                color: Tema.texto-suave;
+                font-size: 12px;
+                accessible-role: text;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            cortar := Boton {
+                height: 32px;
+                peligro: true;
+                activo: !root.recogida;
+                text: "Desconectar";
+                clicked => { root.desconectar(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            menos := Pulsable {
+                width: 32px;
+                height: 32px;
+                activo: !root.recogida;
+                etiqueta: "Recoger el aviso";
+                background: self.encima ? Tema.encima : transparent;
+                clicked => { root.recoger(true); }
+                IconoMenos { stroke: Tema.texto-suave; }
+            }
+        }
+    }
+}
+
+// Al abrir el programa recién bajado donde ya hay uno instalado.
+export component VentanaActualizar inherits Window {
+    in property <string> puesta;
+    in property <string> nueva;
+    // Esta es más nueva que la instalada.
+    in property <bool> mejora;
+    in-out property <string> mensaje;
+    callback actualizar();
+    callback abrir();
+    public function enfocar() { if (root.mejora) { si.focus(); } else { no.focus(); } }
+
+    title: "KRONOX";
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    width: 480px;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+        Text {
+            text: root.mejora ? "Actualizar KRONOX" : "KRONOX ya está instalado";
+            color: Tema.texto;
+            font-size: 20px;
+            font-weight: 600;
+        }
+        Parrafo {
+            text: root.mejora ? "Este equipo tiene la versión " + root.puesta + ". Se cambiará por la " + root.nueva + "." : "Este equipo tiene la versión " + root.puesta + ". La que abriste es la " + root.nueva + ".";
+            color: Tema.texto;
+            accessible-role: text;
+        }
+        if root.mejora: Parrafo { text: "Se conservan el número, las contraseñas y los ajustes. Windows pedirá permiso. Si hay alguien conectado, se corta y puede volver a entrar al terminar."; }
+        if root.mensaje != "": Parrafo {
+            text: root.mensaje;
+            color: Tema.texto;
+            accessible-role: text;
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            no := Boton {
+                horizontal-stretch: 1;
+                principal: !root.mejora;
+                text: "Seguir con la " + root.puesta;
+                clicked => { root.abrir(); }
+            }
+            si := Boton {
+                horizontal-stretch: 1;
+                activo: root.mejora || root.puesta == root.nueva;
+                principal: root.mejora;
+                text: root.mejora ? "Actualizar" : "Instalar otra vez";
+                clicked => { root.actualizar(); }
+            }
+        }
+    }
+}
+
+export component VentanaFallo inherits Window {
+    in property <string> texto;
+    title: "KRONOX";
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    width: 480px;
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+        Text {
+            text: "KRONOX no pudo abrir";
+            color: Tema.texto;
+            font-size: 20px;
+            font-weight: 600;
+        }
+        Parrafo { text: root.texto; }
+    }
+}
+
+// Pide la clave del otro equipo, o que la otra persona autorice.
+export component VentanaClave inherits Window {
+    in property <string> destino;
+    in property <string> error;
+    // 0 pantalla, 1 archivos, 2 ficha del equipo, 3 terminal.
+    in property <int> para;
+    in-out property <string> clave <=> campo.text;
+    callback entrar(string, string, bool);
+    callback pedir-permiso(string);
+    callback cancelar();
+    public function enfocar() { campo.focus(); }
+    function intentar() {
+        if (campo.text != "") {
+            root.entrar(root.destino, campo.text, guardar.marcada);
+        }
+    }
+
+    title: "KRONOX: conectar a " + destino;
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    width: 480px;
+
+    FocusScope {
+        key-pressed(evento) => {
+            if (evento.text == Key.Escape) {
+                root.cancelar();
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Text {
+                text: (root.para == 1 ? "Archivos de " : root.para == 2 ? "Ficha de " : root.para == 3 ? "Terminal de " : "Conectar a ") + root.destino;
+                color: Tema.texto;
+                font-size: 20px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            campo := Campo {
+                placeholder: "Contraseña del otro equipo";
+                secreto: true;
+                accepted => { root.intentar(); }
+            }
+            if root.error != "": Parrafo {
+                text: root.error;
+                color: Tema.texto;
+            }
+            VerticalLayout {
+                spacing: 4px;
+                guardar := Casilla { titulo: "Recordar este equipo"; }
+                Parrafo { text: "La próxima vez entrarás sin contraseña. Solo funciona con la permanente."; }
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                Boton {
+                    horizontal-stretch: 1;
+                    text: "Cancelar";
+                    clicked => { root.cancelar(); }
+                }
+                Boton {
+                    horizontal-stretch: 1;
+                    principal: true;
+                    text: "Entrar";
+                    clicked => { root.intentar(); }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Tema.borde;
+            }
+            Parrafo { text: "¿No tienes la contraseña? La otra persona puede dejarte entrar."; }
+            Boton {
+                text: "Pedir autorización";
+                clicked => { root.pedir-permiso(root.destino); }
+            }
+        }
+    }
+}
+
+// Cambia el nombre o el grupo de un equipo guardado, o lo borra.
+export component VentanaEquipo inherits Window {
+    in property <string> destino;
+    in-out property <string> nombre <=> campo.text;
+    in-out property <int> grupo;
+    in-out property <bool> seguro;
+    callback guardar(string, string, int);
+    callback borrar(string);
+    callback cancelar();
+    public function enfocar() { if (root.seguro) { cancelar-boton.focus(); } else { campo.focus(); } }
+
+    title: "KRONOX: editar equipo";
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    width: 480px;
+
+    FocusScope {
+        key-pressed(evento) => {
+            if (evento.text == Key.Escape) {
+                root.cancelar();
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Text {
+                text: "Editar " + root.destino;
+                color: Tema.texto;
+                font-size: 20px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            campo := Campo {
+                placeholder: "Nombre del equipo";
+                accepted => { root.guardar(root.destino, campo.text, root.grupo); }
+            }
+            Text {
+                text: "Grupo";
+                color: Tema.texto;
+                font-size: 14px;
+                font-weight: 600;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                for nombre[i] in ["Casa", "Oficina", "Usuarios", "Sin grupo"]: Boton {
+                    horizontal-stretch: 1;
+                    text: nombre;
+                    principal: root.grupo == i;
+                    etiqueta: nombre + (root.grupo == i ? ", elegido" : "");
+                    clicked => { root.grupo = i; }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Tema.borde;
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                Boton {
+                    horizontal-stretch: 1;
+                    text: root.seguro ? "Sí, borrar" : "Borrar";
+                    clicked => {
+                        if (root.seguro) {
+                            root.borrar(root.destino);
+                        } else {
+                            root.seguro = true;
+                        }
+                    }
+                }
+                cancelar-boton := Boton {
+                    horizontal-stretch: 1;
+                    text: "Cancelar";
+                    clicked => { root.cancelar(); }
+                }
+                Boton {
+                    horizontal-stretch: 1;
+                    principal: true;
+                    text: "Guardar";
+                    clicked => { root.guardar(root.destino, campo.text, root.grupo); }
+                }
+            }
+            if root.seguro: Parrafo {
+                text: "Se borrarán la tarjeta y su contraseña guardada. Al otro equipo no le pasa nada.";
+                color: Tema.texto;
+            }
+        }
+    }
+}

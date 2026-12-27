@@ -1,0 +1,23 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo-menores:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /directorio
+    schedule:
+      interval: weekly
+    groups:
+      directorio:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      acciones:
+        patterns: ["*"]

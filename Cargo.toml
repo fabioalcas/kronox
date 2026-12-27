@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = ["crates/nucleo", "crates/archivos", "crates/red", "crates/equipo", "crates/escritorio"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+# Las cuentas de la clave son muy lentas sin optimizar, también en las pruebas.
+[profile.dev.package.num-bigint]
+opt-level = 3
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
+# Los colores del video sin tarjeta gráfica se calculan aquí.
+[profile.dev.package.equipo]
+opt-level = 3
+
+# Sin esto, al probar, comprobar una copia a medias tarda muchísimo.
+[profile.dev.package.sha2]
+opt-level = 3
+
+# Versión final: lo más pequeña posible, aunque tarde más en compilar.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+
+# Aquí importa más ir rápido: el video, las claves y comprobar lo copiado.
+[profile.release.package.equipo]
+opt-level = 3
+[profile.release.package.num-bigint]
+opt-level = 3
+[profile.release.package.argon2]
+opt-level = 3
+[profile.release.package.blake2]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3

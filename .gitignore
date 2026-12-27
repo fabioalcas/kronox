@@ -1,0 +1,23 @@
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# Windows
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# Editores
+.vs/
+.vscode/
+.idea/
+
+# Secretos y ajustes personales
+.env
+.env.*
+*.pem
+*.key
+*.local.json
