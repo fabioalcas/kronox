@@ -3,7 +3,7 @@
 use equipo::secreto;
 use nucleo::{NumeroEquipo, acceso::Verificador, mensajes::Resolucion};
 use serde::{Deserialize, Serialize};
-use std::{error::Error, fs, path::PathBuf};
+use std::{error::Error, fs, io::Write, path::PathBuf};
 
 const VERSION: u8 = 6;
 /// Los que guarda este equipo como mucho.
@@ -186,6 +186,15 @@ fn archivo_llamado(nombre: &str) -> Resultado<PathBuf> {
 impl Datos {
     /// Lee los datos o los crea la primera vez.
     pub fn cargar() -> Resultado<Self> {
+        Self::leer().map_err(|error| {
+            format!(
+                "No se pudieron leer los datos de este equipo. Reinicia Windows y prueba otra vez. Si sigue igual, quita la carpeta MiRemoto de %LOCALAPPDATA%: la app abrirá con otro número y sin contraseñas. Detalle: {error}"
+            )
+            .into()
+        })
+    }
+
+    fn leer() -> Resultado<Self> {
         if !crate::es_soporte() && !archivo()?.exists() {
             // Recién instalada: conserva el número que ya tenía sin instalar.
             let _ = fs::rename(archivo_llamado("soporte.dat")?, archivo()?);
@@ -239,7 +248,11 @@ impl Datos {
         let claro = postcard::to_extend(self, vec![VERSION])?;
         // Primero en otro archivo: si se va la luz, no se pierde el bueno.
         let nuevo = destino.with_extension("nuevo");
-        fs::write(&nuevo, secreto::proteger(&claro)?)?;
+        // Tiene que estar escrito en el disco antes de ocupar el lugar del otro.
+        let mut archivo = fs::File::create(&nuevo)?;
+        archivo.write_all(&secreto::proteger(&claro)?)?;
+        archivo.sync_all()?;
+        drop(archivo);
         fs::rename(nuevo, destino)?;
         Ok(())
     }

@@ -629,23 +629,53 @@ fn poner_icono(
 }
 
 /// Enciende la red y atiende visitas mientras la app esté abierta.
+/// Cuántas veces se prueba el puerto de la red local antes de seguir sin él.
+const INTENTOS_RED_LOCAL: u32 = 4;
+
 async fn vivir(compartido: Arc<Compartido>, recepcion: Arc<Recepcion>, red: Arc<OnceCell<Red>>) {
     let (llave, numero) = {
         let datos = compartido.datos();
         (datos.llave, datos.numero())
     };
     let Ok(numero) = numero else { return };
-    let ajustes = AjustesRed {
-        nombre: nombre_equipo(),
-        llave,
-        numero,
-        red_local: puerto_local(),
-        rele: rele(&compartido.datos().rele),
+    let mut red_local = puerto_local();
+    let mut fallos = 0;
+    let nueva = loop {
+        let ajustes = AjustesRed {
+            nombre: nombre_equipo(),
+            llave,
+            numero,
+            red_local,
+            rele: rele(&compartido.datos().rele),
+        };
+        let error = match Red::iniciar(ajustes).await {
+            Ok(nueva) => break nueva,
+            Err(error) => error,
+        };
+        fallos += 1;
+        if fallos == INTENTOS_RED_LOCAL && error == ErrorRed::PuertoOcupado {
+            // Lo normal: otra persona tiene Mi Remoto abierto en este mismo PC.
+            // Por el número se entra igual.
+            red_local = None;
+            continue;
+        }
+        compartido.mensaje(error.to_string(), false);
+        tokio::time::sleep(Duration::from_secs(if fallos < INTENTOS_RED_LOCAL {
+            2
+        } else {
+            30
+        }))
+        .await;
     };
-    let red = match Red::iniciar(ajustes).await {
-        Ok(nueva) => red.get_or_init(async || nueva).await,
-        Err(error) => return compartido.mensaje(error.to_string(), false),
-    };
+    if fallos > 0 {
+        let aviso = if puerto_local().is_some() && red_local.is_none() {
+            "Otra persona tiene Mi Remoto abierto en este PC. A tu sesión se entra con el número, no con la dirección."
+        } else {
+            ""
+        };
+        compartido.mensaje(aviso, false);
+    }
+    let red = red.get_or_init(async || nueva).await;
     let url = leer_url(&compartido.datos().directorio).ok();
     if let Err(error) = red.poner_directorio(url) {
         compartido.mensaje(error.to_string(), false);
