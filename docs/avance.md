@@ -64,7 +64,7 @@
 - La versión sin instalar no pedirá administrador: solo conexiones de salida y anotaciones en el registro general de Windows. Fabio lo aceptó el 2026-12-26.
 
 ## Fase 2: por internet
-**Estado:** programada y probada en el PC de Fabio. Directorio publicado. Falta probar entre dos redes.
+**Estado:** lista. Fabio entró a `pc-pruebas` por internet, solo con el número y con Tailscale apagado.
 
 ### Hecho
 - Directorio en `directorio/`: registrar, latido, buscar y borrar, con firma y límites. No guarda ninguna IP.
@@ -83,8 +83,14 @@
 - `cargo audit`: 759 librerías, sin fallos conocidos; 7 avisos de librerías sin mantenimiento.
 - El directorio, en el motor real de Cloudflare pero dentro de este PC: conexión completa por número, freno tras 20 números inexistentes y una tabla con solo `numero`, `llave` y `visto`.
 
+### Prueba entre dos redes (2026-12-26)
+- El PC de Fabio y `pc-pruebas` salen a internet por direcciones distintas. Con Tailscale apagado, Fabio entró con el número.
+- Un primer intento falló porque se usó el nombre `pc-pruebas`, que es de Tailscale. El mensaje de error ahora lo explica.
+
 ### Pendiente
-- Probar entre dos redes distintas, por ejemplo con datos móviles.
+- Medir la fluidez por internet y ver si la sesión va directa o por el relé. Queda anotado en el registro de Windows del equipo controlado.
+- GitHub Actions sigue sin arrancar: los trabajos quedan en cola.
+- Los relés públicos de iroh no tienen garantía. El relé propio está previsto para la fase 7.
 
 ### Cambió respecto a la fase 1
 - Sin instalar ya no se entra escribiendo la dirección de Tailscale o de la red local: se usa el número. Un programa que ya se «preparó» con la versión 0.1 conserva esa entrada.
