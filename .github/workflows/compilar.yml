@@ -87,7 +87,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: MiRemoto
-          path: target/entregables/MiRemoto.exe
+          path: |
+            target/entregables/MiRemoto.exe
+            target/entregables/MiRemoto.msi
           if-no-files-found: error
 
   publicar:
@@ -107,4 +109,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ETIQUETA: ${{ github.ref_name }}
-        run: gh release create "$ETIQUETA" MiRemoto.exe --verify-tag --generate-notes --title "Mi Remoto $ETIQUETA"
+        run: gh release create "$ETIQUETA" MiRemoto.exe MiRemoto.msi --verify-tag --generate-notes --title "Mi Remoto $ETIQUETA"

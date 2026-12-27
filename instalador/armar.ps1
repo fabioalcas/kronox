@@ -38,6 +38,9 @@ try {
         $archivo.Write($parte, 0, $parte.Length)
     }
 } finally { $archivo.Dispose() }
-Get-Item "$salida\MiRemoto.exe" | ForEach-Object {
+
+& "$PSScriptRoot\armar-msi.ps1" -Programa "$compilado\MiRemoto.exe" -Version $version -Destino "$salida\MiRemoto.msi"
+
+Get-Item "$salida\MiRemoto.exe", "$salida\MiRemoto.msi" | ForEach-Object {
     '{0}  {1:N1} MB  {2}' -f $_.Name, ($_.Length / 1MB), (Get-FileHash $_.FullName).Hash
 }

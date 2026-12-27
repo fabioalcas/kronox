@@ -1,0 +1,63 @@
+# Instaladores de Mi Remoto
+
+| Archivo | Para qué |
+| --- | --- |
+| `MiRemoto.exe` | Un solo PC. Sirve sin instalar y trae el botón «Instalar en este equipo» |
+| `MiRemoto.msi` | Muchos PC a la vez, en silencio, por directiva de grupo (GPO) |
+
+Los dos instalan el mismo programa, en la misma carpeta, y conservan el número y los ajustes. Si un PC ya lo tenía con `MiRemoto.exe`, el `.msi` toma su lugar. Al revés no: con el `.msi` puesto, `MiRemoto.exe` no instala encima, para que la empresa decida la versión.
+
+Los arma `armar.ps1`. El `.msi` lo hace `armar-msi.ps1` solo con lo que trae Windows.
+
+## Repartirlo por directiva de grupo
+
+Hace falta un dominio de Active Directory. Pruébalo primero en un PC.
+
+**1. Pon el archivo en una carpeta compartida**
+- Por ejemplo `\\servidor\programas\MiRemoto-0.7.0.msi`.
+- El grupo «Equipos del dominio» debe poder **leer** la carpeta. Se instala con la cuenta del PC, no con la de la persona.
+- Que nadie más pueda escribir en ella: lo que haya ahí se instala como administrador.
+
+**2. Crea la directiva**
+1. En el servidor abre «Administración de directivas de grupo».
+2. En la carpeta (OU) donde están los PC: clic derecho → «Crear un GPO en este dominio y vincularlo aquí». Nombre: `Mi Remoto`.
+3. Clic derecho en ella → «Editar».
+4. «Configuración del equipo» → «Directivas» → «Configuración de software» → «Instalación de software».
+5. Clic derecho → «Nuevo» → «Paquete». Escribe la ruta de red completa, `\\servidor\…`, no una letra como `Z:`.
+6. Elige «Asignada».
+
+**3. Reinicia los PC**
+- Se instala al arrancar, antes de la pantalla de inicio de sesión. A veces hacen falta dos reinicios.
+- Si no se instala, activa en la misma directiva «Configuración del equipo» → «Plantillas administrativas» → «Sistema» → «Inicio de sesión» → «Esperar siempre a que se inicialice la red».
+- Para ver qué pasó: `gpresult /h informe.html` y el Visor de eventos → «Aplicación», origen `MsiInstaller`.
+
+Mi Remoto se abre junto al reloj cuando la persona inicia sesión. Ahí recibe su número.
+
+### Actualizar
+En «Instalación de software» añade el `.msi` nuevo igual que el primero. En sus propiedades, pestaña «Actualizaciones», agrega el anterior. El nuevo quita al viejo y conserva número y ajustes. Una versión más vieja no se instala encima de una más nueva.
+
+### Quitarlo
+Clic derecho en el paquete → «Todas las tareas» → «Quitar» → «Desinstalar inmediatamente». Se va en el siguiente reinicio. El registro de conexiones se conserva.
+
+## Por orden, sin directiva
+Como administrador:
+
+```powershell
+msiexec /i \\servidor\programas\MiRemoto-0.7.0.msi /qn /norestart
+```
+
+| Opción | Normal | Qué hace |
+| --- | --- | --- |
+| `ARRANQUE` | 1 | Con 0 no se abre al iniciar sesión |
+| `ICONO` | 1 | Con 0 no pone el acceso directo en el escritorio |
+| `RED` | 0 | Con 1 permite entrar por la dirección del equipo en la red local o Tailscale, y crea la regla del firewall |
+
+Ejemplo: `msiexec /i MiRemoto-0.7.0.msi /qn RED=1`. Al actualizar hay que repetir las opciones. En una directiva no se pueden escribir: usa un script de inicio del equipo con esa orden, o un archivo de transformación (`.mst`).
+
+- Quitar: `msiexec /x MiRemoto-0.7.0.msi /qn`
+- Guardar un informe si falla: añade `/l*v C:\informe.txt`
+
+## Lo que no hace
+- No activa el acceso sin aviso ni pone claves. Eso lo hace un administrador en cada PC, en Ajustes.
+- No tiene firma digital todavía. Por directiva se instala igual; con doble clic, Windows puede mostrar un aviso.
+- Cierra Mi Remoto si está abierto. Una sesión en marcha se corta.

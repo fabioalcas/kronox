@@ -61,6 +61,14 @@ Filename: "{app}\MiRemoto.exe"; Parameters: "--administrador instalar-con-red"; 
 Filename: "{app}\MiRemoto.exe"; Description: "Abrir Mi Remoto"; Flags: postinstall nowait skipifsilent runasoriginaluser
 
 [Code]
+{ Con el .msi de la empresa puesto, los cambios llegan por ahí. }
+function InitializeSetup(): Boolean;
+begin
+  Result := not RegValueExists(HKLM64, 'SOFTWARE\MiRemoto', 'Msi');
+  if not Result then
+    SuppressibleMsgBox('Mi Remoto ya está instalado en este equipo con el paquete .msi. Para cambiar de versión, usa el .msi nuevo.', mbInformation, MB_OK, IDOK);
+end;
+
 { Antes de cambiar el programa se cierran la app y su servicio. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
