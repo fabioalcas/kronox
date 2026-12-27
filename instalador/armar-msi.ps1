@@ -2,6 +2,7 @@
 # Usa solo lo que trae Windows: Windows Installer y makecab. Lo llama armar.ps1.
 param(
     [Parameter(Mandatory)][string]$Programa,
+    [Parameter(Mandatory)][string]$Asistente,
     [Parameter(Mandatory)][string]$Version,
     [Parameter(Mandatory)][string]$Destino
 )
@@ -25,6 +26,7 @@ $producto = ([guid][byte[]]$bytes[0..15]).ToString('B').ToUpper()
 
 # ---------- El programa, comprimido ----------
 Copy-Item $exe.FullName "$medio\Programa"
+Copy-Item $Asistente "$medio\Instalador"
 @"
 .OPTION EXPLICIT
 .Set CabinetNameTemplate=programa.cab
@@ -37,6 +39,7 @@ Copy-Item $exe.FullName "$medio\Programa"
 .Set RptFileName=nul
 .Set InfFileName=nul
 "$medio\Programa" Programa
+"$medio\Instalador" Instalador
 "@ | Set-Content "$medio\programa.ddf" -Encoding Default
 & "$env:SystemRoot\System32\makecab.exe" /V0 /F "$medio\programa.ddf" | Out-Null
 if ($LASTEXITCODE -or -not (Test-Path "$medio\programa.cab")) { throw 'makecab no pudo comprimir el programa' }
@@ -99,8 +102,10 @@ Add-Tabla 'Property' @("Property $llave", 'Value LONGCHAR NOT NULL LOCALIZABLE')
     # Lo que se puede cambiar al repartirlo. Ver instalador\README.md.
     , @('ARRANQUE', '1')
     , @('ICONO', '1')
-    , @('RED', '0')
-    , @('SecureCustomProperties', 'ARRANQUE;ICONO;RED;ANTERIOR;MASNUEVA;CONINNO')
+    # RED no tiene valor: así, al actualizar, queda como estaba.
+    , @('SecureCustomProperties', 'ARRANQUE;ICONO;RED;REDANTES;ANTERIOR;MASNUEVA;CONINNO')
+    # La app y el servicio los cierra este paquete, sin preguntar.
+    , @('MSIRESTARTMANAGERCONTROL', 'Disable')
 )
 Add-Tabla 'Directory' @("Directory $llave", 'Directory_Parent CHAR(72)', 'DefaultDir CHAR(255) NOT NULL LOCALIZABLE') 1 @(
     , @('TARGETDIR', $null, 'SourceDir')
@@ -127,9 +132,11 @@ $v = $exe.VersionInfo
 $versionExe = '{0}.{1}.{2}.{3}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart
 Add-Tabla 'File' @("File $llave", "Component_ $llave", 'FileName CHAR(255) NOT NULL LOCALIZABLE', 'FileSize LONG NOT NULL', 'Version CHAR(72)', 'Language CHAR(20)', 'Attributes SHORT', 'Sequence SHORT NOT NULL') 1 @(
     , @('Programa', 'Programa', 'MiRemoto.exe', [int]$exe.Length, $versionExe, '0', 512, 1)
+    # Para poder llevar esta versión a otro equipo desde una sesión.
+    , @('Instalador', 'Programa', 'MIREMO~1.EXE|MiRemoto-Instalador.exe', [int](Get-Item $Asistente).Length, $null, $null, 512, 2)
 )
 Add-Tabla 'Media' @('DiskId SHORT NOT NULL', 'LastSequence SHORT NOT NULL', 'DiskPrompt CHAR(64) LOCALIZABLE', 'Cabinet CHAR(255)', 'VolumeLabel CHAR(32)', 'Source CHAR(72)') 1 @(
-    , @(1, 1, $null, '#programa.cab', $null, $null)
+    , @(1, 2, $null, '#programa.cab', $null, $null)
 )
 Add-Tabla 'Icon' @("Name $llave", 'Data OBJECT NOT NULL') 1 @(
     , @('icono.ico', "$raiz\crates\escritorio\recursos\icono.ico")
@@ -157,12 +164,14 @@ Add-Tabla 'RemoveFile' @("FileKey $llave", "Component_ $llave", 'FileName CHAR(2
 )
 Add-Tabla 'AppSearch' @("Property $llave", "Signature_ $llave") 2 @(
     , @('CONINNO', 'Inno')
+    , @('REDANTES', 'RedAntes')
 )
 # Vacía, pero Windows la pide para poder buscar.
 Add-Tabla 'Signature' @("Signature $llave", "FileName $fijo", 'MinVersion CHAR(20)', 'MaxVersion CHAR(20)', 'MinSize LONG', 'MaxSize LONG', 'MinDate LONG', 'MaxDate LONG', "Languages $texto") 1 @()
 # 2: un valor cualquiera. 16: en la parte de 64 bits.
 Add-Tabla 'RegLocator' @("Signature_ $llave", 'Root SHORT NOT NULL', "Key $fijo", "Name $texto", 'Type SHORT') 1 @(
     , @('Inno', 2, $inno, 'UninstallString', 18)
+    , @('RedAntes', 2, 'SOFTWARE\MiRemoto', 'Programa', 18)
 )
 # 256: incluye la versión mínima. 2: solo mirar.
 Add-Tabla 'Upgrade' @('UpgradeCode CHAR(38) NOT NULL', 'VersionMin CHAR(20)', 'VersionMax CHAR(20)', "Language $texto", 'Attributes LONG NOT NULL', "Remove $texto", "ActionProperty $llave") 5 @(
@@ -171,8 +180,14 @@ Add-Tabla 'Upgrade' @('UpgradeCode CHAR(38) NOT NULL', 'VersionMin CHAR(20)', 'V
 )
 # 18: abrir el programa instalado. 1024 + 2048: como el sistema. 64: seguir
 # aunque falle. 256: solo si hay que deshacer. 19: parar con un mensaje.
+# 50: un programa de Windows. 210: abrir la app instalada sin esperarla.
+$cerrar = '-NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-Process MiRemoto -ErrorAction SilentlyContinue | Where-Object Path -eq ''[CARPETA]MiRemoto.exe'' | Stop-Process -Force"'
 Add-Tabla 'CustomAction' @("Action $llave", 'Type SHORT NOT NULL', 'Source CHAR(72)', "Target $texto") 1 @(
     , @('NoVolverAtras', 19, $null, 'Ya hay una versión más nueva de Mi Remoto en este equipo.')
+    , @('Cerrar', 114, 'POWERSHELL', $cerrar)
+    , @('CerrarTodas', 3186, 'POWERSHELL', $cerrar)
+    , @('Abrir', 210, 'Programa', $null)
+    , @('PonerPowerShell', 51, 'POWERSHELL', '[System64Folder]WindowsPowerShell\v1.0\powershell.exe')
     , @('Parar', 3154, 'Programa', '--administrador parar-servicio')
     , @('Deshacer', 3410, 'Programa', '--administrador desinstalar')
     , @('Preparar', 3090, 'Programa', '--administrador instalar')
@@ -193,15 +208,27 @@ $comunes = @(
 Add-Tabla 'LaunchCondition' @("Condition $fijo", 'Description CHAR(255) NOT NULL LOCALIZABLE') 1 @(
     , @('VersionNT64', 'Mi Remoto necesita Windows de 64 bits.')
 )
-Add-Tabla 'InstallUISequence' $pasos 1 ($comunes + @(, @('ExecuteAction', $null, 1300)))
+Add-Tabla 'InstallUISequence' $pasos 1 ($comunes + @(
+        , @('ExecuteAction', $null, 1300)
+        # Solo con doble clic: por directiva no hay nadie mirando.
+        , @('Abrir', 'NOT (REMOVE="ALL")', 1310)
+    ))
 $pone = 'NOT (REMOVE="ALL")'
+$conRed = '(RED = "1" OR (NOT RED AND REDANTES))'
 Add-Tabla 'InstallExecuteSequence' $pasos 1 ($comunes + @(
+        , @('PonerPowerShell', $null, 1390)
+        # Antes de comprobar los archivos, para que Windows no pregunte por ella.
+        , @('Cerrar', $null, 1395)
         , @('InstallValidate', $null, 1400)
         , @('InstallInitialize', $null, 1500)
+        # Quitar la versión anterior va justo aquí. Windows no admite antes
+        # ningún paso que cambie el equipo: si lo hay, da el error 2613.
+        , @('RemoveExistingProducts', $null, 1501)
         # La copia que haya se cierra antes de cambiarla. La que se va por una
         # más nueva también pasa por aquí, y no pierde sus ajustes.
         , @('Parar', 'Installed OR CONINNO', 1510)
-        , @('RemoveExistingProducts', $null, 1520)
+        # Las de otras personas con la sesión abierta en este equipo.
+        , @('CerrarTodas', 'Installed OR ANTERIOR OR CONINNO', 1520)
         , @('Quitar', 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE', 1530)
         , @('ProcessComponents', $null, 1600)
         , @('RemoveRegistryValues', $null, 2600)
@@ -211,8 +238,8 @@ Add-Tabla 'InstallExecuteSequence' $pasos 1 ($comunes + @(
         , @('CreateShortcuts', $null, 4500)
         , @('WriteRegistryValues', $null, 5000)
         , @('Deshacer', 'NOT Installed AND NOT ANTERIOR AND NOT CONINNO', 5800)
-        , @('Preparar', "$pone AND RED <> `"1`"", 5810)
-        , @('PrepararConRed', "$pone AND RED = `"1`"", 5820)
+        , @('Preparar', "$pone AND NOT $conRed", 5810)
+        , @('PrepararConRed', "$pone AND $conRed", 5820)
         , @('RegisterUser', $null, 6000)
         , @('RegisterProduct', $null, 6100)
         , @('PublishFeatures', $null, 6300)

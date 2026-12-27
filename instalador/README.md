@@ -5,7 +5,12 @@
 | `MiRemoto.exe` | Un solo PC. Sirve sin instalar y trae el botón «Instalar en este equipo» |
 | `MiRemoto.msi` | Muchos PC a la vez, en silencio, por directiva de grupo (GPO) |
 
-Los dos instalan el mismo programa, en la misma carpeta, y conservan el número y los ajustes. Si un PC ya lo tenía con `MiRemoto.exe`, el `.msi` toma su lugar. Al revés no: con el `.msi` puesto, `MiRemoto.exe` no instala encima, para que la empresa decida la versión.
+Los dos instalan el mismo programa, en la misma carpeta, y conservan el número, las contraseñas, los ajustes y el acceso desatendido.
+
+**No hay que desinstalar nunca para actualizar.** Cualquiera de los dos se pone encima de la versión anterior, la haya puesto el que sea. Cierran la app y su servicio, cambian el programa y lo vuelven a encender.
+
+- `MiRemoto.exe`: ábrelo y pulsa **Actualizar**. Windows pide permiso una vez y la app se abre sola al terminar.
+- `MiRemoto.msi`: doble clic, o en silencio como se explica abajo.
 
 Los arma `armar.ps1`. El `.msi` lo hace `armar-msi.ps1` solo con lo que trae Windows.
 
@@ -50,12 +55,15 @@ msiexec /i \\servidor\programas\MiRemoto-0.7.0.msi /qn /norestart
 | --- | --- | --- |
 | `ARRANQUE` | 1 | Con 0 no se abre al iniciar sesión |
 | `ICONO` | 1 | Con 0 no pone el acceso directo en el escritorio |
-| `RED` | 0 | Con 1 permite entrar por la dirección del equipo en la red local o Tailscale, y crea la regla del firewall |
+| `RED` | como estaba; la primera vez, no | Con 1 permite entrar por la dirección del equipo en la red local o Tailscale, y crea la regla del firewall |
 
-Ejemplo: `msiexec /i MiRemoto-0.7.0.msi /qn RED=1`. Al actualizar hay que repetir las opciones. En una directiva no se pueden escribir: usa un script de inicio del equipo con esa orden, o un archivo de transformación (`.mst`).
+Ejemplo: `msiexec /i MiRemoto-0.7.0.msi /qn RED=1`. Al actualizar, `RED` queda como estaba; las otras dos hay que repetirlas. Con `RED=0` se quita. En una directiva no se pueden escribir: usa un script de inicio del equipo con esa orden, o un archivo de transformación (`.mst`).
 
 - Quitar: `msiexec /x MiRemoto-0.7.0.msi /qn`
 - Guardar un informe si falla: añade `/l*v C:\informe.txt`
+
+## Si algo no se deja reemplazar
+El orden de los pasos del `.msi` importa: `RemoveExistingProducts` va justo después de `InstallInitialize`. Con cualquier acción aplazada en medio, Windows corta con el **error 2613**. Fue el fallo de la 0.7.0: cerraba la app antes de ese paso, y solo se notaba si ya había una versión puesta.
 
 ## Lo que no hace
 - No activa el acceso sin aviso ni pone claves. Eso lo hace un administrador en cada PC, en Ajustes.

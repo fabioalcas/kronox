@@ -23,8 +23,8 @@ if ((Get-Item "$compilado\MiRemoto.exe").VersionInfo.ProductVersion -notlike "$v
 $inno = @("${env:ProgramFiles(x86)}", $env:ProgramFiles, "$env:LOCALAPPDATA\Programs") |
     ForEach-Object { "$_\Inno Setup 6\ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $inno) { throw 'Falta Inno Setup 6' }
-$huella = (Get-FileHash "$compilado\MiRemoto.exe" -Algorithm SHA256).Hash.ToLower()
-$tamano = (Get-Item "$compilado\MiRemoto.exe").Length
+$huella = (Get-FileHash "$compilado\MiRemoto.exe" -Algorithm SHA256).Hash.ToLower()
+$tamano = (Get-Item "$compilado\MiRemoto.exe").Length
 & $inno /Q "/DVersion=$version" "/DHuella=$huella" "/DTamano=$tamano" "/DSalida=$medio" "$PSScriptRoot\MiRemoto.iss"
 if ($LASTEXITCODE) { throw 'Inno Setup no pudo armar el asistente' }
 
@@ -39,7 +39,7 @@ try {
     }
 } finally { $archivo.Dispose() }
 
-& "$PSScriptRoot\armar-msi.ps1" -Programa "$compilado\MiRemoto.exe" -Version $version -Destino "$salida\MiRemoto.msi"
+& "$PSScriptRoot\armar-msi.ps1" -Programa "$compilado\MiRemoto.exe" -Asistente "$medio\MiRemoto-Instalador.exe" -Version $version -Destino "$salida\MiRemoto.msi"
 
 Get-Item "$salida\MiRemoto.exe", "$salida\MiRemoto.msi" | ForEach-Object {
     '{0}  {1:N1} MB  {2}' -f $_.Name, ($_.Length / 1MB), (Get-FileHash $_.FullName).Hash
