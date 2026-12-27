@@ -211,7 +211,7 @@ impl Datos {
                     Some((&1, resto)) => {
                         Ok(DatosV2::from(postcard::from_bytes::<DatosV1>(resto)?).into())
                     }
-                    _ => Err("Los datos son de otra versión de Mi Remoto".into()),
+                    _ => Err("Los datos son de otra versión de KRONOX".into()),
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -382,7 +382,7 @@ pub fn unica() -> Resultado<fs::File> {
     let archivo = fs::File::create(ruta)?;
     archivo
         .try_lock()
-        .map_err(|_| "Mi Remoto ya está abierto. Búscalo en la barra de tareas.")?;
+        .map_err(|_| "KRONOX ya está abierto. Búscalo en la barra de tareas.")?;
     Ok(archivo)
 }
 

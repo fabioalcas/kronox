@@ -219,7 +219,7 @@ fn poner(nueva: &Lista, sesiones: &str) -> Resultado<()> {
     registro::anotar(
         Anotacion::Actualiza,
         &format!(
-            "Mi Remoto se actualiza sola.\nDe la versión: {}\nA la versión: {}\nIntento: {veces}",
+            "KRONOX se actualiza sola.\nDe la versión: {}\nA la versión: {}\nIntento: {veces}",
             nucleo::VERSION,
             nueva.version
         ),

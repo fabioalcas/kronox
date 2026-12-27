@@ -1,4 +1,4 @@
-//! Núcleo de Mi Remoto: lo que comparten todas las versiones de la app.
+//! Núcleo de KRONOX: lo que comparten todas las versiones de la app.
 #![forbid(unsafe_code)]
 
 pub mod acceso;

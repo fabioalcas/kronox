@@ -162,7 +162,7 @@ pub fn programa() -> Option<String> {
     Some(Path::new(&ruta).file_name()?.to_string_lossy().into_owned())
 }
 
-/// ¿Se minimizó Mi Remoto hace un momento? Entonces lo que quedó delante no lo
+/// ¿Se minimizó KRONOX hace un momento? Entonces lo que quedó delante no lo
 /// eligió nadie.
 pub fn recien_minimizada() -> bool {
     let ultima = *MINIMIZADA.lock().unwrap_or_else(PoisonError::into_inner);

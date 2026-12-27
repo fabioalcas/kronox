@@ -12,7 +12,7 @@ export component AvisoEntrada inherits Window {
     callback responder(bool);
     public function enfocar() { rechazar.focus(); }
 
-    title: "Mi Remoto: quieren conectarse";
+    title: "KRONOX: quieren conectarse";
     icon: @image-url("../recursos/icono.png");
     always-on-top: true;
     background: Tema.fondo;
@@ -84,7 +84,7 @@ export component BarraSesion inherits Window {
     out property <length> ancho: recogida ? marca.preferred-width : tarjeta.preferred-width;
     out property <length> alto: recogida ? 28px : 72px;
 
-    title: "Mi Remoto: sesión en curso";
+    title: "KRONOX: sesión en curso";
     icon: @image-url("../recursos/icono.png");
     always-on-top: true;
     no-frame: true;
@@ -203,7 +203,7 @@ export component VentanaActualizar inherits Window {
     callback abrir();
     public function enfocar() { if (root.mejora) { si.focus(); } else { no.focus(); } }
 
-    title: "Mi Remoto";
+    title: "KRONOX";
     icon: @image-url("../recursos/icono.png");
     background: Tema.fondo;
     default-font-family: Tema.fuente;
@@ -213,7 +213,7 @@ export component VentanaActualizar inherits Window {
         padding: 24px;
         spacing: 16px;
         Text {
-            text: root.mejora ? "Actualizar Mi Remoto" : "Mi Remoto ya está instalado";
+            text: root.mejora ? "Actualizar KRONOX" : "KRONOX ya está instalado";
             color: Tema.texto;
             font-size: 20px;
             font-weight: 600;
@@ -250,7 +250,7 @@ export component VentanaActualizar inherits Window {
 
 export component VentanaFallo inherits Window {
     in property <string> texto;
-    title: "Mi Remoto";
+    title: "KRONOX";
     icon: @image-url("../recursos/icono.png");
     background: Tema.fondo;
     default-font-family: Tema.fuente;
@@ -259,7 +259,7 @@ export component VentanaFallo inherits Window {
         padding: 24px;
         spacing: 16px;
         Text {
-            text: "Mi Remoto no pudo abrir";
+            text: "KRONOX no pudo abrir";
             color: Tema.texto;
             font-size: 20px;
             font-weight: 600;
@@ -285,7 +285,7 @@ export component VentanaClave inherits Window {
         }
     }
 
-    title: "Mi Remoto: conectar a " + destino;
+    title: "KRONOX: conectar a " + destino;
     icon: @image-url("../recursos/icono.png");
     background: Tema.fondo;
     default-font-family: Tema.fuente;
@@ -361,7 +361,7 @@ export component VentanaEquipo inherits Window {
     callback cancelar();
     public function enfocar() { if (root.seguro) { cancelar-boton.focus(); } else { campo.focus(); } }
 
-    title: "Mi Remoto: editar equipo";
+    title: "KRONOX: editar equipo";
     icon: @image-url("../recursos/icono.png");
     background: Tema.fondo;
     default-font-family: Tema.fuente;

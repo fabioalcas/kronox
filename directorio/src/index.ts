@@ -1,4 +1,4 @@
-// Directorio de Mi Remoto: traduce un número de 9 cifras a una llave pública y
+// Directorio de KRONOX: traduce un número de 9 cifras a una llave pública y
 // dice quién está en línea. Ver docs/protocolo.md, puntos 3.1 y 3.1.1.
 
 import { DurableObject } from "cloudflare:workers";
@@ -197,7 +197,7 @@ const responder = (estado: number, datos: unknown) =>
 export default {
   async fetch(peticion, env): Promise<Response> {
     const { pathname, host } = new URL(peticion.url);
-    if (pathname === "/") return new Response("Directorio de Mi Remoto: funcionando.\n");
+    if (pathname === "/") return new Response("Directorio de KRONOX: funcionando.\n");
     const unico = () => env.DIRECTORIO.get(env.DIRECTORIO.idFromName("directorio"));
     if (pathname === "/v1/linea" && peticion.headers.get("upgrade")?.toLowerCase() === "websocket") {
       const respuesta = await unico().fetch(peticion);

@@ -203,7 +203,7 @@ pub fn texto_admin(estado: EstadoAdmin) -> &'static str {
         EstadoAdmin::ClaveIncorrecta => "El usuario o la contraseña no son correctos.",
         EstadoAdmin::NoEsAdministrador => "Esa cuenta no es de administrador.",
         EstadoAdmin::SinServicio => {
-            "El servicio de Mi Remoto no funciona en el otro equipo. Hay que instalarlo otra vez."
+            "El servicio de KRONOX no funciona en el otro equipo. Hay que instalarlo otra vez."
         }
         EstadoAdmin::SinRegistro => {
             "El otro equipo no pudo anotarlo en su registro, así que no lo permitió."
@@ -395,7 +395,7 @@ pub async fn mirar(
     let (avisar, mut avisos) = mpsc::unbounded_channel();
     *abrir(&botonera.0) = Some(avisar.clone());
     let barra = Barra(barra, admin, botonera);
-    let titulo = format!("{nombre} - Mi Remoto (pantalla completa: Ctrl + Alt + Enter)");
+    let titulo = format!("{nombre} - KRONOX (pantalla completa: Ctrl + Alt + Enter)");
     let tamano = (u32::from(sesion.ancho), u32::from(sesion.alto));
     let ventana: Asa = tokio::task::spawn_blocking(move || {
         equipo::ventana::abrir(titulo, tamano, move |aviso| {

@@ -10,8 +10,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var("CARGO_CFG_WINDOWS").is_ok() {
         winresource::WindowsResource::new()
             .set_icon("recursos/icono.ico")
-            .set("ProductName", "Mi Remoto")
-            .set("FileDescription", "Mi Remoto")
+            .set("ProductName", "KRONOX")
+            .set("FileDescription", "KRONOX")
             .set("OriginalFilename", "MiRemoto.exe")
             .compile()?;
     }

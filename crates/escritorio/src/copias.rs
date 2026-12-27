@@ -733,7 +733,7 @@ impl Panel {
         };
         let armado = tokio::task::spawn_blocking(crate::instalar::completo).await;
         let Ok(Ok(programa)) = armado else {
-            return "A esta copia le falta el instalador. Baja MiRemoto.exe y pásalo con Archivos."
+            return "A esta copia le falta el instalador. Baja KRONOX.exe y pásalo con Archivos."
                 .into();
         };
         let no_quiso = |falla: Falla| format!("No se pudo copiar la actualización: {falla}.");

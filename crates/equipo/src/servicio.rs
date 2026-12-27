@@ -180,7 +180,7 @@ pub(crate) fn instalar(programa: &str) -> Resultado<()> {
     let _ = parar();
     let gestor = gestor(SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)?;
     let orden = HSTRING::from(format!("\"{programa}\" --servicio"));
-    let nombre = w!("Mi Remoto");
+    let nombre = w!("KRONOX");
     // SAFETY: los textos viven toda la llamada y las asas se cierran solas.
     unsafe {
         let servicio = match OpenServiceW(gestor.0, SERVICIO, SERVICE_ALL_ACCESS) {

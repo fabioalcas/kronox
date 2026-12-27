@@ -306,7 +306,7 @@ fn preparar(proceso: u32) -> Resultado<()> {
         let servicio = Gestor(CreateServiceW(
             gestor.0,
             &nombre(proceso),
-            w!("Mi Remoto: modo administrador (temporal)"),
+            w!("KRONOX: modo administrador (temporal)"),
             SERVICE_ALL_ACCESS,
             SERVICE_WIN32_OWN_PROCESS,
             SERVICE_DEMAND_START,

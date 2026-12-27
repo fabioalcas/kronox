@@ -164,7 +164,7 @@ impl Red {
         Ok(EndpointAddr::from_parts(id, [TransportAddr::Ip(direccion)]))
     }
 
-    /// Pregunta a estas direcciones si tienen Mi Remoto abierto.
+    /// Pregunta a estas direcciones si tienen KRONOX abierto.
     pub async fn explorar(&self, equipos: Vec<(String, IpAddr)>) -> Vec<Vecino> {
         let mut preguntas = tokio::task::JoinSet::new();
         for (nombre, ip) in equipos {

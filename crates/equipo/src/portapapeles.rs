@@ -153,7 +153,7 @@ fn secreto() -> bool {
     .any(|f| unsafe { IsClipboardFormatAvailable(formato(f).into()) }.is_ok())
 }
 
-/// Marca lo que ofrece Mi Remoto, para no tomarlo por algo copiado aquí.
+/// Marca lo que ofrece KRONOX, para no tomarlo por algo copiado aquí.
 const MARCA: PCWSTR = w!("MiRemotoOfrecido");
 
 fn es_nuestro() -> bool {

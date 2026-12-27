@@ -88,8 +88,8 @@ jobs:
         with:
           name: MiRemoto
           path: |
-            target/entregables/MiRemoto.exe
-            target/entregables/MiRemoto.msi
+            target/entregables/KRONOX.exe
+            target/entregables/KRONOX.msi
           if-no-files-found: error
 
   publicar:
@@ -109,4 +109,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ETIQUETA: ${{ github.ref_name }}
-        run: gh release create "$ETIQUETA" MiRemoto.exe MiRemoto.msi --verify-tag --generate-notes --title "Mi Remoto $ETIQUETA"
+        run: gh release create "$ETIQUETA" KRONOX.exe KRONOX.msi --verify-tag --generate-notes --title "KRONOX $ETIQUETA"

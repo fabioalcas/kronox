@@ -1,4 +1,4 @@
-﻿; Asistente de instalación de Mi Remoto. Lo arma instalador\armar.ps1 con Inno Setup.
+﻿; Asistente de instalación de KRONOX. Lo arma instalador\armar.ps1 con Inno Setup.
 ; Pide permiso de administrador una sola vez, al abrirse.
 
 #ifndef Version
@@ -7,10 +7,12 @@
 
 [Setup]
 AppId={{6E0F3A52-6C0B-4B63-9E55-2B4D0B7A9C31}
-AppName=Mi Remoto
+AppName=KRONOX
 AppVersion={#Version}
-AppPublisher=Mi Remoto
+AppPublisher=KRONOX
 VersionInfoVersion={#Version}
+; La carpeta, el programa instalado y el registro de Windows conservan el nombre
+; de antes: de ellos dependen el servicio, las actualizaciones y GLPI.
 DefaultDirName={autopf}\Mi Remoto
 DisableProgramGroupPage=yes
 DisableDirPage=yes
@@ -21,7 +23,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 SetupIconFile=..\crates\escritorio\recursos\icono.ico
 UninstallDisplayIcon={app}\MiRemoto.exe
-UninstallDisplayName=Mi Remoto
+UninstallDisplayName=KRONOX
 OutputBaseFilename=MiRemoto-Instalador
 OutputDir={#Salida}
 Compression=lzma2
@@ -36,7 +38,7 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Tasks]
 Name: "icono"; Description: "Poner un acceso directo en el escritorio"
-Name: "arranque"; Description: "Abrir Mi Remoto al iniciar sesión en Windows"
+Name: "arranque"; Description: "Abrir KRONOX al iniciar sesión en Windows"
 Name: "red"; Description: "Permitir entrar por la dirección de este equipo, desde su red local o Tailscale"; Flags: unchecked; Check: not RedPuesta
 ; Al actualizar queda como estaba.
 Name: "redsigue"; Description: "Permitir entrar por la dirección de este equipo, desde su red local o Tailscale"; Check: RedPuesta
@@ -48,9 +50,14 @@ Source: "{src}\MiRemoto-Programa.exe"; DestDir: "{app}"; DestName: "MiRemoto.exe
 ; El propio asistente, para poder llevar esta versión a otro equipo desde una sesión.
 Source: "{srcexe}"; DestDir: "{app}"; DestName: "MiRemoto-Instalador.exe"; Flags: external ignoreversion
 
+[InstallDelete]
+; Los accesos directos con el nombre de antes de la 0.9.5.
+Type: files; Name: "{autoprograms}\Mi Remoto.lnk"
+Type: files; Name: "{autodesktop}\Mi Remoto.lnk"
+
 [Icons]
-Name: "{autoprograms}\Mi Remoto"; Filename: "{app}\MiRemoto.exe"
-Name: "{autodesktop}\Mi Remoto"; Filename: "{app}\MiRemoto.exe"; Tasks: icono
+Name: "{autoprograms}\KRONOX"; Filename: "{app}\MiRemoto.exe"
+Name: "{autodesktop}\KRONOX"; Filename: "{app}\MiRemoto.exe"; Tasks: icono
 
 [Registry]
 Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "MiRemoto"; ValueData: """{app}\MiRemoto.exe"" --inicio"; Flags: uninsdeletevalue; Tasks: arranque
@@ -62,7 +69,7 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\MiRemoto.exe"; Parameters: "--administrador instalar"; StatusMsg: "Preparando el registro de conexiones..."; Flags: runhidden; Tasks: not red and not redsigue
 Filename: "{app}\MiRemoto.exe"; Parameters: "--administrador instalar-con-red"; StatusMsg: "Preparando el registro y el firewall..."; Flags: runhidden; Tasks: red or redsigue
 ; La app se abre con los permisos normales de la persona, no como administrador.
-Filename: "{app}\MiRemoto.exe"; Description: "Abrir Mi Remoto"; Flags: postinstall nowait skipifsilent runasoriginaluser
+Filename: "{app}\MiRemoto.exe"; Description: "Abrir KRONOX"; Flags: postinstall nowait skipifsilent runasoriginaluser
 ; Actualizar desde la app: sin preguntas, y al final vuelve a quedar abierta.
 Filename: "{app}\MiRemoto.exe"; Flags: nowait runasoriginaluser; Check: Reabrir
 
@@ -118,7 +125,7 @@ begin
   if QuitarMsi() then
     Result := ''
   else
-    Result := 'No se pudo quitar la versión anterior de Mi Remoto. Reinicia el equipo y prueba otra vez.';
+    Result := 'No se pudo quitar la versión anterior de KRONOX. Reinicia el equipo y prueba otra vez.';
 end;
 
 { Lo que dejó MiRemoto.exe al lado ya no hace falta. }

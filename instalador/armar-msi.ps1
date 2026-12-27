@@ -1,4 +1,4 @@
-﻿# Arma MiRemoto.msi, para repartir la app por directiva de grupo (GPO).
+﻿# Arma KRONOX.msi, para repartir la app por directiva de grupo (GPO).
 # Usa solo lo que trae Windows: Windows Installer y makecab. Lo llama armar.ps1.
 param(
     [Parameter(Mandatory)][string]$Programa,
@@ -92,10 +92,10 @@ $llave = 'CHAR(72) NOT NULL'
 Add-Tabla 'Property' @("Property $llave", 'Value LONGCHAR NOT NULL LOCALIZABLE') 1 @(
     , @('ProductCode', $producto)
     , @('UpgradeCode', $familia)
-    , @('ProductName', 'Mi Remoto')
+    , @('ProductName', 'KRONOX')
     , @('ProductVersion', $Version)
     , @('ProductLanguage', '3082')
-    , @('Manufacturer', 'Mi Remoto')
+    , @('Manufacturer', 'KRONOX')
     , @('ALLUSERS', '1')
     , @('ARPPRODUCTICON', 'icono.ico')
     , @('ARPNOMODIFY', '1')
@@ -124,7 +124,7 @@ Add-Tabla 'Component' @("Component $llave", 'ComponentId CHAR(38)', "Directory_ 
     , @('Icono', '{3C1C0D52-7F0B-4E0E-8B34-5C6B8D0F1E03}', 'CARPETA', 260, 'ICONO <> "0"', 'Icono')
 )
 Add-Tabla 'Feature' @('Feature CHAR(38) NOT NULL', 'Feature_Parent CHAR(38)', 'Title CHAR(64) LOCALIZABLE', 'Description CHAR(255) LOCALIZABLE', 'Display SHORT', 'Level SHORT NOT NULL', 'Directory_ CHAR(72)', 'Attributes SHORT NOT NULL') 1 @(
-    , @('Todo', $null, 'Mi Remoto', $null, 1, 1, 'CARPETA', 0)
+    , @('Todo', $null, 'KRONOX', $null, 1, 1, 'CARPETA', 0)
 )
 Add-Tabla 'FeatureComponents' @('Feature_ CHAR(38) NOT NULL', "Component_ $llave") 2 @(
     , @('Todo', 'Programa')
@@ -145,8 +145,8 @@ Add-Tabla 'Icon' @("Name $llave", 'Data OBJECT NOT NULL') 1 @(
     , @('icono.ico', "$raiz\crates\escritorio\recursos\icono.ico")
 ) 2
 Add-Tabla 'Shortcut' @("Shortcut $llave", "Directory_ $llave", 'Name CHAR(128) NOT NULL LOCALIZABLE', "Component_ $llave", "Target $llave", "Arguments $texto", 'Description CHAR(255) LOCALIZABLE', 'Hotkey SHORT', 'Icon_ CHAR(72)', 'IconIndex SHORT', 'ShowCmd SHORT', 'WkDir CHAR(72)') 1 @(
-    , @('Menu', 'ProgramMenuFolder', 'MIREMOTO|Mi Remoto', 'Programa', '[#Programa]', $null, $null, $null, $null, $null, $null, 'CARPETA')
-    , @('Escritorio', 'DesktopFolder', 'MIREMOTO|Mi Remoto', 'Icono', '[#Programa]', $null, $null, $null, $null, $null, $null, 'CARPETA')
+    , @('Menu', 'ProgramMenuFolder', 'KRONOX', 'Programa', '[#Programa]', $null, $null, $null, $null, $null, $null, 'CARPETA')
+    , @('Escritorio', 'DesktopFolder', 'KRONOX', 'Icono', '[#Programa]', $null, $null, $null, $null, $null, $null, 'CARPETA')
 )
 # 2: HKEY_LOCAL_MACHINE
 Add-Tabla 'Registry' @("Registry $llave", 'Root SHORT NOT NULL', 'Key CHAR(255) NOT NULL LOCALIZABLE', 'Name CHAR(255) LOCALIZABLE', 'Value LONGCHAR LOCALIZABLE', "Component_ $llave") 1 @(
@@ -164,6 +164,9 @@ Add-Tabla 'RemoveFile' @("FileKey $llave", "Component_ $llave", 'FileName CHAR(2
     , @('InnoExe', 'Programa', 'unins000.exe', 'CARPETA', 1)
     , @('InnoDat', 'Programa', 'unins000.dat', 'CARPETA', 1)
     , @('InnoMsg', 'Programa', 'unins000.msg', 'CARPETA', 1)
+    # Los accesos directos con el nombre de antes de la 0.9.5.
+    , @('MenuAntes', 'Programa', 'MIREMO~1.LNK|Mi Remoto.lnk', 'ProgramMenuFolder', 1)
+    , @('EscritorioAntes', 'Programa', 'MIREMO~1.LNK|Mi Remoto.lnk', 'DesktopFolder', 1)
 )
 Add-Tabla 'AppSearch' @("Property $llave", "Signature_ $llave") 2 @(
     , @('CONINNO', 'Inno')
@@ -186,7 +189,7 @@ Add-Tabla 'Upgrade' @('UpgradeCode CHAR(38) NOT NULL', 'VersionMin CHAR(20)', 'V
 # 50: un programa de Windows. 210: abrir la app instalada sin esperarla.
 $cerrar = '-NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-Process MiRemoto -ErrorAction SilentlyContinue | Where-Object Path -eq ''[CARPETA]MiRemoto.exe'' | Stop-Process -Force"'
 Add-Tabla 'CustomAction' @("Action $llave", 'Type SHORT NOT NULL', 'Source CHAR(72)', "Target $texto") 1 @(
-    , @('NoVolverAtras', 19, $null, 'Ya hay una versión más nueva de Mi Remoto en este equipo.')
+    , @('NoVolverAtras', 19, $null, 'Ya hay una versión más nueva de KRONOX en este equipo.')
     , @('Cerrar', 114, 'POWERSHELL', $cerrar)
     , @('CerrarTodas', 3186, 'POWERSHELL', $cerrar)
     , @('Abrir', 210, 'Programa', $null)
@@ -209,7 +212,7 @@ $comunes = @(
     , @('CostFinalize', $null, 1000)
 )
 Add-Tabla 'LaunchCondition' @("Condition $fijo", 'Description CHAR(255) NOT NULL LOCALIZABLE') 1 @(
-    , @('VersionNT64', 'Mi Remoto necesita Windows de 64 bits.')
+    , @('VersionNT64', 'KRONOX necesita Windows de 64 bits.')
 )
 Add-Tabla 'InstallUISequence' $pasos 1 ($comunes + @(
         , @('ExecuteAction', $null, 1300)
@@ -278,8 +281,8 @@ $ahora = [DateTime]::Now
 foreach ($dato in @(
         , @(1, 1252)
         , @(2, 'Installation Database')
-        , @(3, 'Mi Remoto')
-        , @(4, 'Mi Remoto')
+        , @(3, 'KRONOX')
+        , @(4, 'KRONOX')
         , @(7, 'x64;3082')
         , @(9, [guid]::NewGuid().ToString('B').ToUpper())
         , @(12, $ahora)

@@ -1,4 +1,4 @@
-﻿# Arma target\entregables\MiRemoto.exe: el programa con el instalador pegado
+﻿# Arma target\entregables\KRONOX.exe: el programa con el instalador pegado
 # al final. El instalador no repite el programa: solo sabe su huella. Sin instalar da soporte; con su botón Instalar se queda con todo.
 # Antes hay que compilar: cargo build --locked --release
 # Con -Salida lo deja en otra carpeta, por si el de antes está abierto.
@@ -31,7 +31,7 @@ if ($LASTEXITCODE) { throw 'Inno Setup no pudo armar el asistente' }
 # El final que lee crates\escritorio\src\instalar.rs: instalador, largo y marca.
 $programa = [IO.File]::ReadAllBytes("$compilado\MiRemoto.exe")
 $asistente = [IO.File]::ReadAllBytes("$medio\MiRemoto-Instalador.exe")
-$archivo = [IO.File]::Create("$salida\MiRemoto.exe")
+$archivo = [IO.File]::Create("$salida\KRONOX.exe")
 try {
     $marca = [Text.Encoding]::ASCII.GetBytes("MIREMOTO-INST-1`0")
     foreach ($parte in $programa, $asistente, [BitConverter]::GetBytes([uint64]$asistente.Length), $marca) {
@@ -39,8 +39,8 @@ try {
     }
 } finally { $archivo.Dispose() }
 
-& "$PSScriptRoot\armar-msi.ps1" -Programa "$compilado\MiRemoto.exe" -Asistente "$medio\MiRemoto-Instalador.exe" -Version $version -Destino "$salida\MiRemoto.msi"
+& "$PSScriptRoot\armar-msi.ps1" -Programa "$compilado\MiRemoto.exe" -Asistente "$medio\MiRemoto-Instalador.exe" -Version $version -Destino "$salida\KRONOX.msi"
 
-Get-Item "$salida\MiRemoto.exe", "$salida\MiRemoto.msi" | ForEach-Object {
+Get-Item "$salida\KRONOX.exe", "$salida\KRONOX.msi" | ForEach-Object {
     '{0}  {1:N1} MB  {2}' -f $_.Name, ($_.Length / 1MB), (Get-FileHash $_.FullName).Hash
 }

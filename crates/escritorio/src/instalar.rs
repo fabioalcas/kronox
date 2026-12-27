@@ -94,7 +94,7 @@ pub fn completo() -> Resultado<PathBuf> {
     let propio = std::env::current_exe()?;
     let carpeta = std::env::temp_dir().join("MiRemoto-actualizar");
     fs::create_dir_all(&carpeta)?;
-    let ruta = carpeta.join(format!("MiRemoto-{}.exe", nucleo::VERSION));
+    let ruta = carpeta.join(format!("KRONOX-{}.exe", nucleo::VERSION));
     if disponible() {
         fs::copy(&propio, &ruta)?;
         return Ok(ruta);

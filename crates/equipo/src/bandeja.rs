@@ -105,7 +105,7 @@ fn crear() -> Resultado<HWND> {
         let ventana = CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             CLASE,
-            w!("Mi Remoto"),
+            w!("KRONOX"),
             WS_POPUP,
             0,
             0,
@@ -159,7 +159,7 @@ fn menu(ventana: HWND) {
     // pide Windows para que se cierre al pulsar fuera.
     let elegido = unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
-        let _ = AppendMenuW(menu, MF_STRING, 1, w!("Abrir Mi Remoto"));
+        let _ = AppendMenuW(menu, MF_STRING, 1, w!("Abrir KRONOX"));
         let _ = AppendMenuW(menu, MF_STRING, 2, w!("Salir"));
         let _ = SetMenuDefaultItem(menu, 1, 0);
         let _ = GetCursorPos(&mut lugar);

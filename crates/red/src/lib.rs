@@ -1,4 +1,4 @@
-//! Red de Mi Remoto: encontrar equipos y abrir sesiones cifradas.
+//! Red de KRONOX: encontrar equipos y abrir sesiones cifradas.
 //! Todo lo que viaja está descrito en docs/protocolo.md.
 #![forbid(unsafe_code)]
 
@@ -53,7 +53,7 @@ pub enum ErrorRed {
     NoEncontrado,
     /// Nadie contesta en esa dirección o nombre de la red local.
     SinDireccion,
-    /// Existe, pero no tiene Mi Remoto abierto.
+    /// Existe, pero no tiene KRONOX abierto.
     Desconectado,
     /// En esa dirección responde otro equipo, no el guardado.
     OtroEquipo,
@@ -71,20 +71,20 @@ pub enum ErrorRed {
 impl fmt::Display for ErrorRed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let texto = match self {
-            Self::PuertoOcupado => "Otro programa usa la conexión de Mi Remoto. Ciérralo y prueba.",
+            Self::PuertoOcupado => "Otro programa usa la conexión de KRONOX. Ciérralo y prueba.",
             Self::SinRed(detalle) => return write!(f, "No se pudo usar la red: {detalle}"),
             Self::NoEncontrado => {
-                "No encontramos ese equipo. Revisa el número y que tenga Mi Remoto abierto."
+                "No encontramos ese equipo. Revisa el número y que tenga KRONOX abierto."
             }
             Self::SinDireccion => {
                 "Nadie contesta en esa dirección. Para entrar por internet, escribe el número de 9 cifras."
             }
-            Self::Desconectado => "Ese equipo no está en línea. Pide que abran Mi Remoto allí.",
+            Self::Desconectado => "Ese equipo no está en línea. Pide que abran KRONOX allí.",
             Self::OtroEquipo => {
                 "En esa dirección hay otro equipo. Si es correcto, borra la tarjeta y conéctate de nuevo."
             }
             Self::Directorio(error) => return error.fmt(f),
-            Self::NoResponde => "El otro equipo no responde. Revisa que tenga Mi Remoto abierto.",
+            Self::NoResponde => "El otro equipo no responde. Revisa que tenga KRONOX abierto.",
             Self::Cortada => "Se cortó la conexión.",
             Self::MensajeInvalido => "El otro equipo respondió algo que no se entiende.",
             Self::NoLoTrae => {
@@ -95,7 +95,7 @@ impl fmt::Display for ErrorRed {
             }
             Self::Rechazo(motivo) => match motivo {
                 Motivo::VersionDistinta => {
-                    "Ese equipo tiene una versión de Mi Remoto demasiado antigua. Hay que actualizarla allí."
+                    "Ese equipo tiene una versión de KRONOX demasiado antigua. Hay que actualizarla allí."
                 }
                 Motivo::Rechazada => "La otra persona no aceptó la conexión.",
                 Motivo::Ocupado => "Ese equipo ya tiene una conexión en curso.",

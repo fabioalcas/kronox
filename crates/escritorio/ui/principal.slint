@@ -335,7 +335,7 @@ export component VentanaPrincipal inherits Window {
         }
     }
 
-    title: "Mi Remoto";
+    title: "KRONOX";
     icon: @image-url("../recursos/icono.png");
     background: Tema.fondo;
     default-font-family: Tema.fuente;
@@ -488,7 +488,7 @@ export component VentanaPrincipal inherits Window {
                         equipos: root.vecinos;
                         elegir(equipo) => { root.elegir(equipo.numero); }
                     }
-                    if root.vecinos.length == 0: Vacio { texto: root.buscando ? "Buscando…" : "No hay más equipos con Mi Remoto abierto"; }
+                    if root.vecinos.length == 0: Vacio { texto: root.buscando ? "Buscando…" : "No hay más equipos con KRONOX abierto"; }
                 }
             }
         }
@@ -544,7 +544,7 @@ export component VentanaPrincipal inherits Window {
                 HorizontalLayout {
                     alignment: center;
                     Image {
-                        source: @image-url("../recursos/icono.png");
+                        source: 1px / 1phx < 1.25 ? @image-url("../recursos/logo-80.png") : 1px / 1phx < 1.75 ? @image-url("../recursos/logo-120.png") : @image-url("../recursos/logo-160.png");
                         width: 80px;
                         height: 80px;
                         accessible-role: none;
@@ -552,7 +552,7 @@ export component VentanaPrincipal inherits Window {
                 }
                 Text {
                     horizontal-alignment: center;
-                    text: "Mi Remoto";
+                    text: "KRONOX";
                     color: Tema.texto;
                     font-size: 24px;
                     font-weight: 600;

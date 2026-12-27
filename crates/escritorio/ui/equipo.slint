@@ -16,7 +16,7 @@ export component VentanaFicha inherits Window {
     property <string> aviso;
     public function enfocar() { root.aviso = ""; boton.focus(); }
 
-    title: "Mi Remoto: ficha de " + equipo;
+    title: "KRONOX: ficha de " + equipo;
     icon: @image-url("../recursos/icono.png");
     background: Tema.fondo;
     default-font-family: Tema.fuente;
@@ -108,7 +108,7 @@ export component VentanaTerminal inherits Window {
         }
     }
 
-    title: "Mi Remoto: terminal de " + equipo;
+    title: "KRONOX: terminal de " + equipo;
     icon: @image-url("../recursos/icono.png");
     background: Tema.fondo;
     default-font-family: Tema.fuente;
@@ -345,7 +345,7 @@ export component VentanaTeclado inherits Window {
         return root.altgr ? cual.altgr : root.mayus ? cual.mayus : cual.normal;
     }
 
-    title: "Mi Remoto: teclado en pantalla";
+    title: "KRONOX: teclado en pantalla";
     icon: @image-url("../recursos/icono.png");
     background: Tema.fondo;
     default-font-family: Tema.fuente;

@@ -292,8 +292,8 @@ fn abrir_red_local() -> Resultado<()> {
     netsh(&[
         "add",
         "rule",
-        "name=Mi Remoto",
-        "description=Conexiones de Mi Remoto desde la red local y Tailscale",
+        "name=KRONOX",
+        "description=Conexiones de KRONOX desde la red local y Tailscale",
         "dir=in",
         "action=allow",
         "profile=any",

@@ -13,7 +13,7 @@ use std::{cmp::Ordering, path::Path, time::Duration};
 use tokio::io::AsyncWriteExt;
 
 /// Repositorio público donde solo hay programas ya hechos.
-pub const DESCARGAS: &str = "https://github.com/fabioalcas/mi-remoto-descargas/releases";
+pub const DESCARGAS: &str = "https://github.com/fabioalcas/kronox-descargas/releases";
 /// La otra mitad de la llave que firma. No es secreta. La secreta no está ni en
 /// el repositorio ni en GitHub: ver instalador/README.md.
 const FIRMA: [u8; 32] = *include_bytes!("firma.pub");

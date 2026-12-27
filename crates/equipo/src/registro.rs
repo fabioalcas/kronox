@@ -64,7 +64,7 @@ mod tests {
         anotar_como(
             w!("MiRemotoPrueba"),
             Anotacion::Empieza,
-            "Prueba de Mi Remoto.",
+            "Prueba de KRONOX.",
         )
         .unwrap();
     }

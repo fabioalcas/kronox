@@ -1,4 +1,4 @@
-//! La app de Mi Remoto para Windows. Es un solo programa: recién bajado solo
+//! La app de KRONOX para Windows. Es un solo programa: recién bajado solo
 //! deja entrar, para dar soporte; instalado trae todo lo demás.
 #![deny(unsafe_code)]
 
@@ -208,8 +208,8 @@ impl Compartido {
     /// Lo que dice el icono al pasar el ratón.
     fn rotulo(&self) -> String {
         match self.datos().numero() {
-            Ok(numero) => format!("Mi Remoto\nNúmero de este equipo: {numero}"),
-            Err(_) => "Mi Remoto".into(),
+            Ok(numero) => format!("KRONOX\nNúmero de este equipo: {numero}"),
+            Err(_) => "KRONOX".into(),
         }
     }
 
@@ -660,7 +660,7 @@ async fn vivir(compartido: Arc<Compartido>, recepcion: Arc<Recepcion>, red: Arc<
         };
         fallos += 1;
         if fallos == INTENTOS_RED_LOCAL && error == ErrorRed::PuertoOcupado {
-            // Lo normal: otra persona tiene Mi Remoto abierto en este mismo PC.
+            // Lo normal: otra persona tiene KRONOX abierto en este mismo PC.
             // Por el número se entra igual.
             red_local = None;
             continue;
@@ -675,7 +675,7 @@ async fn vivir(compartido: Arc<Compartido>, recepcion: Arc<Recepcion>, red: Arc<
     };
     if fallos > 0 {
         let aviso = if puerto_local().is_some() && red_local.is_none() {
-            "Otra persona tiene Mi Remoto abierto en este PC. A tu sesión se entra con el número, no con la dirección."
+            "Otra persona tiene KRONOX abierto en este PC. A tu sesión se entra con el número, no con la dirección."
         } else {
             ""
         };
@@ -765,7 +765,7 @@ async fn avisar_novedad(compartido: &Compartido) {
                 v.set_puede_actualizar(libre);
                 v.set_texto_nueva(
                     match (instalada, libre) {
-                        (false, _) => "Baja MiRemoto.exe de la página y ábrelo en lugar de este.",
+                        (false, _) => "Baja KRONOX.exe de la página y ábrelo en lugar de este.",
                         (true, true) => {
                             "No pide permiso. La app se cierra y se vuelve a abrir sola."
                         }
@@ -1926,14 +1926,14 @@ fn actualizar(barra: &BarraControl, panel: &Arc<Panel>, botonera: &Arc<Botonera>
                 let texto = if elevado::actualizar(true, false).await {
                     "Buscando la versión nueva. Se instala sola y la sesión se corta: vuelve a entrar después."
                 } else {
-                    "El servicio de Mi Remoto no contestó en este equipo."
+                    "El servicio de KRONOX no contestó en este equipo."
                 };
                 let _ = b.upgrade_in_event_loop(move |b| b.set_aviso(texto.into()));
             });
             return;
         }
         barra.set_aviso(match equipo::abrir_pagina(red::novedades::DESCARGAS) {
-            Ok(()) => "Baja MiRemoto.exe de la página que se abrió y pulsa Actualizar.".into(),
+            Ok(()) => "Baja KRONOX.exe de la página que se abrió y pulsa Actualizar.".into(),
             Err(_) => "No se pudo abrir el navegador.".into(),
         });
         return;

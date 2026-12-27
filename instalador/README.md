@@ -1,16 +1,16 @@
-# Instaladores de Mi Remoto
+# Instaladores de KRONOX
 
 | Archivo | Para qué |
 | --- | --- |
-| `MiRemoto.exe` | Un solo PC. Sirve sin instalar y trae el botón «Instalar en este equipo» |
-| `MiRemoto.msi` | Muchos PC a la vez, en silencio, por directiva de grupo (GPO) |
+| `KRONOX.exe` | Un solo PC. Sirve sin instalar y trae el botón «Instalar en este equipo» |
+| `KRONOX.msi` | Muchos PC a la vez, en silencio, por directiva de grupo (GPO) |
 
 Los dos instalan el mismo programa, en la misma carpeta, y conservan el número, las contraseñas, los ajustes y el acceso desatendido.
 
 **No hay que desinstalar nunca para actualizar.** Cualquiera de los dos se pone encima de la versión anterior, la haya puesto el que sea. Cierran la app y su servicio, cambian el programa y lo vuelven a encender.
 
-- `MiRemoto.exe`: ábrelo y pulsa **Actualizar**. Windows pide permiso una vez y la app se abre sola al terminar.
-- `MiRemoto.msi`: doble clic, o en silencio como se explica abajo.
+- `KRONOX.exe`: ábrelo y pulsa **Actualizar**. Windows pide permiso una vez y la app se abre sola al terminar.
+- `KRONOX.msi`: doble clic, o en silencio como se explica abajo.
 
 ## Se actualiza sola
 Desde la 0.9.0, la app instalada busca la versión nueva cada 6 horas y la pone sin preguntar, cuando nadie está en una sesión. No pide administrador. Vale para los dos archivos.
@@ -24,9 +24,26 @@ cargo build --locked --release
 cargo run -p escritorio --example firmar -- target\entregables
 ```
 
-Después, crea en `mi-remoto-descargas` un Release `vX.Y.Z` con `MiRemoto.exe`, `MiRemoto.msi` y `novedad.bin`. Los nombres no se cambian. En cuanto sale, los equipos empiezan a instalarlo: pruébalo antes.
+Después, crea en `kronox-descargas` un Release `vX.Y.Z` con los cinco archivos: `KRONOX.exe` y `KRONOX.msi`, para las personas; `MiRemoto.exe`, `MiRemoto.msi` y `novedad.bin`, para los equipos que se actualizan solos. Los hace todos la última orden. Los nombres no se cambian: los equipos ya instalados los buscan así. En cuanto sale, los equipos empiezan a instalarlo: pruébalo antes.
 
 La firma usa una llave que solo está en el PC de Fabio. Sin ella no se puede publicar para los equipos ya instalados.
+
+### Copia de la llave
+El archivo `%LOCALAPPDATA%\MiRemoto-firma\llave.dat` está cifrado por Windows para un solo usuario de un solo PC. **Copiarlo tal cual no sirve.** Esta orden hace una copia que se abre con contraseña en cualquier PC. Cambia `E:\` por la letra de tu memoria:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\instalador\llave.ps1 respaldar E:\
+```
+
+- Pide una contraseña nueva, dos veces. No se ve al escribirla. **Si se pierde, la copia no sirve.** No la guardes junto a la memoria.
+- Deja `kronox-llave.pem` en la memoria y comprueba que se abre. La llave nunca se escribe sin cifrar.
+- El cifrado lo hace OpenSSL (AES-256 y scrypt), que viene con Git para Windows.
+
+Para ponerla en otro PC, con este repositorio bajado:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\instalador\llave.ps1 restaurar E:\kronox-llave.pem
+```
 
 Los dos los arma `armar.ps1`. El `.msi` lo hace `armar-msi.ps1` solo con lo que trae Windows.
 
@@ -35,13 +52,13 @@ Los dos los arma `armar.ps1`. El `.msi` lo hace `armar-msi.ps1` solo con lo que 
 Hace falta un dominio de Active Directory. Pruébalo primero en un PC.
 
 **1. Pon el archivo en una carpeta compartida**
-- Por ejemplo `\\servidor\programas\MiRemoto-0.8.0.msi`.
+- Por ejemplo `\\servidor\programas\KRONOX-0.8.0.msi`.
 - El grupo «Equipos del dominio» debe poder **leer** la carpeta. Se instala con la cuenta del PC, no con la de la persona.
 - Que nadie más pueda escribir en ella: lo que haya ahí se instala como administrador.
 
 **2. Crea la directiva**
 1. En el servidor abre «Administración de directivas de grupo».
-2. En la carpeta (OU) donde están los PC: clic derecho → «Crear un GPO en este dominio y vincularlo aquí». Nombre: `Mi Remoto`.
+2. En la carpeta (OU) donde están los PC: clic derecho → «Crear un GPO en este dominio y vincularlo aquí». Nombre: `KRONOX`.
 3. Clic derecho en ella → «Editar».
 4. «Configuración del equipo» → «Directivas» → «Configuración de software» → «Instalación de software».
 5. Clic derecho → «Nuevo» → «Paquete». Escribe la ruta de red completa, `\\servidor\…`, no una letra como `Z:`.
@@ -52,7 +69,7 @@ Hace falta un dominio de Active Directory. Pruébalo primero en un PC.
 - Si no se instala, activa en la misma directiva «Configuración del equipo» → «Plantillas administrativas» → «Sistema» → «Inicio de sesión» → «Esperar siempre a que se inicialice la red».
 - Para ver qué pasó: `gpresult /h informe.html` y el Visor de eventos → «Aplicación», origen `MsiInstaller`.
 
-Mi Remoto se abre junto al reloj cuando la persona inicia sesión. Ahí recibe su número.
+KRONOX se abre junto al reloj cuando la persona inicia sesión. Ahí recibe su número.
 
 ### Actualizar
 En «Instalación de software» añade el `.msi` nuevo igual que el primero. En sus propiedades, pestaña «Actualizaciones», agrega el anterior. El nuevo quita al viejo y conserva número y ajustes. Una versión más vieja no se instala encima de una más nueva.
@@ -64,7 +81,7 @@ Clic derecho en el paquete → «Todas las tareas» → «Quitar» → «Desinst
 Como administrador:
 
 ```powershell
-msiexec /i \\servidor\programas\MiRemoto-0.8.0.msi /qn /norestart
+msiexec /i \\servidor\programas\KRONOX-0.8.0.msi /qn /norestart
 ```
 
 | Opción | Normal | Qué hace |
@@ -73,9 +90,9 @@ msiexec /i \\servidor\programas\MiRemoto-0.8.0.msi /qn /norestart
 | `ICONO` | 1 | Con 0 no pone el acceso directo en el escritorio |
 | `RED` | como estaba; la primera vez, no | Con 1 permite entrar por la dirección del equipo en la red local o Tailscale, y crea la regla del firewall |
 
-Ejemplo: `msiexec /i MiRemoto-0.8.0.msi /qn RED=1`. Al actualizar, `RED` queda como estaba; las otras dos hay que repetirlas. Con `RED=0` se quita. En una directiva no se pueden escribir: usa un script de inicio del equipo con esa orden, o un archivo de transformación (`.mst`).
+Ejemplo: `msiexec /i KRONOX-0.8.0.msi /qn RED=1`. Al actualizar, `RED` queda como estaba; las otras dos hay que repetirlas. Con `RED=0` se quita. En una directiva no se pueden escribir: usa un script de inicio del equipo con esa orden, o un archivo de transformación (`.mst`).
 
-- Quitar: `msiexec /x MiRemoto-0.8.0.msi /qn`
+- Quitar: `msiexec /x KRONOX-0.8.0.msi /qn`
 - Guardar un informe si falla: añade `/l*v C:\informe.txt`
 
 ## Si algo no se deja reemplazar
@@ -84,4 +101,4 @@ El orden de los pasos del `.msi` importa: `RemoveExistingProducts` va justo desp
 ## Lo que no hace
 - No activa el acceso sin aviso ni pone claves. Eso lo hace un administrador en cada PC, en Ajustes.
 - No tiene firma digital todavía. Por directiva se instala igual; con doble clic, Windows puede mostrar un aviso.
-- Cierra Mi Remoto si está abierto. Una sesión en marcha se corta.
+- Cierra KRONOX si está abierto. Una sesión en marcha se corta.
