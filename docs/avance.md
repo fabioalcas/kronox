@@ -95,32 +95,40 @@
 ### Cambió respecto a la fase 1
 - Sin instalar ya no se entra escribiendo la dirección de Tailscale o de la red local: se usa el número. Un programa que ya se «preparó» con la versión 0.1 conserva esa entrada.
 
-## Fase 3: interfaz, barra, túnel e instalador
-**Estado:** en curso.
+## Fase 3: interfaz, barra, modo administrador e instalador
+**Estado:** en curso. Fabio la probó en `pc-pruebas`, pidió cinco cambios y falta que los pruebe.
 
 ### Hecho
 - Pantalla de dos columnas, en claro y oscuro.
 - Barra de la sesión: latencia, FPS, pantalla, calidad, resolución, pantalla completa y acciones. Se puede ocultar.
-- Túnel TCP desde el menú «…» y desde Ajustes. Usa la misma contraseña o autorización, avisa en el otro equipo y queda en el registro con su destino.
 - Soporte rápido: un segundo programa, solo con contraseña temporal, que se cierra al terminar. Nunca entra sin aviso.
 - La contraseña temporal ya no cambia al abrir la app, sino al reiniciar Windows o al pulsar Regenerar.
-- Instalador escrito en `instalador/`.
+- Instalador en `instalador/`. Al actualizar, cierra la app y su servicio.
+
+### Lo que pidió Fabio tras probarla (2026-12-26)
+- **Arranque con Windows:** abría la ventana de frente. Ahora no abre ninguna: queda el icono junto al reloj, muestra el número y con un clic abre la app.
+- **Latencia de casi 2000 ms en Soporte rápido:** la causa hallada en el código es que se mandaban imágenes sin mirar cuánto pesaban y la calidad bajaba despacio. Ahora se mide lo que la red lleva de verdad.
+- **Ventana de más en la barra de tareas:** durante la sesión queda un solo botón. La ventana principal se esconde y vuelve al terminar.
+- **Modo administrador:** hecho, con un servicio de Windows que pone el instalador.
+- **Túnel TCP:** quitado.
 
 ### Comprobado (2026-12-26, dos copias en el mismo PC)
 - Barra: ocultar, mostrar, pantalla completa, cambiar de pantalla, calidad, resolución y Desconectar.
-- Túnel a un servicio del propio PC: pasa datos, sale el aviso y al cerrarlo deja de responder.
-- Se corrigió un error por el que la sesión del túnel se cortaba sola al abrirse. Tiene su prueba automática.
 - Soporte rápido: entra con la temporal, rechaza la permanente y se cierra al terminar.
-- `cargo audit`: sin fallos conocidos; 7 avisos de librerías sin mantenimiento.
+- Red lenta fingida dentro de la app, con video real: el retraso medio de las imágenes fue de 39 ms con 1,5 Mbit/s y de 22 ms con 6 Mbit/s. Los peores momentos, pasado el arranque, 202 y 116 ms.
+- Icono junto al reloj: arranca sin ventana, un clic la abre, una segunda copia no molesta, Salir cierra y en reposo usa 0 % del procesador.
+- Un solo botón en la barra de tareas durante la sesión.
+- Modo administrador sin instalar: explica que hace falta instalar. El paso de mensajes entre la app y el ayudante tiene prueba automática.
 
 ### Pendiente
-- Probar el asistente de instalación: ya está armado, pero nadie lo ha ejecutado todavía.
+- Modo administrador de verdad: el servicio, la cuenta, los avisos de permiso y la pantalla de bloqueo **no se han probado todavía**. Hace falta instalar y una cuenta de administrador.
+- Medir la latencia por internet entre dos equipos.
 - Probar «Teclado en pantalla» y «Bloquear».
-- Que Fabio instale en `pc-pruebas`, compruebe el arranque con Windows y abra un túnel real.
 - GitHub Actions sigue sin arrancar: los trabajos quedan en cola.
 
 ### Límites
-- Los dos equipos necesitan la versión 0.3: el protocolo cambió.
+- Los dos equipos necesitan la misma versión: el protocolo cambió.
 - La resolución elegida cambia el tamaño de la imagen, no la pantalla del otro equipo.
-- No se puede usar Ctrl + Alt + Supr, ni manejar la pantalla de bloqueo o las ventanas de administrador. En una cuenta de administrador, el Administrador de tareas se ve pero no se puede manejar. Haría falta un servicio de Windows, que no está en la lista de la fase 3.
+- El modo administrador no existe en la versión sin instalar ni en Soporte rápido.
+- Ctrl + Alt + Supr todavía no se puede enviar.
 - «Archivos» llega en la fase 6.

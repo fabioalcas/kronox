@@ -12,6 +12,12 @@ Dos columnas. La descripción completa está en `CLAUDE.md`, en «Interfaz».
 - Va pegada arriba de la pantalla remota y le reserva su sitio: no tapa nada.
 - Oculta, queda una pestaña con la latencia y los FPS. En pantalla completa se oculta sola.
 - Ctrl + Alt + Inicio lleva el teclado a la barra; Esc lo devuelve.
+- Durante la sesión solo hay un botón en la barra de tareas: el de la pantalla remota. La ventana principal vuelve al terminar.
+- Acciones → «Entrar como administrador…» abre una ventana pequeña debajo de la barra: usuario, contraseña, Cancelar y **Entrar**. Los fallos se explican ahí mismo.
+
+## Icono junto al reloj
+- Al pasar el ratón: «Mi Remoto» y el número. Un clic abre la app; clic derecho: «Abrir Mi Remoto» y «Salir».
+- Instalada, la X deja la app junto al reloj. Sin instalar, la cierra.
 
 ## Ajustes
 Acceso a este equipo (claves, aprobación, desatendido) y **Por internet**: directorio y relé, cada uno con su botón Guardar.
