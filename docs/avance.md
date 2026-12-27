@@ -260,7 +260,7 @@ Fabio la pidió como «fase 5».
 - Los dos equipos necesitan la versión 0.7.0 o una más nueva para estas funciones.
 
 ## Fase 8: arreglos y estética
-**Estado:** programada el 2026-12-27, versión 0.8.0.
+**Estado:** lista el 2026-12-27, versión 0.8.0. Falta que Fabio la pruebe en `pc-pruebas`.
 
 ### Hecho
 - **Instalar encima, sin desinstalar:** el `.exe` y el `.msi` reemplazan lo que haya, también el uno al otro. Al abrir el programa recién bajado donde ya hay uno, sale «Actualizar».
@@ -282,7 +282,12 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 ### Comprobado (dos copias en el PC de Fabio)
 - 0.8 con la 0.6 y con la 0.7 de verdad, en los dos sentidos. El botón «Actualizar» dejó en Descargas el programa entero. Los rechazos de versiones incompatibles tienen pruebas automáticas.
 - Capturas de la principal, Ajustes, la cinta grande y pequeña, los menús, el aviso y la ventana de actualizar.
-- `.msi` revisado por dentro: orden correcto, y detecta la 0.7.0 instalada.
+- Instalada de verdad en el PC de Fabio, sin desinstalar: el `.exe` sobre la 0.7.0 puesta con `.msi` (10 segundos) y después el `.msi` sobre el `.exe`, que era el caso del error 2613. Se conservaron el número y los datos, y el servicio quedó encendido.
+
+### Pendiente
+- En `pc-pruebas`: instalar sobre una versión vieja y conectar con otra versión. No se puede manejar desde el PC de Fabio.
+- Instalar encima con el acceso desatendido activado: en la prueba estaba apagado.
+- Poner el `.msi` nuevo sobre un `.msi` viejo directamente.
 
 ### Seguridad de librerías
 - `cargo audit` avisa de un fallo en `zbus` (RUSTSEC-2026-0724). Es una pieza de Linux que no va en el programa de Windows. Se anotó como excepción en `.cargo/audit.toml`, hasta que Slint la cambie.
