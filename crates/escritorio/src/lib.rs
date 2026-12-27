@@ -501,6 +501,7 @@ fn abrir_app() -> Result<(), Fallo> {
         &red,
     );
     unir_instalador(&ventana);
+    unir_novedad(&ventana, &compartido, &motor);
 
     let recepcion = Arc::new(Recepcion {
         compartido: compartido.clone(),
@@ -673,6 +674,7 @@ async fn vivir(compartido: Arc<Compartido>, recepcion: Arc<Recepcion>, red: Arc<
         () = vigilar(&compartido, red) => {}
         () = publicar(&compartido) => {}
         () = dejarse_actualizar(&compartido) => {}
+        () = avisar_novedad(&compartido) => {}
     }
 }
 
@@ -689,6 +691,102 @@ async fn dejarse_actualizar(compartido: &Compartido) {
             elevado::actualizar(false, ventana).await;
         }
     }
+}
+
+/// Cada cuánto se mira si hay versión nueva para avisar, y cada cuánto si falló.
+const MIRAR_NOVEDAD: Duration = Duration::from_secs(6 * 3600);
+const OTRA_VEZ_NOVEDAD: Duration = Duration::from_secs(10 * 60);
+
+/// Dice en la ventana que hay una versión nueva. La firma se comprueba igual.
+async fn avisar_novedad(compartido: &Compartido) {
+    let instalada = administrador::instalada();
+    if instalada && !administrador::se_actualiza() {
+        // La reparte la empresa.
+        return std::future::pending().await;
+    }
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let mut hallada = None;
+    let mut mirar = tokio::time::Instant::now();
+    loop {
+        if tokio::time::Instant::now() >= mirar {
+            let espera = match buscar_novedad().await {
+                Some(nueva) => {
+                    hallada = nueva;
+                    MIRAR_NOVEDAD
+                }
+                None => OTRA_VEZ_NOVEDAD,
+            };
+            mirar = tokio::time::Instant::now() + espera;
+        }
+        if let Some(version) = hallada.clone() {
+            let libre = compartido.ocupado.load(Relaxed) == 0;
+            let _ = compartido.ventana.upgrade_in_event_loop(move |v| {
+                // No pisa lo que se está diciendo tras pulsar el botón.
+                if v.get_nueva() == version.as_str() && v.get_actualizando() {
+                    return;
+                }
+                v.set_nueva(version.into());
+                v.set_puede_actualizar(libre);
+                v.set_texto_nueva(
+                    match (instalada, libre) {
+                        (false, _) => "Baja MiRemoto.exe de la página y ábrelo en lugar de este.",
+                        (true, true) => {
+                            "No pide permiso. La app se cierra y se vuelve a abrir sola."
+                        }
+                        (true, false) => "Se instala sola al terminar la sesión.",
+                    }
+                    .into(),
+                );
+            });
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
+/// La versión publicada, si es más nueva. `None`: no se pudo saber.
+async fn buscar_novedad() -> Option<Option<String>> {
+    // Para mirar el aviso sin publicar nada.
+    #[cfg(debug_assertions)]
+    if let Ok(version) = std::env::var("MIREMOTO_NUEVA") {
+        return Some(Some(version));
+    }
+    let novedades = red::novedades::Novedades::nuevo().ok()?;
+    let nueva = novedades.buscar(nucleo::VERSION).await.ok()?;
+    Some(nueva.map(|n| n.version))
+}
+
+/// Lo que tarda como mucho en cerrarse la app tras pulsar «Actualizar».
+const PLAZO_ACTUALIZAR: Duration = Duration::from_secs(4 * 60);
+
+/// El botón del aviso. Instalada, lo hace el servicio, sin administrador.
+fn unir_novedad(ventana: &VentanaPrincipal, compartido: &Arc<Compartido>, motor: &Arc<Runtime>) {
+    ventana.set_se_actualiza(administrador::instalada() && administrador::se_actualiza());
+    let (v, c, motor) = (ventana.as_weak(), compartido.clone(), motor.clone());
+    ventana.on_actualizar(move || {
+        let Some(ventana) = v.upgrade() else { return };
+        if !administrador::instalada() {
+            if equipo::abrir_pagina(red::novedades::DESCARGAS).is_err() {
+                ventana.set_texto_nueva("No se pudo abrir el navegador.".into());
+            }
+            return;
+        }
+        ventana.set_actualizando(true);
+        ventana.set_puede_actualizar(false);
+        ventana.set_texto_nueva("Actualizando… La app se cierra y se vuelve a abrir sola.".into());
+        let (v, c) = (v.clone(), c.clone());
+        motor.spawn(async move {
+            let ventana = c.a_la_vista().await;
+            if elevado::actualizar(true, ventana).await {
+                // Si todo va bien, esta copia ya no llega aquí.
+                tokio::time::sleep(PLAZO_ACTUALIZAR).await;
+            }
+            let _ = v.upgrade_in_event_loop(|v| {
+                v.set_texto_nueva("No se pudo actualizar. Se vuelve a intentar sola.".into());
+            });
+            tokio::time::sleep(LATIDO).await;
+            let _ = v.upgrade_in_event_loop(|v| v.set_actualizando(false));
+        });
+    });
 }
 
 /// Deja el número donde lo lee el inventario de la empresa (GLPI). Solo la app

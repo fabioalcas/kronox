@@ -297,11 +297,13 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 - Los menús son los de Windows: con el tema claro se ven claros, y en Windows 10 no tienen esquinas redondeadas.
 
 ## Versión 0.9: permisos, actualización sola y atajos
-**Estado:** programada el 2026-12-27. Falta probarla instalada y publicarla.
+**Estado:** lista el 2026-12-27, versión 0.9.1. Fabio probó la 0.9.0 instalada y contesta los avisos de permiso desde lejos.
 
 ### Hecho
 - **Avisos de permiso sin cuenta:** con la app instalada, la sesión la lleva el servicio desde el principio. «Entrar como administrador» queda solo para la versión sin instalar.
 - **Se actualiza sola:** el servicio busca, comprueba la firma e instala cuando no hay sesiones. Las descargas están en el repositorio público `mi-remoto-descargas`.
+- **Aviso de versión nueva** (0.9.1): sale en la ventana, con el botón «Actualizar». Instalada no pide administrador.
+- **`.msi` más rápido** (0.9.1): ya no crea un punto de restauración de Windows, que en la prueba de la 0.8 ocupó 21 de 30 segundos.
 - **Atajos en pantalla completa:** Win, Alt + Tab, Win + D, Alt + F4 y demás van al otro equipo. Al salir se sueltan todas las teclas.
 
 ### Comprobado en el PC de Fabio

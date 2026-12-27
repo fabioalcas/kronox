@@ -104,6 +104,9 @@ Add-Tabla 'Property' @("Property $llave", 'Value LONGCHAR NOT NULL LOCALIZABLE')
     , @('ICONO', '1')
     # RED no tiene valor: así, al actualizar, queda como estaba.
     , @('SecureCustomProperties', 'ARRANQUE;ICONO;RED;REDANTES;ANTERIOR;MASNUEVA;CONINNO')
+    # 1: sin punto de restauración, que tardaba más que todo lo demás junto.
+    # 2 y 4: sin volver a contar espacio ni avisar de cada paso.
+    , @('MSIFASTINSTALL', '7')
     # La app y el servicio los cierra este paquete, sin preguntar.
     , @('MSIRESTARTMANAGERCONTROL', 'Disable')
 )

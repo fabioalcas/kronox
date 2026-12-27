@@ -59,6 +59,44 @@ component Copiar inherits Boton {
     }
 }
 
+// Hay una versión nueva.
+component Novedad inherits Tarjeta {
+    in property <string> version;
+    in property <string> texto;
+    in property <string> boton;
+    in property <bool> puede;
+    in property <bool> estrecha;
+    callback actualizar();
+    border-color: Tema.acento;
+    GridLayout {
+        padding: 16px;
+        spacing: 16px;
+        VerticalLayout {
+            row: 0;
+            col: 0;
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+            Titulo { text: "Hay una versión nueva: " + root.version; }
+            Parrafo {
+                text: root.texto;
+                accessible-role: text;
+            }
+        }
+        VerticalLayout {
+            row: root.estrecha ? 1 : 0;
+            col: root.estrecha ? 0 : 1;
+            alignment: center;
+            Boton {
+                principal: true;
+                activo: root.puede;
+                text: root.boton;
+                clicked => { root.actualizar(); }
+            }
+        }
+    }
+}
+
 // Número o contraseña, en grande.
 component Grande inherits Text {
     color: Tema.texto;
@@ -83,6 +121,9 @@ component TuEquipo inherits Rectangle {
     callback ajustes();
     callback instalar() -> string;
     callback acerca-de();
+    in property <string> nueva;
+    in property <string> texto-nueva;
+    callback actualizar();
     property <string> mensaje-instalar;
     background: Tema.tarjeta;
 
@@ -174,6 +215,14 @@ component TuEquipo inherits Rectangle {
             if !root.con-red-local: Parrafo { text: "Para entrar con ella, instala la app"; }
         }
         Rectangle { vertical-stretch: 1; }
+        if root.soporte && root.nueva != "": Novedad {
+            estrecha: true;
+            version: root.nueva;
+            texto: root.texto-nueva;
+            boton: "Descargar";
+            puede: true;
+            actualizar => { root.actualizar(); }
+        }
         if root.soporte: VerticalLayout {
             spacing: 8px;
             Boton {
@@ -259,11 +308,20 @@ export component VentanaPrincipal inherits Window {
     callback elegir-preguntar-siempre(bool) -> bool;
     callback elegir-dejar-archivos(bool) -> bool;
     callback administrar(string);
+    // Versión nueva publicada, si la hay.
+    in property <string> nueva;
+    in property <string> texto-nueva;
+    in property <bool> puede-actualizar;
+    // Se pulsó «Actualizar»: el texto cuenta cómo va.
+    in-out property <bool> actualizando;
+    in property <bool> se-actualiza;
+    callback actualizar();
     // Se van a ver los Ajustes: que digan cómo están las cosas.
     callback mirar-estado();
 
     property <Pantalla> pantalla: Pantalla.principal;
     property <string> destino;
+    property <length> alto-soporte: nueva != "" ? 768px : 584px;
     function elegir(cual: string) {
         self.destino = cual;
         if (!self.ocupado) {
@@ -283,12 +341,15 @@ export component VentanaPrincipal inherits Window {
     default-font-family: Tema.fuente;
     default-font-size: 14px;
     preferred-width: soporte ? 360px : 1040px;
-    preferred-height: soporte ? 584px : 720px;
+    preferred-height: soporte ? alto-soporte : 720px;
     min-width: soporte ? 336px : 880px;
-    min-height: soporte ? 584px : 640px;
+    min-height: soporte ? alto-soporte : 640px;
 
     if root.soporte && pantalla == Pantalla.principal: TuEquipo {
         soporte: true;
+        nueva: root.nueva;
+        texto-nueva: root.texto-nueva;
+        actualizar => { root.actualizar(); }
         nombre: root.nombre;
         instalar => { root.instalar() }
         acerca-de => { root.pantalla = Pantalla.acerca-de; }
@@ -331,6 +392,13 @@ export component VentanaPrincipal inherits Window {
                 padding: 24px;
                 spacing: 24px;
 
+                if root.nueva != "": Novedad {
+                    version: root.nueva;
+                    texto: root.texto-nueva;
+                    boton: "Actualizar";
+                    puede: root.puede-actualizar;
+                    actualizar => { root.actualizar(); }
+                }
                 VerticalLayout {
                     spacing: 8px;
                     Titulo {
@@ -492,6 +560,11 @@ export component VentanaPrincipal inherits Window {
                 Text {
                     horizontal-alignment: center;
                     text: "Versión " + root.version;
+                    color: Tema.texto-suave;
+                }
+                if root.se-actualiza: Text {
+                    horizontal-alignment: center;
+                    text: "Se actualiza sola cuando no hay ninguna sesión.";
                     color: Tema.texto-suave;
                 }
                 Text {
