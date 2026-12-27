@@ -11,7 +11,7 @@ use red::novedades::Novedades;
 use std::{
     collections::{BTreeMap, HashMap},
     error::Error,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     process::Command,
     sync::Mutex,
@@ -104,6 +104,26 @@ fn carpeta() -> Resultado<PathBuf> {
 
 const VIGILANTE: &str = "MiRemoto-Vigilante.exe";
 const BAJADO: &str = "MiRemoto.bajado";
+/// Lo que cuenta el instalador. Pesa poco y dice qué pasó si algo falla.
+const INFORME: &str = "registro.txt";
+
+/// Quita lo que dejó una actualización ya terminada: unos 32 MB.
+fn limpiar(carpeta: &Path) {
+    // Mientras el vigilante trabaja, Windows no deja borrarlo, y entonces no
+    // se toca nada: el instalador puede seguir leyendo de ahí.
+    match fs::remove_file(carpeta.join(VIGILANTE)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return,
+        _ => {}
+    }
+    let Ok(resto) = fs::read_dir(carpeta) else {
+        return;
+    };
+    for archivo in resto.flatten() {
+        if archivo.file_name() != INFORME {
+            let _ = fs::remove_file(archivo.path());
+        }
+    }
+}
 
 impl Renovador {
     /// Una app dice que se puede cerrar. Con `ya` no se espera a ninguna.
@@ -125,6 +145,11 @@ impl Renovador {
             tokio::select! {
                 () = sleep(Duration::from_secs(30)) => {}
                 () = self.avisar.notified() => {}
+            }
+            if lista.is_none()
+                && let Ok(carpeta) = carpeta()
+            {
+                limpiar(&carpeta);
             }
             let ya = abrir(&self.estado).ya;
             if ya || (lista.is_none() && Instant::now() >= proxima) {
@@ -266,14 +291,14 @@ fn instalador(como: Option<&str>, carpeta: &Path) -> Option<Command> {
         "exe" => {
             let mut orden = Command::new(carpeta.join(instalar::ASISTENTE));
             orden.args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"]);
-            orden.arg("/LOG=registro.txt");
+            orden.arg(format!("/LOG={INFORME}"));
             Some(orden)
         }
         "msi" => {
             let sistema = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
             let mut orden = Command::new(format!(r"{sistema}\System32\msiexec.exe"));
             orden.arg("/i").arg(carpeta.join("MiRemoto.msi"));
-            orden.args(["/qn", "/norestart", "/l*", "registro.txt"]);
+            orden.args(["/qn", "/norestart", "/l*", INFORME]);
             // Lo que se eligió al instalar se queda igual.
             for (nombre, si) in [
                 ("ARRANQUE", administrador::arranca_sola()),
@@ -323,6 +348,40 @@ mod tests {
         assert_eq!(nota, "4:0;11:1");
         assert_eq!(leer_sesiones(&nota), [(4, false), (11, true)]);
         assert_eq!(leer_sesiones(""), []);
+    }
+
+    #[test]
+    fn limpia_solo_cuando_el_vigilante_termino() {
+        let carpeta = std::env::temp_dir().join(format!("kronox-limpiar-{}", std::process::id()));
+        fs::create_dir_all(&carpeta).unwrap();
+        // Un programa de Windows que espera, con el nombre del vigilante.
+        let sistema = std::env::var("SystemRoot").unwrap();
+        let vigilante = carpeta.join(VIGILANTE);
+        fs::copy(format!(r"{sistema}\System32\PING.EXE"), &vigilante).unwrap();
+        fs::write(carpeta.join("MiRemoto.msi"), b"paquete").unwrap();
+        fs::write(carpeta.join(INFORME), b"informe").unwrap();
+        let mut proceso = Command::new(&vigilante)
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        limpiar(&carpeta);
+        let sigue = carpeta.join("MiRemoto.msi").exists() && vigilante.exists();
+        proceso.kill().unwrap();
+        proceso.wait().unwrap();
+        assert!(sigue, "se borró con el vigilante trabajando");
+        for _ in 0..20 {
+            limpiar(&carpeta);
+            if !vigilante.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let quedan: Vec<_> = fs::read_dir(&carpeta).unwrap().flatten().collect();
+        assert_eq!(quedan.len(), 1);
+        assert_eq!(quedan[0].file_name(), INFORME);
+        fs::remove_dir_all(&carpeta).unwrap();
+        limpiar(&carpeta);
     }
 
     #[test]
