@@ -1,6 +1,7 @@
 //! Cliente del directorio: qué llave tiene un número y si está en línea.
 //! Mensajes en docs/protocolo.md, punto 3.1.
 
+use http::{HeaderName, HeaderValue, Uri};
 use iroh::{EndpointId, SecretKey};
 use nucleo::NumeroEquipo;
 use reqwest::Url;
@@ -83,8 +84,18 @@ struct Hallado {
     en_linea: bool,
 }
 
+/// Por dónde se abre la línea.
+pub(crate) struct Sitio {
+    pub uri: Uri,
+    pub nombre: String,
+    pub puerto: u16,
+    /// `None` solo en las pruebas de este mismo PC.
+    pub tls: Option<rustls::ClientConfig>,
+}
+
 pub struct Directorio {
     cliente: reqwest::Client,
+    tls: rustls::ClientConfig,
     base: Url,
     /// Nombre del servidor, con puerto si no es el normal. Va en la firma.
     servidor: String,
@@ -137,7 +148,7 @@ impl Directorio {
         tls: rustls::ClientConfig,
     ) -> Result<Self, ErrorDirectorio> {
         let cliente = reqwest::Client::builder()
-            .tls_backend_preconfigured(tls)
+            .tls_backend_preconfigured(tls.clone())
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(10))
             .build()
@@ -149,6 +160,7 @@ impl Directorio {
         };
         Ok(Self {
             cliente,
+            tls,
             base,
             servidor,
             llave,
@@ -179,7 +191,7 @@ impl Directorio {
             let cuerpo = serde_json::json!({ "numeros": valores });
             let (estado, bytes) = self.pedir("buscar", cuerpo.to_string()).await?;
             if estado != 200 {
-                return Err(queja(estado, &bytes).0);
+                return Err(queja(Some(estado), &bytes).0);
             }
             let hallados: Hallados =
                 serde_json::from_slice(&bytes).map_err(|_| ErrorDirectorio::Respuesta)?;
@@ -208,15 +220,48 @@ impl Directorio {
             if estado == 200 {
                 return Ok(());
             }
-            match queja(estado, &bytes) {
-                // El reloj de este PC va mal: se usa el del directorio.
+            match queja(Some(estado), &bytes) {
                 (_, Some(hora)) if !corregido => {
-                    self.desfase.store(hora - ahora(), Relaxed);
+                    self.corregir_hora(hora);
                     corregido = true;
                 }
                 (error, _) => return Err(error),
             }
         }
+    }
+
+    /// El reloj de este PC va mal: se usa el del directorio.
+    pub(crate) fn corregir_hora(&self, hora: i64) {
+        self.desfase.store(hora - ahora(), Relaxed);
+    }
+
+    /// Lo necesario para abrir la línea, ya firmado.
+    pub(crate) fn llamada(
+        &self,
+        numero: NumeroEquipo,
+    ) -> Option<(Sitio, [(HeaderName, HeaderValue); 4])> {
+        let segura = self.base.scheme() == "https";
+        let esquema = if segura { "wss" } else { "ws" };
+        let mut tls = self.tls.clone();
+        tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+        let sitio = Sitio {
+            uri: format!("{esquema}://{}/v1/linea", self.servidor)
+                .parse()
+                .ok()?,
+            nombre: self.base.host_str()?.trim_matches(['[', ']']).to_owned(),
+            puerto: self.base.port_or_known_default()?,
+            tls: segura.then_some(tls),
+        };
+        let m = self.mensaje("linea", numero, ahora() + self.desfase.load(Relaxed));
+        let valor = |v: String| HeaderValue::try_from(v).ok();
+        let cabeceras = [
+            ("x-numero", m.numero.to_string()),
+            ("x-llave", m.llave),
+            ("x-momento", m.momento.to_string()),
+            ("x-firma", m.firma),
+        ];
+        let [a, b, c, d] = cabeceras.map(|(n, v)| Some((HeaderName::from_static(n), valor(v)?)));
+        Some((sitio, [a?, b?, c?, d?]))
     }
 
     fn mensaje(&self, operacion: &str, numero: NumeroEquipo, momento: i64) -> Firmado {
@@ -261,9 +306,15 @@ impl Directorio {
     }
 }
 
-/// Traduce un error y, si el problema es el reloj, da la hora buena.
-fn queja(estado: u16, bytes: &[u8]) -> (ErrorDirectorio, Option<i64>) {
+/// Traduce un error y, si el problema es el reloj, da la hora buena. Por la
+/// línea no hay `estado`: se sabe por el nombre del error.
+pub(crate) fn queja(estado: Option<u16>, bytes: &[u8]) -> (ErrorDirectorio, Option<i64>) {
     let queja: Queja = serde_json::from_slice(bytes).unwrap_or_default();
+    let estado = estado.unwrap_or(match queja.error.as_str() {
+        "ocupado" => 409,
+        "espera" => 429,
+        _ => 400,
+    });
     match (estado, queja.error.as_str()) {
         (409, "ocupado") => (ErrorDirectorio::Ocupado, None),
         (404, "desconocido") => (ErrorDirectorio::Desconocido, None),

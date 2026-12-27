@@ -7,6 +7,7 @@ mod canal;
 mod direcciones;
 mod directorio;
 pub mod novedades;
+mod presencia;
 mod presentacion;
 mod visor;
 
@@ -18,6 +19,7 @@ pub use direcciones::{Destino, permitida};
 pub use directorio::{Directorio, ErrorDirectorio, Ficha, leer_url};
 pub use iroh::EndpointId as Llave;
 pub use iroh::endpoint::{Connection, RecvStream, SendStream};
+pub use presencia::{Novedad, Presencia};
 pub use visor::{Credencial, Quien, SesionVisor};
 
 use iroh::{

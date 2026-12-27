@@ -34,8 +34,8 @@ use nucleo::{
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use recibir::Recepcion;
 use red::{
-    AjustesRed, Credencial, Destino, ErrorDirectorio, ErrorRed, Llave, Quien, Red, Rele, Vecino,
-    leer_url,
+    AjustesRed, Credencial, Destino, ErrorDirectorio, ErrorRed, Llave, Novedad, Presencia, Quien,
+    Red, Rele, Vecino, leer_url,
 };
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::{
@@ -43,7 +43,7 @@ use std::{
     error::Error,
     sync::{
         Arc, Mutex, MutexGuard, OnceLock,
-        atomic::{AtomicU32, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
     },
     time::Duration,
 };
@@ -139,6 +139,10 @@ pub struct Compartido {
     estados: Mutex<HashMap<NumeroEquipo, bool>>,
     /// Hay que volver a preguntar al directorio cuanto antes.
     preguntar: Notify,
+    /// Cambió la lista de «Tus equipos».
+    mirar: Notify,
+    /// Los cambios de estado llegan solos por la línea del directorio.
+    por_linea: AtomicBool,
     /// Cambió la dirección del directorio.
     registrar: Notify,
     /// Cambió algo de lo que se deja al inventario de la empresa.
@@ -474,6 +478,8 @@ fn abrir_app() -> Result<(), Fallo> {
         explorar: Notify::new(),
         estados: Mutex::default(),
         preguntar: Notify::new(),
+        mirar: Notify::new(),
+        por_linea: AtomicBool::new(false),
         registrar: Notify::new(),
         publicar: Notify::new(),
         ventana: ventana.as_weak(),
@@ -892,76 +898,70 @@ fn poner_direccion(compartido: &Compartido) {
 
 /// Registra el número en el directorio y lo mantiene en línea.
 async fn anunciar(compartido: &Compartido, red: &Red) {
-    let mut registrado = false;
+    let mut presencia = Presencia::default();
+    presencia.mirar(compartido.numeros());
     let mut cambios = 0;
     loop {
-        let numero = compartido.datos().numero();
-        let espera = match (red.directorio(), numero) {
-            (Some(directorio), Ok(numero)) => {
-                let resultado = if registrado {
-                    directorio.latido(numero).await
-                } else {
-                    directorio.registrar(numero).await
-                };
-                match resultado {
-                    Ok(()) => {
-                        compartido.estado_red(true, "Listo para recibir conexiones");
-                        (registrado, cambios) = (true, 0);
-                        LATIDO
-                    }
-                    Err(ErrorDirectorio::Desconocido) if registrado => {
-                        registrado = false;
-                        continue;
-                    }
-                    Err(ErrorDirectorio::Ocupado) if cambios < CAMBIOS => {
-                        // Tocó un número que ya tenía dueño: se elige otro.
-                        (registrado, cambios) = (false, cambios + 1);
-                        if let Ok(nuevo) = NumeroEquipo::aleatorio()
-                            && compartido.cambiar(|d| d.cambiar_numero(nuevo)).is_ok()
-                        {
-                            red.cambiar_numero(nuevo);
-                            let _ = compartido.ventana.upgrade_in_event_loop(move |v| {
-                                v.set_numero(nuevo.to_string().into());
-                            });
-                            let icono = abrir(&compartido.icono).as_ref().and_then(|i| i.upgrade());
-                            if let Some(icono) = icono {
-                                icono.texto(&compartido.rotulo());
-                            }
-                        }
-                        continue;
-                    }
-                    Err(error) => {
-                        compartido.estado_red(false, error.to_string());
-                        match error {
-                            ErrorDirectorio::Espera { segundos } => {
-                                Duration::from_secs(segundos.into())
-                            }
-                            _ => Duration::from_secs(30),
-                        }
-                    }
-                }
+        let (Some(directorio), Ok(numero)) = (red.directorio(), compartido.datos().numero()) else {
+            compartido.estado_red(
+                false,
+                "Para entrar por internet falta el directorio. Ponlo en Ajustes, en «Por internet».",
+            );
+            compartido.registrar.notified().await;
+            continue;
+        };
+        let novedad = tokio::select! {
+            novedad = presencia.siguiente(&directorio, numero) => novedad,
+            () = compartido.registrar.notified() => {
+                compartido.por_linea.store(false, Relaxed);
+                presencia.reiniciar();
+                cambios = 0;
+                continue;
             }
-            _ => {
-                compartido.estado_red(
-                    false,
-                    "Para entrar por internet falta el directorio. Ponlo en Ajustes, en «Por internet».",
-                );
-                Duration::from_secs(3600)
+            () = compartido.mirar.notified() => {
+                presencia.mirar(compartido.numeros());
+                continue;
             }
         };
-        tokio::select! {
-            () = tokio::time::sleep(espera) => {}
-            () = compartido.registrar.notified() => (registrado, cambios) = (false, 0),
+        compartido.por_linea.store(presencia.abierta(), Relaxed);
+        match novedad {
+            Novedad::Lista => {
+                compartido.estado_red(true, "Listo para recibir conexiones");
+                cambios = 0;
+            }
+            Novedad::Estados(estados) => {
+                abrir(&compartido.estados).extend(estados);
+                compartido.refrescar();
+            }
+            Novedad::Fallo(ErrorDirectorio::Ocupado) if cambios < CAMBIOS => {
+                // Tocó un número que ya tenía dueño: se elige otro.
+                cambios += 1;
+                if let Ok(nuevo) = NumeroEquipo::aleatorio()
+                    && compartido.cambiar(|d| d.cambiar_numero(nuevo)).is_ok()
+                {
+                    red.cambiar_numero(nuevo);
+                    let _ = compartido.ventana.upgrade_in_event_loop(move |v| {
+                        v.set_numero(nuevo.to_string().into());
+                    });
+                    let icono = abrir(&compartido.icono).as_ref().and_then(|i| i.upgrade());
+                    if let Some(icono) = icono {
+                        icono.texto(&compartido.rotulo());
+                    }
+                }
+                presencia.reiniciar();
+            }
+            Novedad::Fallo(error) => compartido.estado_red(false, error.to_string()),
         }
     }
 }
 
 /// Pregunta cada minuto qué equipos guardados están en línea, solo si la
-/// ventana está a la vista.
+/// ventana está a la vista y los cambios no llegan ya por la línea.
 async fn vigilar(compartido: &Compartido, red: &Red) {
     loop {
         let numeros = compartido.numeros();
-        if !numeros.is_empty()
+        if !compartido.por_linea.load(Relaxed)
+            && !numeros.is_empty()
             && compartido.a_la_vista().await
             && let Some(directorio) = red.directorio()
         {
@@ -979,7 +979,7 @@ async fn vigilar(compartido: &Compartido, red: &Red) {
         }
         tokio::select! {
             () = tokio::time::sleep(LATIDO) => {}
-            () = compartido.preguntar.notified() => {}
+            () = compartido.preguntar.notified() => compartido.mirar.notify_one(),
         }
     }
 }
