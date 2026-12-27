@@ -2,7 +2,7 @@
 
 App propia de escritorio remoto. Un solo programa para Windows que sirve para controlar otro PC y para ser controlado. Más adelante tendrá una app para Android.
 
-**Estado: fase 3 lista.** Ve y controla otro PC por internet con su número de 9 cifras. No hace falta tarjeta gráfica ni permiso de administrador. El avance está en [docs/avance.md](docs/avance.md).
+**Estado: archivos y portapapeles listos.** Ve y controla otro PC por internet con su número de 9 cifras, y copia archivos en los dos sentidos. No hace falta tarjeta gráfica ni permiso de administrador. El avance está en [docs/avance.md](docs/avance.md).
 
 ## Descargar
 1. Entra a [Releases](https://github.com/fabioalcas/mi-remoto/releases) con tu cuenta de GitHub (el repositorio es privado).

@@ -15,12 +15,20 @@ Dos columnas. La descripción completa está en `CLAUDE.md`, en «Interfaz».
 - Durante la sesión solo hay un botón en la barra de tareas: el de la pantalla remota. La ventana principal vuelve al terminar.
 - Acciones → «Entrar como administrador…» abre una ventana pequeña debajo de la barra: usuario, contraseña, Cancelar y **Entrar**. Los fallos se explican ahí mismo.
 
+## Ventana de archivos
+- Dos lados iguales: a la izquierda **este equipo**, a la derecha **el otro**. Cada uno con subir, la ruta (se puede escribir) y refrescar.
+- Se elige con clic, Ctrl y Mayús; doble clic abre una carpeta. Se copia con el botón de abajo («Enviar 2 →», «← Traer 1») o arrastrando al otro lado.
+- Debajo, las copias: barra, porcentaje, velocidad y lo que falta. «Cancelar» mientras va; «Ver qué faltó» si algo no se pudo.
+- Si ya hay algo con ese nombre pregunta una vez: Reemplazar, **Guardar los dos** o Cancelar.
+- Si se corta la conexión: un aviso y «Volver a conectar».
+- Se abre desde la barra de la sesión, desde «Archivos» junto a Conectar o desde la carpeta de cada tarjeta.
+
 ## Icono junto al reloj
 - Al pasar el ratón: «Mi Remoto» y el número. Un clic abre la app; clic derecho: «Abrir Mi Remoto» y «Salir».
 - Instalada, la X deja la app junto al reloj. Sin instalar, la cierra.
 
 ## Ajustes
-Acceso a este equipo (claves, aprobación, desatendido) y **Por internet**: directorio y relé, cada uno con su botón Guardar.
+Acceso a este equipo (claves, archivos, emparejados, aprobación, desatendido) y **Por internet**: directorio y relé, cada uno con su botón Guardar.
 
 ## Ventana de la clave
 Sale al conectar si el equipo no está emparejado: campo, casilla «Recordar este equipo», Cancelar y **Entrar**. Debajo, separado por una línea, «Pedir autorización».

@@ -4,7 +4,7 @@
 use crate::acceso::{Prueba, Reto};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION_PROTOCOLO: u8 = 9;
+pub const VERSION_PROTOCOLO: u8 = 10;
 pub const ALPN: &[u8] = b"miremoto/1";
 pub const ETIQUETA_CANAL: &[u8] = b"EXPORTER-miremoto-srp";
 pub const PUERTO: u16 = 47820;
@@ -28,10 +28,23 @@ pub enum Motivo {
     ClaveIncorrecta,
     Rechazada,
     Ocupado,
-    HayQueEsperar { segundos: u32 },
+    HayQueEsperar {
+        segundos: u32,
+    },
     MensajeInvalido,
     SinRegistro,
     SinVideo,
+    /// El dueño no permite copiar archivos.
+    ArchivosDesactivados,
+}
+
+/// A qué viene el visor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Para {
+    #[default]
+    Pantalla,
+    /// Solo copiar archivos, sin ver la pantalla.
+    Archivos,
 }
 
 impl Motivo {
@@ -47,6 +60,7 @@ impl Motivo {
             Self::MensajeInvalido => 6,
             Self::SinRegistro => 7,
             Self::SinVideo => 8,
+            Self::ArchivosDesactivados => 9,
         }
     }
 }
@@ -59,6 +73,7 @@ pub enum Negociacion {
         nombre_equipo: String,
         usuario: String,
         a_pub: Vec<u8>,
+        para: Para,
     },
     Retos([Reto; 3]),
     Pruebas([Prueba; 3]),
@@ -77,6 +92,7 @@ pub enum Negociacion {
         version: u8,
         nombre_equipo: String,
         usuario: String,
+        para: Para,
     },
 }
 

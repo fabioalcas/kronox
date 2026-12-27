@@ -89,7 +89,7 @@ La versión sin instalar no debe pedir permiso de administrador para el uso norm
 | 3 | Interfaz de dos columnas como la captura; instalador Siguiente-Siguiente, arranque con Windows, versión Soporte rápido; icono junto al reloj; modo administrador | Un usuario lo instala sin ayuda y Fabio abre algo con permisos de administrador en el otro PC |
 | 4 | Un solo `MiRemoto.exe` para dar soporte sin instalar y para instalar | Fabio lo instala con el botón y conserva su número |
 | 5 | Recordar la clave emparejando equipos; resolución automática del otro PC, que vuelve a la suya al terminar | Entra sin clave a un equipo emparejado y la resolución se ajusta sola |
-| 6 | Archivos y portapapeles en los dos sentidos, también desde el celular | Envía una foto del celular al PC y la recibe |
+| 6 | Archivos y portapapeles en los dos sentidos (Fabio la llama «fase 5»; lo del celular va con la app Android) | Copia un archivo y una carpeta de ida y vuelta, y sigue tras un corte |
 | 7 | Seguridad y empresa: código de 6 dígitos, registro de conexiones, relé propio, .msi, ficha del equipo, terminal, GLPI | Lista definida con Fabio al llegar |
 | 8 | App Android (Fabio la dejó para el final): modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos, resolución para celular | Fabio usa el Explorador del PC solo con el dedo |
 
@@ -112,6 +112,15 @@ Lo pidió Fabio el 2026-12-26: se baja un único `MiRemoto.exe`, y sirve para to
 - **Sin instalar:** la pantalla de soporte. Muestra el número y la contraseña temporal, solo deja entrar, nunca entra sin aviso y se cierra al terminar. Trae el botón «Instalar en este equipo».
 - **Durante una sesión** (lo pidió Fabio el 2026-12-27): en el PC controlado, Mi Remoto se minimiza solo al conectarse alguien, instalado o no. Queda la barra «Fulano está conectado».
 - **Instalado:** la app completa, con conectar a otros, «Tus equipos» y Ajustes. Conserva el número que tenía sin instalar.
+
+## Archivos y portapapeles (fase 6)
+
+Lo pidió Fabio el 2026-12-27. El detalle está en `docs/protocolo.md`, 7.4.
+
+- Ventana de dos lados: este equipo a la izquierda, el otro a la derecha. Junto a la pantalla remota o sin verla. Funciona sin instalar.
+- El dueño puede desactivar en Ajustes que se copien archivos. Se respeta siempre y corta lo que esté en marcha.
+- **Nunca a escondidas:** en una sesión sin aviso no hay archivos ni portapapeles, y una sesión solo de archivos muestra siempre la barra. Cada copia se anota en el registro antes de empezar; si no se puede, no se copia.
+- El equipo controlado no puede mirar ni tocar el disco de quien controla.
 
 ## Icono junto al reloj (fase 3)
 

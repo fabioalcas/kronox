@@ -12,7 +12,7 @@ mod visor;
 pub use anfitrion::{
     Decision, Entrada, Origen, Portero, SesionAnfitrion, Suceso, Visitante, camino,
 };
-pub use canal::{enviar, recibir};
+pub use canal::{admitir_pedidos, enviar, pedir, recibir};
 pub use direcciones::{Destino, permitida};
 pub use directorio::{Directorio, ErrorDirectorio, Ficha, leer_url};
 pub use iroh::EndpointId as Llave;
@@ -93,6 +93,9 @@ impl fmt::Display for ErrorRed {
                     return write!(f, "Demasiados intentos. Espera {segundos} segundos.");
                 }
                 Motivo::SinRegistro => "Ese equipo todavía no está preparado para recibir.",
+                Motivo::ArchivosDesactivados => {
+                    "El dueño de ese equipo no permite copiar archivos."
+                }
                 Motivo::SinVideo => "Ese equipo no pudo enviar su pantalla. Detalle:",
                 _ => "La conexión terminó.",
             },
@@ -102,6 +105,15 @@ impl fmt::Display for ErrorRed {
 }
 
 impl std::error::Error for ErrorRed {}
+
+/// ¿Se perdió la conexión sin que nadie la cerrara?
+pub fn se_perdio(conexion: &Connection) -> bool {
+    use iroh::endpoint::ConnectionError as E;
+    !matches!(
+        conexion.close_reason(),
+        None | Some(E::ApplicationClosed(_) | E::LocallyClosed)
+    )
+}
 
 /// Equipo visto en la red local.
 #[derive(Clone, Debug, PartialEq, Eq)]

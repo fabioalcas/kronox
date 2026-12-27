@@ -3,6 +3,8 @@
 #![deny(unsafe_code)]
 
 mod caudal;
+mod compartir;
+mod copias;
 mod datos;
 mod elevado;
 mod entrar;
@@ -11,6 +13,8 @@ mod motor;
 mod recibir;
 mod vecindario;
 
+use compartir::{Compartir, Lado};
+use copias::Panel;
 use datos::{Datos, Grupo};
 use entrar::{Boton, Botonera, Preferencias, Recuerdo};
 use equipo::{
@@ -22,7 +26,7 @@ use equipo::{
 use nucleo::{
     ClaveTemporal, NumeroEquipo,
     acceso::Verificador,
-    mensajes::{Accion, Calidad, Control, CualClave, Motivo, PUERTO, Secreto},
+    mensajes::{Accion, Calidad, Control, CualClave, Motivo, PUERTO, Para, Secreto},
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use recibir::Recepcion;
@@ -49,7 +53,7 @@ mod ventana {
 }
 use ventana::{
     AvisoEntrada, BarraControl, BarraSesion, Equipo, EquipoEmparejado, GrupoEquipos, VentanaAdmin,
-    VentanaClave, VentanaEquipo, VentanaPrincipal,
+    VentanaArchivos, VentanaClave, VentanaEquipo, VentanaPrincipal,
 };
 
 static SOPORTE: OnceLock<bool> = OnceLock::new();
@@ -395,6 +399,7 @@ fn abrir_app() -> Result<(), Fallo> {
     let ficha = VentanaEquipo::new()?;
     let controles = BarraControl::new()?;
     let admin = VentanaAdmin::new()?;
+    let carpetas = VentanaArchivos::new()?;
     let mut datos = Datos::cargar()?;
     if es_soporte() {
         // Aquí solo vale la temporal, y por tanto nunca se entra sin aviso.
@@ -418,6 +423,7 @@ fn abrir_app() -> Result<(), Fallo> {
     });
     let motor = Arc::new(Runtime::new()?);
     let red: Arc<OnceCell<Red>> = Arc::default();
+    let panel = Panel::nuevo(&carpetas, motor.handle().clone());
 
     mostrar_estado(&ventana, &compartido)?;
     unir_ventana(&ventana, &compartido);
@@ -428,7 +434,7 @@ fn abrir_app() -> Result<(), Fallo> {
         &ventana,
         &popup,
         &controles,
-        &admin,
+        (&admin, &carpetas, &panel),
         &compartido,
         &motor,
         &red,
@@ -453,7 +459,7 @@ fn abrir_app() -> Result<(), Fallo> {
     // `notify_waiters` no deja avisos guardados para la próxima sesión.
     barra.on_desconectar(move || desconectar.notify_waiters());
 
-    let icono = poner_icono(&compartido, &botonera);
+    let icono = poner_icono(&compartido, &botonera, &panel);
     motor.spawn(vivir(compartido, recepcion, red.clone()));
     // Instalada, la X la deja junto al reloj. Sin instalar, la cierra.
     let se_queda = icono.is_some() && administrador::instalada();
@@ -480,14 +486,18 @@ fn abrir_app() -> Result<(), Fallo> {
 }
 
 /// Icono junto al reloj. Si Windows no lo pone, la app sigue sin él.
-fn poner_icono(compartido: &Arc<Compartido>, botonera: &Arc<Botonera>) -> Option<Arc<Bandeja>> {
+fn poner_icono(
+    compartido: &Arc<Compartido>,
+    botonera: &Arc<Botonera>,
+    panel: &Arc<Panel>,
+) -> Option<Arc<Bandeja>> {
     if es_soporte() {
         return None;
     }
-    let (c, b) = (compartido.clone(), botonera.clone());
+    let (c, b, p) = (compartido.clone(), botonera.clone(), panel.clone());
     let icono = Bandeja::poner(compartido.rotulo(), move |toque| match toque {
         // Con una conexión en marcha, lo que se busca es esa ventana.
-        Toque::Abrir if b.pulsar(Boton::Traer) => {}
+        Toque::Abrir if b.pulsar(Boton::Traer) || p.traer() => {}
         Toque::Abrir => c.mostrar_ventana(),
         Toque::Salir => {
             let _ = slint::quit_event_loop();
@@ -716,6 +726,7 @@ fn mostrar_estado(ventana: &VentanaPrincipal, compartido: &Compartido) -> Result
     ventana.set_numero(datos.numero()?.to_string().into());
     ventana.set_hay_permanente(datos.hay_permanente);
     ventana.set_preguntar_siempre(datos.preguntar_siempre);
+    ventana.set_dejar_archivos(!datos.sin_archivos);
     ventana.set_rele(datos.rele.as_str().into());
     ventana.set_directorio(datos.directorio.as_str().into());
     Ok(())
@@ -802,6 +813,8 @@ fn unir_ajustes(ventana: &VentanaPrincipal, compartido: &Arc<Compartido>) {
     });
     let c = compartido.clone();
     ventana.on_elegir_preguntar_siempre(move |si| c.cambiar(|d| d.preguntar_siempre = si).is_ok());
+    let c = compartido.clone();
+    ventana.on_elegir_dejar_archivos(move |si| c.cambiar(|d| d.sin_archivos = !si).is_ok());
     let c = compartido.clone();
     ventana.on_olvidar_claves(move || {
         if c.cambiar(Datos::olvidar_claves).is_ok() {
@@ -1004,7 +1017,11 @@ struct Conector {
     admin: Weak<VentanaAdmin>,
     botonera: Arc<Botonera>,
     intento: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
+    panel: Arc<Panel>,
 }
+
+/// Veces que se intenta volver a conectar, cada cinco segundos.
+const VUELTAS: u32 = 24;
 
 /// Con qué se intenta entrar.
 enum Forma {
@@ -1028,12 +1045,13 @@ fn nombre_destino(destino: &Destino) -> String {
 
 impl Conector {
     /// Abre la ventana que pide la clave.
-    fn pedir_clave(&self, destino: &str, error: &str) {
+    fn pedir_clave(&self, destino: &str, error: &str, para: Para) {
         let (destino, error) = (destino.to_owned(), error.to_owned());
         let ventana = self.compartido.ventana.clone();
         let _ = self.popup.upgrade_in_event_loop(move |popup| {
             popup.set_destino(destino.into());
             popup.set_error(error.into());
+            popup.set_archivos(para == Para::Archivos);
             popup.set_clave(Default::default());
             let _ = popup.show();
             if let Some(ventana) = ventana.upgrade() {
@@ -1045,24 +1063,32 @@ impl Conector {
     }
 
     /// Entra como equipo emparejado, o pide la contraseña.
-    fn empezar(&self, destino: String) {
+    fn empezar(&self, destino: String, para: Para) {
         let forma = {
             let datos = self.compartido.datos();
             let llave = datos.llave_de(&destino).map(Forma::Emparejada);
             llave.or_else(|| datos.clave_de(&destino).map(Forma::Guardada))
         };
         match forma {
-            Some(forma) => self.lanzar(destino, forma),
-            None => self.pedir_clave(&destino, ""),
+            Some(forma) => self.lanzar(destino, forma, para),
+            None => self.pedir_clave(&destino, "", para),
         }
     }
 
-    fn lanzar(&self, destino: String, forma: Forma) {
+    fn lanzar(&self, destino: String, forma: Forma, para: Para) {
+        // Puede haber uno esperando para volver a conectar.
+        if let Some(antes) = abrir(&self.intento).take() {
+            antes.abort();
+        }
         let yo = self.clone();
         self.compartido.mensaje("Conectando…", true);
         let tarea = self.motor.spawn(async move {
-            let fin = match yo.conectar(&destino, &forma).await {
-                Ok(()) => "La conexión terminó.".into(),
+            let mut fin = yo.conectar(&destino, &forma, para).await;
+            if para == Para::Archivos && matches!(fin, Ok(true)) {
+                fin = yo.volver(&destino).await;
+            }
+            let fin = match fin {
+                Ok(_) => "La conexión terminó.".into(),
                 Err(Fin::Otro(texto)) => texto,
                 Err(Fin::Clave) => {
                     let error = match forma {
@@ -1077,7 +1103,7 @@ impl Conector {
                         }
                         _ => "La contraseña no es correcta.",
                     };
-                    yo.pedir_clave(&destino, error);
+                    yo.pedir_clave(&destino, error, para);
                     String::new()
                 }
             };
@@ -1086,11 +1112,37 @@ impl Conector {
         *abrir(&self.intento) = Some(tarea);
     }
 
+    /// Se cortó mientras se copiaban archivos. Con un equipo emparejado vuelve
+    /// solo durante un par de minutos; si no, espera a que la persona lo pida.
+    async fn volver(&self, destino: &str) -> Result<bool, Fin> {
+        let mut fin = Ok(true);
+        let mut faltan = VUELTAS;
+        while faltan > 0 && self.panel.pendiente().as_deref() == Some(destino) {
+            let Some(llave) = self.compartido.datos().llave_de(destino) else {
+                break;
+            };
+            self.compartido
+                .mensaje("Se cortó la conexión. Volviendo a conectar…", true);
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            fin = self
+                .conectar(destino, &Forma::Emparejada(llave), Para::Archivos)
+                .await;
+            faltan = match fin {
+                // Llegó a conectar y se cortó otra vez.
+                Ok(true) => VUELTAS,
+                Ok(false) | Err(Fin::Clave) => break,
+                Err(Fin::Otro(_)) => faltan - 1,
+            };
+        }
+        fin
+    }
+
     /// Entra y recuerda el equipo. Devuelve la sesión, su nombre y cómo empieza.
     async fn entrar(
         &self,
         texto: &str,
         forma: &Forma,
+        para: Para,
     ) -> Result<(red::SesionVisor, String, Preferencias), Fin> {
         let c = &self.compartido;
         let red = self
@@ -1103,6 +1155,7 @@ impl Conector {
         let quien = Quien {
             equipo: nombre_equipo(),
             usuario: std::env::var("USERNAME").unwrap_or_default(),
+            para,
         };
         let (credencial, aviso) = match forma {
             Forma::Escrita { clave, .. } | Forma::Guardada(clave) => {
@@ -1152,8 +1205,18 @@ impl Conector {
         Ok((sesion, nombre, inicio))
     }
 
-    async fn conectar(&self, texto: &str, forma: &Forma) -> Result<(), Fin> {
-        let (sesion, nombre, inicio) = self.entrar(texto, forma).await?;
+    /// Lleva una conexión de principio a fin. Dice si se perdió.
+    async fn conectar(&self, texto: &str, forma: &Forma, para: Para) -> Result<bool, Fin> {
+        let fin = self.sesion(texto, forma, para).await;
+        // Después de que vuelva la ventana principal, para quedar delante.
+        if self.panel.conectado() {
+            self.panel.desconectar(matches!(fin, Ok(true)));
+        }
+        fin
+    }
+
+    async fn sesion(&self, texto: &str, forma: &Forma, para: Para) -> Result<bool, Fin> {
+        let (sesion, nombre, inicio) = self.entrar(texto, forma, para).await?;
         self.compartido
             .mensaje(format!("Conectado a {nombre}."), true);
         // Durante la sesión solo queda a la vista la ventana del otro equipo.
@@ -1168,7 +1231,21 @@ impl Conector {
             });
             self.compartido.refrescar();
         };
-        entrar::mirar(
+        let conexion = sesion.conexion.clone();
+        let barra = self.barra.clone();
+        let compartir = Compartir::nuevo(conexion.clone(), Lado::Visor, move |texto| {
+            let _ = barra.upgrade_in_event_loop(move |b| b.set_aviso(texto.into()));
+        });
+        let solo = para == Para::Archivos;
+        self.panel.conectar(&conexion, texto, &nombre, solo);
+        if solo {
+            self.panel.mostrar();
+            let copiar =
+                entrar::solo_archivos(sesion, inicio.emparejar, &recordar, &self.panel.cerrar);
+            return Ok(copiar.await);
+        }
+        let _encendido = compartir.encender();
+        let mirar = entrar::mirar(
             sesion,
             &nombre,
             inicio,
@@ -1176,9 +1253,11 @@ impl Conector {
             &self.barra,
             &self.admin,
             &self.botonera,
-        )
-        .await
-        .map_err(Fin::Otro)
+        );
+        tokio::select! {
+            fin = mirar => fin.map_err(Fin::Otro),
+            () = compartir.atender() => Ok(false),
+        }
     }
 }
 
@@ -1210,7 +1289,7 @@ fn unir_conexion(
     ventana: &VentanaPrincipal,
     popup: &VentanaClave,
     barra: &BarraControl,
-    admin: &VentanaAdmin,
+    (admin, carpetas, panel): (&VentanaAdmin, &VentanaArchivos, &Arc<Panel>),
     compartido: &Arc<Compartido>,
     motor: &Arc<Runtime>,
     red: &Arc<OnceCell<Red>>,
@@ -1225,16 +1304,26 @@ fn unir_conexion(
         red: red.clone(),
         popup: popup.as_weak(),
         intento: Arc::default(),
+        panel: panel.clone(),
     };
     let c = conector.clone();
-    ventana.on_conectar(move |texto| match c.compartido.leer_destino(&texto) {
+    let ir = move |texto: &str, para| match c.compartido.leer_destino(texto) {
         Ok(destino) => {
             c.compartido.mensaje("", false);
-            c.empezar(destino);
+            c.empezar(destino, para);
         }
         Err(error) => c.compartido.mensaje(error, false),
+    };
+    let i = ir.clone();
+    ventana.on_conectar(move |texto| i(&texto, Para::Pantalla));
+    ventana.on_copiar_archivos(move |texto| ir(&texto, Para::Archivos));
+    let c = conector.clone();
+    carpetas.on_reconectar(move || {
+        if let Some(destino) = c.panel.pendiente() {
+            c.empezar(destino, Para::Archivos);
+        }
     });
-    unir_barra(barra, admin, &conector.botonera);
+    unir_barra(barra, admin, panel, &conector.botonera);
     let c = conector.clone();
     ventana.on_cancelar(move || {
         if let Some(tarea) = abrir(&c.intento).take() {
@@ -1242,16 +1331,20 @@ fn unir_conexion(
         }
         c.compartido.mensaje("", false);
     });
+    let para = |p: &Weak<VentanaClave>| match p.upgrade() {
+        Some(p) if p.get_archivos() => Para::Archivos,
+        _ => Para::Pantalla,
+    };
     let (c, p) = (conector.clone(), popup.as_weak());
     popup.on_entrar(move |destino, clave, recordar| {
         ocultar(&p);
         let clave = clave.trim().to_owned();
-        c.lanzar(destino.into(), Forma::Escrita { clave, recordar });
+        c.lanzar(destino.into(), Forma::Escrita { clave, recordar }, para(&p));
     });
     let (c, p) = (conector, popup.as_weak());
     popup.on_pedir_permiso(move |destino| {
         ocultar(&p);
-        c.lanzar(destino.into(), Forma::Permiso);
+        c.lanzar(destino.into(), Forma::Permiso, para(&p));
     });
     let p = popup.as_weak();
     popup.on_cancelar(move || ocultar(&p));
@@ -1297,7 +1390,12 @@ fn pedir_cuenta(barra: &BarraControl, admin: &VentanaAdmin) {
 }
 
 /// Botones de la barra de la sesión.
-fn unir_barra(barra: &BarraControl, admin: &VentanaAdmin, botonera: &Arc<Botonera>) {
+fn unir_barra(
+    barra: &BarraControl,
+    admin: &VentanaAdmin,
+    panel: &Arc<Panel>,
+    botonera: &Arc<Botonera>,
+) {
     unir_admin(barra, admin, botonera);
     let (b, v) = (botonera.clone(), barra.as_weak());
     barra.on_elegir_pantalla(move |cual| {
@@ -1333,7 +1431,12 @@ fn unir_barra(barra: &BarraControl, admin: &VentanaAdmin, botonera: &Arc<Botoner
             b.pulsar(Boton::Control(Control::Calidad(calidad)));
         }
     });
-    let (b, v, a) = (botonera.clone(), barra.as_weak(), admin.as_weak());
+    let (b, v, a, p) = (
+        botonera.clone(),
+        barra.as_weak(),
+        admin.as_weak(),
+        panel.clone(),
+    );
     barra.on_hacer(move |que| {
         let accion = |a| Boton::Control(Control::Hacer(a));
         b.pulsar(match que.as_str() {
@@ -1351,12 +1454,7 @@ fn unir_barra(barra: &BarraControl, admin: &VentanaAdmin, botonera: &Arc<Botoner
             "completa" => Boton::Completa,
             "plegar" => Boton::Plegar,
             "desconectar" => Boton::Desconectar,
-            "archivos" => {
-                if let Some(v) = v.upgrade() {
-                    v.set_aviso("Enviar archivos llegará en una próxima versión.".into());
-                }
-                return;
-            }
+            "archivos" => return p.mostrar(),
             _ => Boton::Volver,
         });
     });

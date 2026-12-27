@@ -20,6 +20,7 @@ pub enum Anotacion {
     CambiaDesatendido = 5,
     Administrador = 6,
     Emparejamiento = 7,
+    Archivos = 8,
 }
 
 /// Si falla, no debe empezar ninguna sesión.

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod acceso;
+pub mod archivos;
 mod clave;
 mod freno;
 pub mod mensajes;

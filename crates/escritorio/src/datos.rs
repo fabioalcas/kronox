@@ -5,7 +5,7 @@ use nucleo::{NumeroEquipo, acceso::Verificador, mensajes::Resolucion};
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fs, path::PathBuf};
 
-const VERSION: u8 = 5;
+const VERSION: u8 = 6;
 /// Los que guarda este equipo como mucho.
 const MAXIMO_EMPAREJADOS: usize = 100;
 
@@ -43,6 +43,9 @@ pub struct Datos {
     llaves: Vec<(String, String)>,
     /// Resolución elegida para cada equipo.
     resoluciones: Vec<(String, Resolucion)>,
+    /// El dueño no deja copiar archivos. Al revés, para que lo que falta en
+    /// datos viejos signifique «sí deja».
+    pub sin_archivos: bool,
 }
 
 /// Un equipo que puede entrar en este sin la clave.
@@ -129,6 +132,7 @@ impl From<DatosV2> for Datos {
             emparejados: vec![],
             llaves: vec![],
             resoluciones: vec![],
+            sin_archivos: false,
         }
     }
 }
@@ -191,8 +195,9 @@ impl Datos {
                 let claro = secreto::desproteger(&bytes)?;
                 match claro.split_first() {
                     Some((&VERSION, resto)) => Ok(postcard::from_bytes(resto)?),
-                    Some((&4, resto)) => Ok(postcard::from_bytes(&[resto, &[0; 3]].concat())?),
-                    Some((&3, resto)) => Ok(postcard::from_bytes(&[resto, &[0; 4]].concat())?),
+                    Some((&5, resto)) => Ok(postcard::from_bytes(&[resto, &[0; 1]].concat())?),
+                    Some((&4, resto)) => Ok(postcard::from_bytes(&[resto, &[0; 4]].concat())?),
+                    Some((&3, resto)) => Ok(postcard::from_bytes(&[resto, &[0; 5]].concat())?),
                     Some((&2, resto)) => Ok(postcard::from_bytes::<DatosV2>(resto)?.into()),
                     Some((&1, resto)) => {
                         Ok(DatosV2::from(postcard::from_bytes::<DatosV1>(resto)?).into())
@@ -217,6 +222,7 @@ impl Datos {
                     emparejados: vec![],
                     llaves: vec![],
                     resoluciones: vec![],
+                    sin_archivos: false,
                 };
                 nuevos.guardar()?;
                 Ok(nuevos)
@@ -434,10 +440,10 @@ mod tests {
     }
 
     #[test]
-    fn lee_los_datos_de_las_versiones_tres_y_cuatro() {
+    fn lee_los_datos_de_las_versiones_tres_a_cinco() {
         let bytes = postcard::to_stdvec(&datos()).unwrap();
-        // A la versión 4 le faltan los tres últimos campos; a la 3, cuatro.
-        for faltan in [3, 4] {
+        // A la versión 5 le falta el último campo; a la 4, cuatro; a la 3, cinco.
+        for faltan in [1, 4, 5] {
             let viejos = &bytes[..bytes.len() - faltan];
             let leidos: Datos = postcard::from_bytes(&[viejos, &vec![0; faltan]].concat()).unwrap();
             assert_eq!((leidos.numero, leidos.temporal), (123_456_789, None));

@@ -5,8 +5,9 @@ import { IconoAjustes, IconoRefrescar } from "iconos.slint";
 import { PantallaAjustes } from "ajustes.slint";
 import { AvisoEntrada, BarraSesion, VentanaClave, VentanaEquipo, VentanaFallo } from "avisos.slint";
 import { BarraControl, VentanaAdmin } from "sesion.slint";
+import { Copia, Fila, VentanaArchivos } from "archivos.slint";
 
-export { Equipo, EquipoEmparejado, GrupoEquipos, AvisoEntrada, BarraSesion, BarraControl, VentanaClave, VentanaEquipo, VentanaFallo, VentanaAdmin }
+export { Equipo, EquipoEmparejado, GrupoEquipos, AvisoEntrada, BarraSesion, BarraControl, VentanaClave, VentanaEquipo, VentanaFallo, VentanaAdmin, Copia, Fila, VentanaArchivos }
 
 enum Pantalla { principal, ajustes, acerca-de }
 
@@ -16,7 +17,7 @@ component Tarjetas inherits Rectangle {
     in property <bool> editables;
     callback elegir(Equipo);
     callback menu(Equipo, string);
-    callback archivos();
+    callback archivos(Equipo);
     property <int> columnas: max(2, floor(self.width / 320px));
     property <length> ancho: (self.width - (columnas - 1) * 16px) / columnas;
     height: ceil(equipos.length / columnas) * 124px - 16px;
@@ -29,7 +30,7 @@ component Tarjetas inherits Rectangle {
         editable: root.editables;
         clicked => { root.elegir(equipo); }
         menu(que) => { root.menu(equipo, que); }
-        archivos => { root.archivos(); }
+        archivos => { root.archivos(equipo); }
     }
 }
 
@@ -229,6 +230,7 @@ export component VentanaPrincipal inherits Window {
     in property <bool> ocupado;
     in property <bool> hay-permanente;
     in-out property <bool> preguntar-siempre;
+    in-out property <bool> dejar-archivos;
     in property <string> mensaje-admin;
     in property <[EquipoEmparejado]> emparejados;
     callback quitar-emparejado(string);
@@ -237,6 +239,7 @@ export component VentanaPrincipal inherits Window {
     pure callback copiar-direccion() -> bool;
     callback regenerar();
     callback conectar(string);
+    callback copiar-archivos(string);
     callback olvidar-claves() -> string;
     callback cancelar();
     callback menu-equipo(string, string);
@@ -247,6 +250,7 @@ export component VentanaPrincipal inherits Window {
     callback guardar-permanente(string) -> string;
     callback quitar-permanente() -> string;
     callback elegir-preguntar-siempre(bool) -> bool;
+    callback elegir-dejar-archivos(bool) -> bool;
     callback administrar(string);
 
     property <Pantalla> pantalla: Pantalla.principal;
@@ -257,8 +261,11 @@ export component VentanaPrincipal inherits Window {
             self.conectar(cual);
         }
     }
-    function archivos() {
-        self.mensaje = "Enviar archivos llegará en una próxima versión.";
+    function archivos(cual: string) {
+        self.destino = cual;
+        if (!self.ocupado) {
+            self.copiar-archivos(cual);
+        }
     }
 
     title: "Mi Remoto";
@@ -342,7 +349,7 @@ export component VentanaPrincipal inherits Window {
                         Boton {
                             height: 48px;
                             text: "Archivos";
-                            clicked => { root.archivos(); }
+                            clicked => { root.archivos(root.destino); }
                         }
                     }
                     if root.mensaje != "": Parrafo {
@@ -363,7 +370,7 @@ export component VentanaPrincipal inherits Window {
                             editables: true;
                             elegir(equipo) => { root.elegir(equipo.numero); }
                             menu(equipo, que) => { root.menu-equipo(equipo.numero, que); }
-                            archivos => { root.archivos(); }
+                            archivos(equipo) => { root.archivos(equipo.numero); }
                         }
                     }
                     if root.grupos.length == 0: Vacio { texto: "Aquí verás los equipos a los que te conectes."; }
@@ -400,6 +407,8 @@ export component VentanaPrincipal inherits Window {
         clave: root.clave;
         hay-permanente: root.hay-permanente;
         preguntar-siempre <=> root.preguntar-siempre;
+        dejar-archivos <=> root.dejar-archivos;
+        elegir-dejar-archivos(si) => { root.elegir-dejar-archivos(si) }
         rele: root.rele;
         directorio: root.directorio;
         guardar-rele(url) => { root.guardar-rele(url) }

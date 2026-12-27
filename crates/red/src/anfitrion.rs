@@ -12,7 +12,9 @@ use iroh::{
 use nucleo::{
     Freno,
     acceso::{Examen, Verificador},
-    mensajes::{CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, VERSION_PROTOCOLO, limpiar},
+    mensajes::{
+        CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, Para, VERSION_PROTOCOLO, limpiar,
+    },
 };
 use std::{
     fmt,
@@ -65,6 +67,7 @@ pub struct Visitante {
     pub usuario: String,
     pub origen: Origen,
     pub llave: EndpointId,
+    pub para: Para,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,18 +238,20 @@ async fn negociar<'t>(
         .await
         .map_err(|_| Motivo::MensajeInvalido)?
         .map_err(invalido)?;
-    let (version, nombre_equipo, usuario, a_pub) = match saludo {
+    let (version, nombre_equipo, usuario, para, a_pub) = match saludo {
         Negociacion::Saludo {
             version,
             nombre_equipo,
             usuario,
             a_pub,
-        } => (version, nombre_equipo, usuario, Some(a_pub)),
+            para,
+        } => (version, nombre_equipo, usuario, para, Some(a_pub)),
         Negociacion::PedirPermiso {
             version,
             nombre_equipo,
             usuario,
-        } => (version, nombre_equipo, usuario, None),
+            para,
+        } => (version, nombre_equipo, usuario, para, None),
         _ => return Err(Motivo::MensajeInvalido),
     };
     if version != VERSION_PROTOCOLO {
@@ -257,6 +262,7 @@ async fn negociar<'t>(
         usuario: limpiar(&usuario),
         origen,
         llave: conexion.remote_id(),
+        para,
     };
     let _negociando = turnos.negociar.try_lock().map_err(|_| Motivo::Ocupado)?;
     let turno = turnos.sesion.try_lock().map_err(|_| Motivo::Ocupado)?;

@@ -256,7 +256,40 @@ fn rotulos(lista: &[Tamano]) -> Vec<SharedString> {
     lista.iter().take(16).enumerate().map(nombre).collect()
 }
 
-/// Muestra la sesión hasta que alguien la cierre.
+/// Sesión solo para archivos, hasta que alguien la cierre. Dice si se perdió.
+pub async fn solo_archivos(
+    mut sesion: SesionVisor,
+    emparejar: bool,
+    recordar: &(dyn Fn(Recuerdo) + Sync),
+    cerrar: &tokio::sync::Notify,
+) -> bool {
+    if emparejar {
+        let _ = enviar(&mut sesion.control, &Control::Emparejar, MAXIMO_CONTROL).await;
+    }
+    let escuchar = async {
+        loop {
+            match recibir(&mut sesion.control_llega, MAXIMO_CONTROL).await {
+                Ok(Control::Emparejado(Some(Secreto(llave)))) => recordar(Recuerdo::Llave(llave)),
+                Ok(Control::Adios(_)) | Err(_) => return,
+                Ok(_) => {}
+            }
+        }
+    };
+    tokio::select! {
+        () = escuchar => {}
+        () = cerrar.notified() => {
+            let adios = Control::Adios(Motivo::Normal);
+            let _ = enviar(&mut sesion.control, &adios, MAXIMO_CONTROL).await;
+            let _ = sesion.control.finish();
+            let _ = tokio::time::timeout(Duration::from_secs(1), sesion.conexion.closed()).await;
+        }
+    }
+    let perdida = red::se_perdio(&sesion.conexion);
+    sesion.conexion.close(Motivo::Normal.codigo().into(), b"");
+    perdida
+}
+
+/// Muestra la sesión hasta que alguien la cierre. Dice si se perdió.
 pub async fn mirar(
     mut sesion: SesionVisor,
     nombre: &str,
@@ -265,7 +298,7 @@ pub async fn mirar(
     barra: &Weak<BarraControl>,
     admin: &Weak<VentanaAdmin>,
     botonera: &Botonera,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let (avisar, mut avisos) = mpsc::unbounded_channel();
     *abrir(&botonera.0) = Some(avisar.clone());
     let barra = Barra(barra, admin, botonera);
@@ -458,9 +491,10 @@ pub async fn mirar(
         () = mandar => (Motivo::Normal, String::new()),
         fin = &mut escuchar => fin,
     };
+    let perdida = red::se_perdio(&conexion);
     conexion.close(Motivo::Normal.codigo().into(), b"");
     match motivo {
-        Motivo::Normal => Ok(()),
+        Motivo::Normal => Ok(perdida),
         otro => Err(format!(
             "{} {}",
             ErrorRed::Rechazo(otro),

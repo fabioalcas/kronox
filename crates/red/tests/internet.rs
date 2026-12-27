@@ -73,6 +73,7 @@ async fn por_numero_y_por_rele() {
     let quien = Quien {
         equipo: "prueba".into(),
         usuario: "prueba".into(),
+        para: Default::default(),
     };
     let destino = Destino::Numero(numero);
     let entrar = async |llave| {

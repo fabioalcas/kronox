@@ -2,13 +2,14 @@
 
 Aquí se describe todo mensaje que viaja entre equipos **antes** de programarlo.
 
-Versión del protocolo: **9** (fase 5). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
+Versión del protocolo: **10** (archivos y portapapeles). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
 
 ## 1. Objetivos y límites
 - Ver y controlar otro Windows por internet, por la red local o por Tailscale.
 - Por internet intervienen dos servicios, y ninguno ve la pantalla ni la clave: el **directorio** (punto 3.1) y el **relé** (punto 3.2).
 - No se pide al router que abra puertos: la función `portmapper` de iroh no se incluye.
-- No viajan archivos, portapapeles, sonido, cámara ni micrófono.
+- No viajan sonido, cámara ni micrófono.
+- Archivos y portapapeles viajan solo como dice el punto 7.4, y nunca en una sesión sin aviso.
 
 ## 2. Identidad de los equipos
 - Cada equipo crea una llave Ed25519 de iroh la primera vez y la guarda protegida con DPAPI.
@@ -64,15 +65,16 @@ QUIC con TLS 1.3 por iroh, ALPN `miremoto/1`. Todo va cifrado de punta a punta.
 | --- | --- | --- | --- |
 | Control (bidireccional) | los dos | 10 | saludo, clave o permiso, aprobación, ratón, teclado, avisos |
 | Video (unidireccional) | anfitrión → visor | 0 | cuadros H.264 |
+| Archivos (bidireccional, uno por pedido) | lo abre cualquiera | -1 | archivos y portapapeles (7.4) |
 
 El video se abre solo después de `Resultado::Aceptado`. Así un clic nunca espera detrás de una imagen.
 
-**Formato:** largo (u32, primero el byte menor) y luego el mensaje en `postcard`. Máximos: 4 KiB antes de aceptar la sesión, 64 KiB en control y 8 MiB en video. Un mensaje más grande o que no se entienda cierra la conexión.
+**Formato:** largo (u32, primero el byte menor) y luego el mensaje en `postcard`. Máximos: 4 KiB antes de aceptar la sesión, 64 KiB en control, 1 MiB en archivos y 8 MiB en video. Un mensaje más grande o que no se entienda cierra la conexión.
 
 ## 5. Contraseña (SRP-6a)
 La clave nunca viaja. Grupo de 2048 bits de RFC 5054 y SHA-256, con la librería `srp`. La entrada de SRP no es la clave sino `Argon2id(clave, sal)` (19 MiB, 2 vueltas), para que un verificador robado cueste más de adivinar.
 
-1. Visor → `Saludo { version, nombre_equipo, usuario, a_pub }`
+1. Visor → `Saludo { version, nombre_equipo, usuario, a_pub, para }`. `para` es `Pantalla` o `Archivos` (7.4).
 2. Anfitrión → `Retos { retos: [{ sal, b_pub }; 3] }`: de la clave temporal, de la permanente y de la llave de emparejado de ese visor (5.1), siempre en ese orden. Si una no existe, su reto es falso.
 3. Visor → `Pruebas { pruebas: [{ m1, atadura }; 3] }`, las tres con lo mismo: la clave que escribió la persona o su llave de emparejado.
 4. Anfitrión → `ClaveCorrecta { cual, m2 }` o `Rechazo`. El visor comprueba `m2` antes de seguir.
@@ -105,7 +107,7 @@ Hay dos caminos: demostrar la clave (punto 5) o pedir permiso.
 | Preguntarme siempre | sí, 30 s | sí | el usuario |
 | Desatendido | no | no | un administrador, con UAC |
 
-**Sin clave**, el visor envía `PedirPermiso { version, nombre_equipo, usuario }` en lugar de `Saludo`. Siempre se pregunta a la persona (30 s) y siempre sale la barra, sin importar el modo.
+**Sin clave**, el visor envía `PedirPermiso { version, nombre_equipo, usuario, para }` en lugar de `Saludo`. Siempre se pregunta a la persona (30 s) y siempre sale la barra, sin importar el modo.
 
 - El permiso tiene su propio freno: del quinto rechazo seguido en adelante hay espera de 5, 10, 20… hasta 300 segundos. No afecta a quien trae la clave.
 - Sin clave no hay SRP, así que nada demuestra al anfitrión quién llama, ni al visor que el equipo es el correcto. El canal va cifrado, pero el nombre es solo declarado: la persona debe aceptar solo si espera esa conexión.
@@ -118,6 +120,7 @@ En los dos casos:
 - Emparejar ahorra la clave, no el permiso: en «Preguntarme siempre» se pregunta igual.
 - Si no se puede escribir en el registro de Windows, no se acepta ninguna conexión.
 - Una sola sesión a la vez.
+- Con `para: Archivos`, la barra sale **siempre**, también en desatendido, y si el dueño desactivó «copiar archivos» se rechaza.
 
 ## 7. Video
 `Cuadro { numero: u32, completo: bool, ancho: u16, alto: u16, datos }`, con H.264 en formato Annex B, sin cuadros B.
@@ -177,6 +180,44 @@ Cambia de verdad el monitor del anfitrión. No es lo mismo que `ElegirAltura`, q
 - Solo se usan modos que Windows dice que ese monitor admite, de 1024 × 720 en adelante, y se prueban antes de ponerlos.
 - **Siempre vuelve.** Al terminar la sesión, por lo que sea, el anfitrión repone la original; si Windows no lo permite en ese momento (pantalla bloqueada), insiste hasta lograrlo. El cambio es temporal y no se guarda en Windows: si el programa se cierra de golpe o el PC se reinicia, vuelve sola.
 
+### 7.4 Archivos y portapapeles
+Cada pedido abre un canal bidireccional propio, así que puede haber varios a la vez. Empieza con un `Pedido` y el otro lado contesta `Contesta`. Van después del video y del control.
+
+**Quién puede pedir qué.** Lo decide el lado que recibe el pedido:
+
+| Pedido | Lo atiende el anfitrión | Lo atiende el visor |
+| --- | --- | --- |
+| `Listar`, `Traer`, `Enviar` | sí | nunca: el anfitrión no puede mirar ni tocar el disco del visor |
+| `Texto` | sí | sí |
+| `Copiados`, `Detalle`, `Leer` | sí | sí, solo lo que la persona copió con Ctrl + C |
+
+- **Permiso del dueño:** con «copiar archivos» desactivado en Ajustes, el anfitrión contesta `Negado(Desactivado)` a todo menos `Texto`, y corta lo que esté en marcha.
+- **Sin aviso no hay nada:** en una sesión desatendida sin barra, el anfitrión contesta `Negado(SinAviso)` a todo y no manda su portapapeles.
+- **Registro:** cada copia se anota en el anfitrión antes de empezar (Id 8). Si no se puede, `Negado(SinRegistro)`.
+- Todo se hace con los permisos de la persona que usa ese PC, también en modo administrador.
+
+**Mirar carpetas**
+- `Listar { ruta }` → `Bien` y luego `Pagina { entradas: [{ nombre, ruta, carpeta, tamano, modificado }], ultima }` hasta la última. Con `ruta` vacía, los sitios de inicio: Escritorio, Documentos, Descargas, la carpeta personal y los discos. No salen los ocultos ni lo que está a medias.
+
+**Copiar**
+- `Traer { rutas }`: quien contesta es el emisor. `Enviar { carpeta, conservar }`: quien contesta es el receptor. Después de `Bien` los dos siguen igual en ambos casos.
+- Emisor → `Total { archivos, bytes }`, y por cada cosa `Ficha { n, ruta: [partes], carpeta, tamano, modificado }`, hasta 64 sin contestar. Lo que no puede leer: `Omitido { ruta, falla }`.
+- Receptor → por cada ficha: `Igual { n }` (ya está: mismo tamaño y misma fecha, con 2 segundos de margen), `Falta { n, desde, huella }` o `Fallo { n, falla }`.
+- Emisor → `Empieza { n, desde }`, varios `Datos { largo }` seguidos de esos bytes (hasta 256 KiB) y `Acaba { n, falla }`. Receptor → `Listo { n }` o `Fallo`.
+- Al terminar, `Fin` por los dos lados. Un archivo que falla no detiene a los demás.
+- **Seguir donde quedó:** lo recibido se guarda en `~….miremoto`, cuyo nombre sale del nombre, el tamaño y la fecha del original. Al volver, `desde` es lo que ya hay y `huella` su SHA-256. Si no coincide con el original, el emisor empieza de cero. El archivo toma su nombre solo cuando está completo. Quien cancela a propósito corta su canal con el código 1, y entonces lo que quedó a medias se borra; con cualquier otro corte se conserva.
+- **Si ya hay otro distinto con ese nombre:** `conservar` guarda el nuevo como «nombre (2)»; si no, lo reemplaza. Lo elige la persona.
+- **Nombres:** el receptor rechaza partes vacías, `.`, `..`, con `\ / : * ? " < > |` o caracteres de control, acabadas en punto o espacio, y los nombres reservados de Windows. Así nada se sale de la carpeta elegida. Los enlaces a otras carpetas no se siguen.
+
+**Portapapeles.** Solo en sesiones con pantalla. Al empezar, solo el visor manda lo que ya tenía copiado.
+- `Texto { turno, largo }` y sus bytes en UTF-8, hasta 4 MiB. Un `turno` más viejo que el último se ignora.
+- `Copiados { id, cuantos }`: hay archivos copiados. Hasta que se pega solo viaja cuántos son, que Windows lo pide para poder pegarlos. Como máximo 10 000; con más, hay que usar la ventana de archivos.
+- `Detalle { id }` → `Bien` y páginas `PaginaCopiados { fichas, ultima }`. Se pide al pegar.
+- `Leer { id, cual, desde }` → `Bien` y los bytes de ese archivo hasta el final. `cual` es el lugar en la lista: no se puede pedir una ruta.
+- No viaja lo que el programa de origen marcó como secreto para el historial de Windows (gestores de contraseñas).
+
+`Falla`: Desactivado, SinAviso, SinRegistro, SinPermiso, NoExiste, EnUso, SinEspacio, NombreInvalido, Enlace, Cambio (cambió mientras se copiaba), Otro.
+
 ## 8. Ratón y teclado
 Solo del visor al anfitrión, por control, y solo con la sesión aceptada.
 
@@ -191,7 +232,7 @@ Las teclas se aplican y se olvidan. No se guardan ni se registran.
 ## 9. Fin y errores
 - `FalloVideo { detalle }`, del anfitrión al visor, justo antes de `Adios` con motivo «sin video». `detalle` dice qué paso falló y el código de Windows, con la tarjeta y con el procesador. Como máximo 300 letras; el visor lo limpia antes de mostrarlo.
 - `Adios { motivo }` por cualquiera de los dos lados. Si no hay señal en 10 segundos, la sesión se cierra.
-- Códigos de cierre de QUIC: 0 normal, 1 versión distinta, 2 clave incorrecta, 3 rechazada, 4 ocupado, 5 hay que esperar, 6 mensaje inválido, 7 sin registro, 8 sin video (no se pudo sacar ni una imagen de la pantalla).
+- Códigos de cierre de QUIC: 0 normal, 1 versión distinta, 2 clave incorrecta, 3 rechazada, 4 ocupado, 5 hay que esperar, 6 mensaje inválido, 7 sin registro, 8 sin video (no se pudo sacar ni una imagen de la pantalla), 9 archivos desactivados por el dueño.
 - Al visor no se le dice cuál de las dos claves falló.
 
 ## 10. Registro
@@ -206,6 +247,7 @@ En el Visor de eventos de Windows, con el origen `MiRemoto`: en el registro gene
 | 5 | se activó o desactivó el acceso desatendido |
 | 6 | alguien pidió el modo administrador: quién, desde dónde, con qué cuenta y si se activó |
 | 7 | se emparejó un equipo o se quitó: quién, desde dónde y su llave pública |
+| 8 | se copian archivos: quién, desde dónde, en qué sentido y qué archivos o carpetas; y al terminar, cuántos. El texto del portapapeles no se anota |
 
 El inicio se escribe **antes** de enviar la primera imagen; si no se puede escribir, no hay sesión.
 
@@ -221,12 +263,13 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 - Se ve una pantalla cada vez.
 
 ## 12. Pendiente
-- Archivos y portapapeles (fase 6).
+- Nada por ahora.
 
 ## 13. Historial de cambios
 | Fecha | Cambio |
 | --- | --- |
 | 2026-12-26 | Esqueleto inicial |
+| 2026-12-27 | Versión 10: archivos, portapapeles y sesiones solo para archivos |
 | 2026-12-27 | Versión 9: `Tapado` lleva el nombre del programa |
 | 2026-12-27 | Versión 8 (no publicada): `Tapado` y `Hacer(Escritorio)` |
 | 2026-12-26 | Versión 7: emparejar equipos y resolución del anfitrión |

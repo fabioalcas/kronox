@@ -3,6 +3,8 @@ import { Boton, Campo, Casilla, Opcion, Parrafo } from "piezas.slint";
 
 // Pregunta a la persona frente al PC si deja entrar a alguien.
 export component AvisoEntrada inherits Window {
+    // Viene solo a copiar archivos.
+    in property <bool> archivos;
     in property <string> quien;
     in property <string> direccion;
     in-out property <int> quedan;
@@ -25,14 +27,14 @@ export component AvisoEntrada inherits Window {
         padding: 24px;
         spacing: 16px;
         Text {
-            text: root.quien + " quiere conectarse";
+            text: root.quien + (root.archivos ? " quiere copiar archivos" : " quiere conectarse");
             color: Tema.texto;
             font-size: 20px;
             font-weight: 600;
             wrap: word-wrap;
         }
         Parrafo {
-            text: "Verá tu pantalla y podrá usar tu ratón y tu teclado. Acepta solo si conoces a esta persona.";
+            text: (root.archivos ? "Podrá ver tus carpetas y copiar archivos en los dos sentidos. No verá tu pantalla." : "Verá tu pantalla, podrá usar tu ratón y tu teclado, y copiar archivos.") + " Acepta solo si conoces a esta persona.";
             color: Tema.texto;
         }
         Parrafo { text: "Viene de " + root.direccion + ". Se rechaza sola en " + root.quedan + " s."; }
@@ -111,6 +113,8 @@ export component VentanaFallo inherits Window {
 export component VentanaClave inherits Window {
     in property <string> destino;
     in property <string> error;
+    // Para copiar archivos, sin ver la pantalla.
+    in property <bool> archivos;
     in-out property <string> clave <=> campo.text;
     callback entrar(string, string, bool);
     callback pedir-permiso(string);
@@ -140,7 +144,7 @@ export component VentanaClave inherits Window {
             padding: 24px;
             spacing: 16px;
             Text {
-                text: "Conectar a " + root.destino;
+                text: (root.archivos ? "Archivos de " : "Conectar a ") + root.destino;
                 color: Tema.texto;
                 font-size: 20px;
                 font-weight: 600;

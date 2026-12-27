@@ -1,0 +1,543 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Tema } from "tema.slint";
+import { Boton, Parrafo, Pulsable, Tarjeta, Titulo } from "piezas.slint";
+import { IconoArchivo, IconoCarpeta, IconoRefrescar, IconoSubir } from "iconos.slint";
+
+export struct Fila {
+    nombre: string,
+    ruta: string,
+    carpeta: bool,
+    tamano: string,
+    fecha: string,
+    elegida: bool,
+}
+
+export struct Copia {
+    id: int,
+    titulo: string,
+    detalle: string,
+    // De 0 a 1.
+    avance: float,
+    // Se puede cancelar.
+    viva: bool,
+    // Hay una lista de lo que no se copió.
+    fallas: bool,
+}
+
+component BotonIcono inherits Pulsable {
+    width: 40px;
+    height: 40px;
+    background: self.encima ? Tema.encima : transparent;
+}
+
+// Carpetas de un equipo.
+component Lado inherits Rectangle {
+    in property <string> titulo;
+    in property <string> ruta;
+    in property <[Fila]> filas;
+    // En lugar de la lista: cargando, vacía o por qué no se pudo.
+    in property <string> nota;
+    in property <int> elegidas;
+    in property <bool> activo: true;
+    // Lo que se arrastra desde el otro lado está encima.
+    in property <bool> diana;
+    out property <int> actual: -1;
+    callback abrir(int);
+    callback subir();
+    callback ir(string);
+    callback refrescar();
+    // Lugar, Ctrl y Mayús.
+    callback elegir(int, bool, bool);
+    callback elegir-todo();
+    callback copiar();
+    // Dónde está el ratón, y si ya se soltó.
+    callback arrastrar(length, length, bool);
+    horizontal-stretch: 1;
+    // Los dos lados miden lo mismo, tengan lo que tengan.
+    preferred-width: 0px;
+
+    changed filas => { root.actual = -1; lista.content-y = 0; }
+    function ver(cual: int) {
+        root.actual = cual;
+        if (cual * 32px < -lista.content-y) {
+            lista.content-y = -cual * 32px;
+        } else if ((cual + 1) * 32px > lista.visible-height - lista.content-y) {
+            lista.content-y = lista.visible-height - (cual + 1) * 32px;
+        }
+    }
+
+    VerticalLayout {
+        spacing: 8px;
+        Titulo {
+            text: root.titulo;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            BotonIcono {
+                etiqueta: "Subir a la carpeta anterior, " + root.titulo;
+                clicked => { root.subir(); }
+                IconoSubir { }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 40px;
+                background: Tema.tarjeta;
+                border-radius: Tema.radio;
+                border-width: camino.has-focus ? 2px : 1px;
+                border-color: camino.has-focus ? Tema.acento : Tema.borde-campo;
+                clip: true;
+                camino := TextInput {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    height: 100%;
+                    vertical-alignment: center;
+                    single-line: true;
+                    text: root.ruta;
+                    color: Tema.texto;
+                    selection-background-color: Tema.acento;
+                    selection-foreground-color: Tema.sobre-acento;
+                    font-size: 14px;
+                    accessible-role: text-input;
+                    accessible-label: "Carpeta de " + root.titulo;
+                    accepted => { root.ir(self.text); }
+                }
+                if camino.text == "" && !camino.has-focus: Text {
+                    x: 12px;
+                    text: "Inicio";
+                    color: Tema.texto-suave;
+                    font-size: 14px;
+                }
+            }
+            BotonIcono {
+                etiqueta: "Refrescar " + root.titulo;
+                clicked => { root.refrescar(); }
+                IconoRefrescar { }
+            }
+        }
+        // Si no, el campo dejaría de seguir a la carpeta después de escribir.
+        property <string> seguida: root.ruta;
+        changed seguida => { camino.text = self.seguida; }
+        Tarjeta {
+            vertical-stretch: 1;
+            border-width: root.diana || foco.has-focus ? 2px : 1px;
+            border-color: root.diana || foco.has-focus ? Tema.acento : Tema.borde;
+            foco := FocusScope {
+                accessible-role: list;
+                accessible-label: "Archivos de " + root.titulo;
+                key-pressed(evento) => {
+                    if (evento.text == Key.Return && root.actual >= 0) {
+                        root.abrir(root.actual);
+                    } else if (evento.text == Key.Backspace) {
+                        root.subir();
+                    } else if (evento.text == Key.UpArrow && root.actual > 0) {
+                        root.ver(root.actual - 1);
+                        root.elegir(root.actual, false, evento.modifiers.shift);
+                    } else if (evento.text == Key.DownArrow && root.actual + 1 < root.filas.length) {
+                        root.ver(root.actual + 1);
+                        root.elegir(root.actual, false, evento.modifiers.shift);
+                    } else if (evento.text == Key.Space && root.actual >= 0) {
+                        root.elegir(root.actual, true, false);
+                    } else if (evento.modifiers.control && evento.text == "a") {
+                        root.elegir-todo();
+                    } else {
+                        return reject;
+                    }
+                    return accept;
+                }
+                lista := ListView {
+                    x: 2px;
+                    y: 2px;
+                    width: parent.width - 4px;
+                    height: parent.height - 4px;
+                    mouse-drag-pan-enabled: false;
+                    for fila[i] in root.filas: Rectangle {
+                        height: 32px;
+                        background: fila.elegida ? Tema.acento : toque.has-hover ? Tema.encima : transparent;
+                        border-width: foco.has-focus && root.actual == i ? 1px : 0px;
+                        border-color: Tema.texto;
+                        accessible-role: list-item;
+                        accessible-label: fila.nombre + (fila.carpeta ? ", carpeta" : ", " + fila.tamano);
+                        accessible-item-selectable: true;
+                        accessible-item-selected: fila.elegida;
+                        accessible-action-default => { root.abrir(i); }
+                        property <color> letra: fila.elegida ? Tema.sobre-acento : Tema.texto;
+                        property <color> suave: fila.elegida ? Tema.sobre-acento : Tema.texto-suave;
+                        toque := TouchArea {
+                            property <bool> va;
+                            property <bool> pendiente;
+                            pointer-event(evento) => {
+                                if (evento.button != PointerEventButton.left && evento.kind != PointerEventKind.move) {
+                                    return;
+                                }
+                                if (evento.kind == PointerEventKind.down) {
+                                    foco.focus();
+                                    root.actual = i;
+                                    self.va = false;
+                                    // Con varias elegidas, pulsar una puede ser para arrastrarlas todas.
+                                    self.pendiente = fila.elegida && !evento.modifiers.control && !evento.modifiers.shift;
+                                    if (!self.pendiente) {
+                                        root.elegir(i, evento.modifiers.control, evento.modifiers.shift);
+                                    }
+                                } else if (evento.kind == PointerEventKind.move && self.pressed) {
+                                    if (abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y) > 8px) {
+                                        self.va = true;
+                                    }
+                                    if (self.va) {
+                                        root.arrastrar(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, false);
+                                    }
+                                } else if (evento.kind == PointerEventKind.up || evento.kind == PointerEventKind.cancel) {
+                                    if (self.va) {
+                                        self.va = false;
+                                        root.arrastrar(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, evento.kind == PointerEventKind.up);
+                                    } else if (self.pendiente) {
+                                        root.elegir(i, false, false);
+                                    }
+                                    self.pendiente = false;
+                                }
+                            }
+                            double-clicked => { root.abrir(i); }
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 16px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                if fila.carpeta: IconoCarpeta { stroke: letra; }
+                                if !fila.carpeta: IconoArchivo { stroke: suave; }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                text: fila.nombre;
+                                color: letra;
+                                font-size: 14px;
+                                overflow: elide;
+                            }
+                            Text {
+                                width: 72px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                text: fila.tamano;
+                                color: suave;
+                                font-size: 14px;
+                            }
+                            Text {
+                                width: 80px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                text: fila.fecha;
+                                color: suave;
+                                font-size: 14px;
+                            }
+                        }
+                    }
+                }
+            }
+            if root.nota != "": Parrafo {
+                width: parent.width - 48px;
+                horizontal-alignment: center;
+                text: root.nota;
+                accessible-role: text;
+            }
+        }
+        Boton {
+            principal: root.elegidas > 0 && root.activo;
+            opacity: root.elegidas > 0 && root.activo ? 1 : 0.6;
+            text: root.elegidas == 0 ? "Elige qué copiar" : root.copiar-texto;
+            clicked => { if (root.elegidas > 0 && root.activo) { root.copiar(); } }
+        }
+    }
+    in property <string> copiar-texto;
+}
+
+component FilaCopia inherits Rectangle {
+    in property <Copia> copia;
+    callback cancelar();
+    callback ver-fallas();
+    height: 64px;
+    HorizontalLayout {
+        padding: 8px;
+        padding-left: 16px;
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+            Text {
+                text: root.copia.titulo;
+                color: Tema.texto;
+                font-size: 14px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Rectangle {
+                height: 4px;
+                border-radius: 2px;
+                background: Tema.borde;
+                accessible-role: progress-indicator;
+                accessible-label: root.copia.titulo;
+                accessible-value: round(root.copia.avance * 100);
+                accessible-value-maximum: 100;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(root.copia.avance, 0, 1);
+                    border-radius: 2px;
+                    background: Tema.acento;
+                }
+            }
+            Text {
+                text: root.copia.detalle;
+                color: Tema.texto-suave;
+                font-size: 14px;
+                overflow: elide;
+                accessible-role: text;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 8px;
+                if root.copia.fallas: Boton {
+                    text: "Ver qué faltó";
+                    clicked => { root.ver-fallas(); }
+                }
+                Boton {
+                    text: root.copia.viva ? "Cancelar" : "Quitar";
+                    etiqueta: self.text + " " + root.copia.titulo;
+                    clicked => { root.cancelar(); }
+                }
+            }
+        }
+    }
+}
+
+export component VentanaArchivos inherits Window {
+    in property <string> equipo;
+    in property <bool> conectado;
+    in property <[Fila]> filas-aqui;
+    in property <[Fila]> filas-alla;
+    in property <string> ruta-aqui;
+    in property <string> ruta-alla;
+    in property <string> nota-aqui;
+    in property <string> nota-alla;
+    in property <int> elegidas-aqui;
+    in property <int> elegidas-alla;
+    in property <[Copia]> copias;
+    in property <bool> copiando;
+    in-out property <string> aviso;
+    // Ya hay cosas con el mismo nombre en el destino.
+    in-out property <bool> pregunta;
+    in-out property <string> fallas;
+    // El primer dato es el lado: 0 este equipo, 1 el otro.
+    callback abrir(int, int);
+    callback subir(int);
+    callback ir(int, string);
+    callback refrescar(int);
+    callback elegir(int, int, bool, bool);
+    callback elegir-todo(int);
+    callback copiar(int);
+    // reemplazar, conservar o nada.
+    callback responder(string);
+    callback cancelar-copia(int);
+    callback ver-fallas(int);
+    callback reconectar();
+    callback latir();
+    property <int> arrastra: -1;
+    property <length> raton-x;
+    property <length> raton-y;
+    function arrastrar(lado: int, x: length, y: length, suelto: bool) {
+        root.raton-x = x;
+        root.raton-y = y;
+        root.arrastra = lado;
+        if (suelto) {
+            if (root.sobre(1 - lado)) {
+                root.copiar(lado);
+            }
+            root.arrastra = -1;
+        }
+    }
+    pure function sobre(lado: int) -> bool {
+        if (lado == 0) {
+            return root.raton-x > aqui.absolute-position.x && root.raton-x < aqui.absolute-position.x + aqui.width && root.raton-y > aqui.absolute-position.y && root.raton-y < aqui.absolute-position.y + aqui.height;
+        }
+        return root.raton-x > alla.absolute-position.x && root.raton-x < alla.absolute-position.x + alla.width && root.raton-y > alla.absolute-position.y && root.raton-y < alla.absolute-position.y + alla.height;
+    }
+
+    title: "Mi Remoto: archivos de " + equipo;
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    default-font-size: 14px;
+    preferred-width: 1040px;
+    preferred-height: 680px;
+    min-width: 800px;
+    min-height: 480px;
+
+    Timer {
+        interval: 400ms;
+        running: root.copiando;
+        triggered => { root.latir(); }
+    }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 16px;
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 16px;
+            aqui := Lado {
+                titulo: "Este equipo";
+                ruta: root.ruta-aqui;
+                filas: root.filas-aqui;
+                nota: root.nota-aqui;
+                elegidas: root.elegidas-aqui;
+                activo: root.conectado;
+                copiar-texto: "Enviar " + self.elegidas + " →";
+                diana: root.arrastra == 1 && root.sobre(0);
+                abrir(i) => { root.abrir(0, i); }
+                subir => { root.subir(0); }
+                ir(r) => { root.ir(0, r); }
+                refrescar => { root.refrescar(0); }
+                elegir(i, c, m) => { root.elegir(0, i, c, m); }
+                elegir-todo => { root.elegir-todo(0); }
+                copiar => { root.copiar(0); }
+                arrastrar(x, y, s) => { root.arrastrar(0, x, y, s); }
+            }
+            alla := Lado {
+                titulo: root.equipo;
+                ruta: root.ruta-alla;
+                filas: root.filas-alla;
+                nota: root.nota-alla;
+                elegidas: root.elegidas-alla;
+                activo: root.conectado;
+                copiar-texto: "← Traer " + self.elegidas;
+                diana: root.arrastra == 0 && root.sobre(1);
+                abrir(i) => { root.abrir(1, i); }
+                subir => { root.subir(1); }
+                ir(r) => { root.ir(1, r); }
+                refrescar => { root.refrescar(1); }
+                elegir(i, c, m) => { root.elegir(1, i, c, m); }
+                elegir-todo => { root.elegir-todo(1); }
+                copiar => { root.copiar(1); }
+                arrastrar(x, y, s) => { root.arrastrar(1, x, y, s); }
+            }
+        }
+        if root.pregunta: Tarjeta {
+            HorizontalLayout {
+                padding: 8px;
+                padding-left: 16px;
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    text: "En el destino ya hay algo con ese nombre. Lo que esté igual no se repite. ¿Y lo que sea distinto?";
+                    color: Tema.texto;
+                    accessible-role: text;
+                }
+                Boton {
+                    text: "Reemplazar";
+                    clicked => { root.responder("reemplazar"); }
+                }
+                Boton {
+                    principal: true;
+                    text: "Guardar los dos";
+                    clicked => { root.responder("conservar"); }
+                }
+                Boton {
+                    text: "Cancelar";
+                    clicked => { root.responder(""); }
+                }
+            }
+        }
+        if root.aviso != "" || !root.conectado: HorizontalLayout {
+            spacing: 16px;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                text: root.aviso;
+                color: Tema.texto;
+                accessible-role: text;
+            }
+            if !root.conectado: Boton {
+                principal: true;
+                text: "Volver a conectar";
+                clicked => { root.reconectar(); }
+            }
+        }
+        if root.copias.length > 0: Tarjeta {
+            height: min(root.copias.length, 3) * 64px + 2px;
+            ScrollView {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                VerticalLayout {
+                    alignment: start;
+                    for copia in root.copias: FilaCopia {
+                        copia: copia;
+                        cancelar => { root.cancelar-copia(copia.id); }
+                        ver-fallas => { root.ver-fallas(copia.id); }
+                    }
+                }
+            }
+        }
+    }
+    if root.arrastra >= 0: Rectangle {
+        x: root.raton-x + 12px;
+        y: root.raton-y + 12px;
+        width: etiqueta.preferred-width + 24px;
+        height: 32px;
+        border-radius: Tema.radio;
+        background: Tema.acento;
+        etiqueta := Text {
+            text: root.arrastra == 0 ? "Enviar " + root.elegidas-aqui : "Traer " + root.elegidas-alla;
+            color: Tema.sobre-acento;
+            font-weight: 600;
+        }
+    }
+    if root.fallas != "": Rectangle {
+        background: Tema.fondo;
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(evento) => {
+                if (evento.text == Key.Escape) {
+                    root.fallas = "";
+                    return accept;
+                }
+                return reject;
+            }
+            VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+                Titulo { text: "Esto no se copió"; }
+                Tarjeta {
+                    vertical-stretch: 1;
+                    ScrollView {
+                        content-width: self.visible-width;
+                        content-height: texto.preferred-height + 32px;
+                        texto := Text {
+                            x: 16px;
+                            y: 16px;
+                            width: parent.width - 32px;
+                            text: root.fallas;
+                            color: Tema.texto;
+                            wrap: word-wrap;
+                            accessible-role: text;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    Boton {
+                        principal: true;
+                        text: "Cerrar";
+                        clicked => { root.fallas = ""; }
+                    }
+                }
+            }
+        }
+    }
+}

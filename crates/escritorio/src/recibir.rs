@@ -3,6 +3,7 @@
 use crate::{
     Compartido,
     caudal::SIN_CONFIRMAR,
+    compartir::{Compartir, Lado},
     datos::{self, Emparejado},
     elevado::{self, Ayudante},
     motor::{self, Puertas},
@@ -16,8 +17,8 @@ use equipo::{
 use nucleo::{
     acceso::Verificador,
     mensajes::{
-        Control, Cuadro, CualClave, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Secreto,
-        Tamano,
+        Control, Cuadro, CualClave, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Para,
+        Secreto, Tamano,
     },
 };
 use red::{Decision, Entrada, Portero, SesionAnfitrion, Suceso, Visitante, enviar, recibir};
@@ -89,8 +90,10 @@ impl Recepcion {
         }
         let _pregunta = Pregunta(self);
         let (nombre, direccion) = (quien(visitante), visitante.origen.to_string());
+        let archivos = visitante.para == Para::Archivos;
         let mostrado = self.aviso.upgrade_in_event_loop(move |aviso| {
             aviso.set_quien(nombre.into());
+            aviso.set_archivos(archivos);
             aviso.set_direccion(direccion.into());
             aviso.set_quedan(PLAZO.as_secs() as i32);
             let _ = aviso.show();
@@ -118,6 +121,10 @@ impl Portero for Recepcion {
     }
 
     async fn decidir(&self, visitante: &Visitante, entrada: Entrada) -> Decision {
+        let archivos = visitante.para == Para::Archivos;
+        if archivos && self.compartido.datos().sin_archivos {
+            return Decision::Rechazar(Motivo::ArchivosDesactivados);
+        }
         // El emparejado tuvo que entrar antes con la permanente.
         let desatendido = matches!(
             entrada,
@@ -135,19 +142,22 @@ impl Portero for Recepcion {
             Entrada::Clave(CualClave::Emparejada) => "Entró con: equipo emparejado, sin clave",
             Entrada::Permiso => "Entró con: autorización de la persona, sin clave",
         };
+        // No se copian archivos a escondidas: ahí la barra sale siempre.
+        let con_aviso = !desatendido || archivos;
+        let que = if archivos {
+            "Empieza una sesión solo para copiar archivos."
+        } else {
+            "Empieza una sesión."
+        };
         // Sin anotación no hay sesión.
-        let texto = format!(
-            "Empieza una sesión.\n{}\n{como}\n{}",
-            ficha(visitante),
-            modo(!desatendido)
-        );
+        let texto = format!("{que}\n{}\n{como}\n{}", ficha(visitante), modo(con_aviso));
         if registro::anotar(Anotacion::Empieza, &texto).is_err() {
             return Decision::Rechazar(Motivo::SinRegistro);
         }
         if entrada == Entrada::Clave(CualClave::Emparejada) {
             self.compartido.vino(visitante.llave.as_bytes());
         }
-        self.con_aviso.store(!desatendido, Relaxed);
+        self.con_aviso.store(con_aviso, Relaxed);
         let (ancho, alto) = equipo::pantalla();
         Decision::Aceptar { ancho, alto }
     }
@@ -159,10 +169,16 @@ impl Portero for Recepcion {
         if con_aviso {
             self.poner_barra(&visitante, false);
         }
-        if con_aviso {
+        let archivos = visitante.para == Para::Archivos;
+        if con_aviso && !archivos {
             self.compartido.minimizar();
         }
-        let (motivo, fallo, camino) = self.atender(sesion, con_aviso).await;
+        let Final {
+            motivo,
+            fallo,
+            camino,
+            a_medias,
+        } = self.atender(sesion, con_aviso).await;
         // Pase lo que pase, la pantalla queda como estaba.
         let _ = tokio::task::spawn_blocking(resolucion::volver).await;
         if con_aviso {
@@ -182,8 +198,9 @@ impl Portero for Recepcion {
                 fallo.map_or_else(String::new, |f| format!("\nSin video: {f}"))
             ),
         );
-        // Soporte rápido sirve para una sola ayuda: termina y se cierra.
-        if crate::es_soporte() {
+        // Soporte rápido sirve para una sola ayuda: termina y se cierra. Si se
+        // cortó a mitad de una copia, espera a que vuelvan a seguirla.
+        if crate::es_soporte() && !a_medias {
             let _ = slint::quit_event_loop();
         }
         motivo
@@ -229,6 +246,16 @@ async fn ajustar_pantalla(
         }
     }
     std::future::pending().await
+}
+
+/// Cómo terminó una sesión.
+struct Final {
+    motivo: Motivo,
+    /// Por qué no hubo video, si fue eso.
+    fallo: Option<String>,
+    camino: String,
+    /// Se perdió la conexión y se estaban copiando archivos.
+    a_medias: bool,
 }
 
 const MUY_BREVE: &str = "muy breve para saberlo";
@@ -315,11 +342,13 @@ impl Recepcion {
 
     fn poner_barra(&self, visitante: &Visitante, administrador: bool) {
         let como = if administrador {
-            " como administrador"
+            "está conectado como administrador"
+        } else if visitante.para == Para::Archivos {
+            "está copiando archivos"
         } else {
-            ""
+            "está conectado"
         };
-        let texto = format!("{} está conectado{como}", quien(visitante));
+        let texto = format!("{} {como}", quien(visitante));
         let _ = self.barra.upgrade_in_event_loop(move |barra| {
             barra.set_texto(texto.into());
             let _ = barra.show();
@@ -330,17 +359,22 @@ impl Recepcion {
         });
     }
 
-    /// Lleva la sesión hasta el final. Devuelve el motivo, por qué no hubo
-    /// video, si fue eso, y el camino.
-    async fn atender(
-        &self,
-        mut sesion: SesionAnfitrion,
-        con_aviso: bool,
-    ) -> (Motivo, Option<String>, String) {
+    /// Lleva la sesión hasta el final.
+    async fn atender(&self, mut sesion: SesionAnfitrion, con_aviso: bool) -> Final {
         let visitante = sesion.visitante.clone();
-        let Ok(mut canal) = sesion.conexion.open_uni().await else {
-            return (Motivo::Normal, None, String::new());
-        };
+        // Para copiar archivos no se captura la pantalla ni se tocan el ratón,
+        // la resolución o el portapapeles.
+        let pantalla = visitante.para == Para::Pantalla;
+        let compartir = Compartir::nuevo(
+            sesion.conexion.clone(),
+            Lado::Anfitrion {
+                compartido: self.compartido.clone(),
+                ficha: ficha(&visitante),
+                con_aviso,
+            },
+            |_| {},
+        );
+        let _encendido = pantalla.then(|| compartir.encender());
         // Lo corto pasa antes que el video.
         let _ = sesion.control.set_priority(1);
         let (respuestas, mut contestan) = mpsc::unbounded_channel();
@@ -348,12 +382,25 @@ impl Recepcion {
         let (entregar, mut llegan) = mpsc::unbounded_channel();
         let responder = respuestas.clone();
         let (a_pantalla, para_pantalla) = mpsc::unbounded_channel();
-        let ajustar = ajustar_pantalla(para_pantalla, respuestas.clone());
+        let ajustar_a = respuestas.clone();
+        let ajustar = async {
+            if !pantalla {
+                std::future::pending::<()>().await;
+            }
+            ajustar_pantalla(para_pantalla, ajustar_a).await;
+        };
         // Solo quien demostró la clave permanente, y nunca sin instalar.
         let mut puede_emparejar =
             sesion.entrada == Entrada::Clave(CualClave::Permanente) && !crate::es_soporte();
 
+        let conexion = sesion.conexion.clone();
         let mandar = async {
+            if !pantalla {
+                std::future::pending::<()>().await;
+            }
+            let Ok(mut canal) = conexion.open_uni().await else {
+                return;
+            };
             while let Some(cuadro) = salen.recv().await {
                 if enviar(&mut canal, &cuadro, MAXIMO_VIDEO).await.is_err() {
                     return;
@@ -401,7 +448,13 @@ impl Recepcion {
             respuestas,
             cuadros,
         };
-        let conexion = sesion.conexion.clone();
+        let dirigir = async {
+            if !pantalla {
+                std::future::pending::<()>().await;
+            }
+            self.dirigir(&visitante, con_aviso, &mut llegan, salidas)
+                .await
+        };
         let mut camino = String::from(MUY_BREVE);
         let fallo = tokio::select! {
             () = seguir_camino(&conexion, &mut camino) => None,
@@ -410,8 +463,11 @@ impl Recepcion {
             () = mandar => None,
             () = escuchar => None,
             () = self.desconectar.notified() => None,
-            fallo = self.dirigir(&visitante, con_aviso, &mut llegan, salidas) => fallo,
+            () = compartir.atender() => None,
+            fallo = dirigir => fallo,
         };
+        let hubo_copias = !pantalla || compartir.hubo_copias.load(Relaxed);
+        let a_medias = hubo_copias && red::se_perdio(&conexion);
         let motivo = match fallo {
             Some(_) => Motivo::SinVideo,
             None => Motivo::Normal,
@@ -429,7 +485,12 @@ impl Recepcion {
             } => {}
             () = tokio::time::sleep(Duration::from_secs(1)) => {}
         }
-        (motivo, fallo, camino)
+        Final {
+            motivo,
+            fallo,
+            camino,
+            a_medias,
+        }
     }
 
     /// Reparte las órdenes y cambia entre el motor propio y el ayudante. Al

@@ -13,7 +13,7 @@ use nucleo::{
     NumeroEquipo,
     acceso::Aspirante,
     mensajes::{
-        ALPN, CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, PUERTO, VERSION_PROTOCOLO,
+        ALPN, CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, PUERTO, Para, VERSION_PROTOCOLO,
     },
 };
 use std::{net::IpAddr, time::Duration};
@@ -26,6 +26,7 @@ const PLAZO: Duration = Duration::from_secs(15);
 pub struct Quien {
     pub equipo: String,
     pub usuario: String,
+    pub para: Para,
 }
 
 /// Cómo quiere entrar.
@@ -207,6 +208,7 @@ async fn negociar(
                     version: VERSION_PROTOCOLO,
                     nombre_equipo: corto(&quien.equipo),
                     usuario: corto(&quien.usuario),
+                    para: quien.para,
                 },
                 MAXIMO_NEGOCIACION,
             )
@@ -251,6 +253,7 @@ async fn probar_clave(
             nombre_equipo: corto(&quien.equipo),
             usuario: corto(&quien.usuario),
             a_pub: aspirante.a_pub(),
+            para: quien.para,
         },
         MAXIMO_NEGOCIACION,
     )

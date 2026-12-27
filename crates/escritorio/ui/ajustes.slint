@@ -1,5 +1,5 @@
 import { Tema } from "tema.slint";
-import { Boton, Campo, EquipoEmparejado, Opcion, Pagina, Parrafo, Tarjeta, Titulo } from "piezas.slint";
+import { Boton, Campo, Casilla, EquipoEmparejado, Opcion, Pagina, Parrafo, Tarjeta, Titulo } from "piezas.slint";
 
 // Dirección de un servidor, con su botón Guardar.
 component Servidor inherits VerticalLayout {
@@ -43,6 +43,8 @@ export component PantallaAjustes inherits FocusScope {
     in property <string> clave;
     in property <bool> hay-permanente;
     in-out property <bool> preguntar-siempre;
+    in-out property <bool> dejar-archivos;
+    callback elegir-dejar-archivos(bool) -> bool;
     in property <string> rele;
     in property <string> directorio;
     callback guardar-rele(string) -> string;
@@ -158,6 +160,27 @@ export component PantallaAjustes inherits FocusScope {
                             text: root.mensaje-clave;
                             color: Tema.texto;
                         }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo { text: "Archivos"; }
+                Tarjeta {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 8px;
+                        Casilla {
+                            titulo: "Permitir copiar archivos de este equipo y hacia él";
+                            marcada: root.dejar-archivos;
+                            clicked => {
+                                // Esto sustituye al cambio propio de la casilla.
+                                if (root.elegir-dejar-archivos(!root.dejar-archivos)) {
+                                    root.dejar-archivos = !root.dejar-archivos;
+                                }
+                            }
+                        }
+                        Parrafo { text: "Si la quitas, quien se conecte no podrá copiar archivos, y se corta lo que se esté copiando. Copiar y pegar texto sigue funcionando."; }
                     }
                 }
             }

@@ -39,6 +39,22 @@ pub async fn recibir<T: DeserializeOwned>(
     decodificar(&bytes).ok_or(ErrorRed::MensajeInvalido)
 }
 
+/// Pedidos de archivos y portapapeles que se atienden a la vez.
+pub const PEDIDOS: u32 = 16;
+
+/// Deja que el otro equipo abra canales para archivos y portapapeles. Antes de
+/// aceptar la sesión solo puede abrir el de control.
+pub fn admitir_pedidos(conexion: &Connection) {
+    conexion.set_max_concurrent_bi_streams(PEDIDOS.into());
+}
+
+/// Abre un canal que cede el paso al video y al control.
+pub async fn pedir(conexion: &Connection) -> Result<(SendStream, RecvStream), ErrorRed> {
+    let (salida, llega) = conexion.open_bi().await.map_err(|_| ErrorRed::Cortada)?;
+    let _ = salida.set_priority(-1);
+    Ok((salida, llega))
+}
+
 /// Los 32 bytes que solo comparten los dos extremos de esta conexión.
 pub fn exportar(conexion: &Connection) -> Result<Canal, ErrorRed> {
     let mut canal = [0; 32];

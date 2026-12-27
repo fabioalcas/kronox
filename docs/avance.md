@@ -136,7 +136,6 @@
 - Los dos equipos necesitan la misma versión: el protocolo cambió.
 - Sin instalar y en Soporte rápido, el modo administrador necesita que la persona pulse «Sí» una vez. Windows no deja otra forma correcta.
 - Ctrl + Alt + Supr todavía no se puede enviar.
-- «Archivos» llega en la fase 6.
 
 ## Fase 4: un solo programa
 **Estado:** hecho; falta que Fabio pruebe el botón Instalar. La app Android quedó para el final (fase 8).
@@ -175,7 +174,7 @@
 - **Cambio:** al conectarse alguien, Mi Remoto se minimiza solo, instalado o no (con el acceso desatendido no se toca). Al minimizar deja delante una ventana normal o el escritorio. Si aun así algo invisible bloquea el ratón, lo detecta y muestra el escritorio.
 - **0.5.2:** Fabio probó la 0.5.1 en `pc-pruebas` y seguía. La barra decía «Ventana de administrador delante» sin que él viera ninguna: Windows da por visible una ventana que no se ve. Ahora se reconocen las transparentes, diminutas, sin título o fuera de la pantalla, y tras minimizar se recupera el ratón tape lo que tape. La barra dice qué programa es.
 - Si es una ventana de administrador a la vista, la barra lo explica. «Mostrar escritorio» está en Acciones.
-- **Comprobado con dos copias:** se minimiza sola, el ratón sigue tras minimizarla a mano desde lejos, y «Mostrar escritorio» funciona. El bloqueo original no se pudo reproducir en el PC de Fabio: falta que lo confirme en el otro equipo.
+- **Comprobado con dos copias:** se minimiza sola, el ratón sigue tras minimizarla a mano desde lejos, y «Mostrar escritorio» funciona. Fabio confirmó el 2026-12-27 que en `pc-pruebas` quedó arreglado.
 
 ### Pendiente
 - Probar en `pc-pruebas`: Windows no deja entrar ahí desde este PC para abrir el programa.
@@ -187,3 +186,40 @@
 - La escala (125 %, 150 %) se envía, pero no se cambia: Windows no ofrece una forma oficial.
 - Cambiar la contraseña permanente no quita los emparejados. Ajustes lo recuerda.
 - Sin instalar no se empareja: ahí solo vale la contraseña temporal.
+
+## Fase 6: archivos y portapapeles
+Fabio la pidió como «fase 5».
+**Estado:** hecha el 2026-12-27, versión 0.6.0. Falta la prueba en `pc-pruebas`, que tiene que hacer Fabio.
+
+### Hecho
+- Ventana de archivos de dos lados, junto a la pantalla remota o sin verla. Archivos y carpetas completas, en los dos sentidos, con botón o arrastrando.
+- Hasta 3 copias a la vez; las demás esperan. Barra, velocidad y tiempo que falta.
+- Si se corta, sigue donde quedó. Con un equipo emparejado vuelve a conectar solo; si no, hay un botón.
+- Lo que ya está igual no se envía. Si algo no se puede copiar, sigue con lo demás y dice qué faltó y por qué.
+- Copiar y pegar texto y archivos entre los dos equipos con Ctrl + C y Ctrl + V.
+- Ajustes → Acceso a este equipo → «Permitir copiar archivos de este equipo y hacia él». Al quitarla se corta lo que esté en marcha.
+- Funciona también sin instalar y sin permiso de administrador.
+- Cada copia queda en el registro de Windows del otro equipo.
+- El programa pesa 22,6 MB; antes, 35,9. Se compila para ocupar menos y el instalador ya no lleva otra copia dentro: comprueba la huella de la que tiene al lado.
+
+### Comprobado (2026-12-27, dos copias en el PC de Fabio)
+- Archivo y carpeta de 60 archivos, en los dos sentidos, con botón y arrastrando: iguales byte a byte. Repetir la carpeta no envía nada.
+- Copia de 668 MB con el otro programa cerrado de golpe a la mitad: con equipo emparejado volvió sola, envió solo lo que faltaba y quedó idéntica. Sin emparejar, con «Volver a conectar».
+- Cancelar borra lo que quedó a medias. Quitar el permiso en Ajustes corta la copia, y al entrar lo explica.
+- Copiar y pegar en el Explorador de verdad: 61 archivos iguales en los dos sentidos. Texto y archivos, 12 veces cada uno en cada sentido, sin fallos. Antes a veces se perdía, porque dos programas miraban el portapapeles a la vez.
+- Junto a la pantalla remota: 76 cuadros por segundo y 6 ms mientras se copia.
+- Sin instalar: copia, se cierra al terminar y, si se cortó una copia, se queda abierta para seguirla.
+- El instalador nuevo se probó aparte, sin instalar nada: copia bien y rechaza un programa cambiado.
+
+### Pendiente
+- Todo lo anterior en `pc-pruebas`, y por internet.
+- El botón «Instalar» completo, con el permiso de Windows, usando el instalador nuevo.
+- Leer las anotaciones de las copias en el Visor de eventos: en este PC hace falta un administrador.
+
+### Límites
+- En una sesión sin aviso no hay archivos ni portapapeles, para que nadie copie a escondidas. La ventana de archivos sola siempre muestra la barra en el otro equipo.
+- Pegar con Ctrl + V: hasta 10 000 archivos por vez y texto de hasta 4 MB. Lo grande, mejor por la ventana, que además sigue si se corta.
+- Se copia con los permisos de quien usa el otro PC, también en modo administrador.
+- No viaja lo que se copia desde un gestor de contraseñas.
+- Los accesos a otras carpetas (enlaces) y los archivos abiertos en exclusiva por otro programa se saltan y se avisa.
+- Los dos equipos necesitan la misma versión.

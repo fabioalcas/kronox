@@ -110,6 +110,7 @@ fn quien() -> Quien {
     Quien {
         equipo: "PC\nde prueba".into(),
         usuario: "fabio".into(),
+        para: Default::default(),
     }
 }
 
