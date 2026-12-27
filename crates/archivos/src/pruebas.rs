@@ -103,6 +103,13 @@ async fn copia_carpetas_enteras_y_no_repite_lo_igual() {
     let fecha = |p: &Path| carpetas::fecha(&fs::metadata(p).unwrap());
     assert_eq!(fecha(&copia), fecha(&c.origen("Fotos/Año nuevo/a.bin")));
 
+    #[cfg(windows)]
+    for uno in ["Fotos/Año nuevo/a.bin", "Fotos/vacío.txt"] {
+        let marca = |p: PathBuf| fs::read_to_string(format!("{}:Zone.Identifier", p.display()));
+        assert!(marca(c.destino(uno)).unwrap().contains("ZoneId=3"));
+        assert!(marca(c.origen(uno)).is_err(), "el original no se toca");
+    }
+
     c.escribir("Fotos/nuevo.txt", b"nuevo");
     for m in copiar(todo, c.destino(""), true).await {
         assert_eq!((m.hechos.into_inner(), m.iguales.into_inner()), (203, 202));

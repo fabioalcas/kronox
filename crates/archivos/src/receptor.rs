@@ -141,8 +141,21 @@ fn abrir_parcial(lugar: &Path, desde: u64) -> io::Result<fs::File> {
     Ok(archivo)
 }
 
-/// Pone la fecha del original y le da su nombre.
+/// La marca de Windows «viene de internet»: al abrir un programa recibido sale
+/// su aviso. Los discos que no son NTFS, como muchas memorias USB, no la
+/// admiten: ahí el archivo se queda sin ella, igual que con un navegador.
+#[cfg(windows)]
+fn marcar(parcial: &Path) {
+    let mut marca = parcial.as_os_str().to_owned();
+    marca.push(":Zone.Identifier");
+    let _ = fs::write(marca, "[ZoneTransfer]\r\nZoneId=3\r\n");
+}
+
+/// Marca el archivo, le pone la fecha del original y le da su nombre.
 fn terminar(archivo: fs::File, hueco: &Hueco, conservar: bool) -> Result<(), Falla> {
+    // Antes que la fecha, porque la cambia.
+    #[cfg(windows)]
+    marcar(&hueco.parcial);
     if let Some(hora) = hora(hueco.ficha.modificado) {
         let _ = archivo.set_modified(hora);
     }
