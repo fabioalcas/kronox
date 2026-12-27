@@ -47,4 +47,4 @@ Queda en `target\entregables`. Para que los equipos se actualicen solos hay que 
 - `crates/equipo`: video, ratón, teclado y permisos de Windows.
 - `crates/escritorio`: la ventana de Windows, hecha con [Slint](https://slint.dev).
 - `instalador`: el asistente de instalación y el `.msi` para [repartirlo por directiva de grupo](instalador/README.md).
-- `docs`: [protocolo](docs/protocolo.md), [guía visual](docs/diseno.md), [GLPI](docs/glpi.md) y [avance](docs/avance.md).
+- `docs`: [manual de uso](docs/manual-usuario.md), [pendientes y seguridad](docs/pendientes-y-seguridad.md), [protocolo](docs/protocolo.md), [guía visual](docs/diseno.md), [GLPI](docs/glpi.md) y [avance](docs/avance.md).

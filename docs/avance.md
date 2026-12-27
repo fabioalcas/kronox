@@ -338,3 +338,18 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 - Decidir la pantalla virtual (`docs/monitor-virtual.md`).
 - **Para después:** manual de uso con capturas de todas las funciones, explicadas.
 - La app Android (fase 10) y la v1.0 final.
+
+## Revisión antes de la 1.0
+**Estado:** hecha el 2026-12-27, versión 0.9.3. **Sin publicar.** Falta el visto bueno de Fabio para la 1.0.
+
+### Hecho
+- Repaso de todo el código. Seis fallos corregidos. El detalle, lo que falta y la seguridad están en [pendientes-y-seguridad.md](pendientes-y-seguridad.md).
+- [Manual de uso](manual-usuario.md), con el lugar de cada captura y su lista.
+
+### Comprobado
+- Todas las pruebas automáticas de la app y del directorio.
+- Dos copias en el mismo PC peleando por la misma conexión: la segunda sigue en línea por su número y lo explica.
+
+### Pendiente
+- Publicar en Cloudflare los topes nuevos del directorio, cuando Fabio lo apruebe.
+- La lista de pruebas entre dos PC, las capturas del manual y el certificado de firma.
