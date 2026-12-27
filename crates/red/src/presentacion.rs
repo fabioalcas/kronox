@@ -72,9 +72,8 @@ pub async fn servir(oyente: TcpListener, id: EndpointId, numero: Arc<AtomicU32>)
 pub async fn preguntar(equipo: &str, puerto: u16) -> Result<(EndpointId, SocketAddr), ErrorRed> {
     let direcciones = timeout(PACIENCIA, tokio::net::lookup_host((equipo, puerto)))
         .await
-        .map_err(|_| ErrorRed::NoEncontrado)?
-        .map_err(|_| ErrorRed::NoEncontrado)?;
-    let mut error = ErrorRed::NoEncontrado;
+        .map_err(|_| ErrorRed::SinDireccion)?
+        .map_err(|_| ErrorRed::SinDireccion)?;
     for direccion in direcciones.filter(|d| permitida(d.ip())) {
         let intento = timeout(PACIENCIA, async {
             let mut bytes = [0; LARGO];
@@ -86,8 +85,8 @@ pub async fn preguntar(equipo: &str, puerto: u16) -> Result<(EndpointId, SocketA
         });
         match intento.await {
             Ok(Ok(bytes)) => return leer(&bytes).map(|id| (id, direccion)),
-            _ => error = ErrorRed::NoResponde,
+            _ => continue,
         }
     }
-    Err(error)
+    Err(ErrorRed::SinDireccion)
 }

@@ -48,6 +48,8 @@ pub enum ErrorRed {
     PuertoOcupado,
     SinRed(String),
     NoEncontrado,
+    /// Nadie contesta en esa dirección o nombre de la red local.
+    SinDireccion,
     /// Existe, pero no tiene Mi Remoto abierto.
     Desconectado,
     /// En esa dirección responde otro equipo, no el guardado.
@@ -68,6 +70,9 @@ impl fmt::Display for ErrorRed {
             Self::SinRed(detalle) => return write!(f, "No se pudo usar la red: {detalle}"),
             Self::NoEncontrado => {
                 "No encontramos ese equipo. Revisa el número y que tenga Mi Remoto abierto."
+            }
+            Self::SinDireccion => {
+                "Nadie contesta en esa dirección. Para entrar por internet, escribe el número de 9 cifras."
             }
             Self::Desconectado => "Ese equipo no está en línea. Pide que abran Mi Remoto allí.",
             Self::OtroEquipo => {
