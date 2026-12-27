@@ -25,7 +25,7 @@ La app se llama **KRONOX** desde la 0.9.5 (lo pidió Fabio el 2026-12-27). Antes
 4. Antes de cada commit deben pasar: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` y `cargo test`.
 5. Nunca guardes contraseñas, llaves, tokens ni correos personales en el repositorio.
 6. No instales nada en la PC de Fabio sin decirle antes qué es, para qué sirve y el comando, y esperar su sí.
-7. La app no abre puertos de entrada en internet: solo hace conexiones de salida.
+7. La app no abre puertos en el router. La única entrada permitida en el firewall de Windows es la de la versión instalada (ver «Permisos de Windows»).
 8. Para entrar hace falta la clave correcta o que la persona frente al PC acepte. Nunca se entra sin una de las dos. Entrar sin barra visible solo es posible con el acceso desatendido que un administrador active a propósito (ver «Acceso desatendido»).
 9. Commits pequeños con mensajes en español que digan qué cambió. Sube los cambios al repositorio `kronox` de Fabio.
 10. Usa solo dependencias con licencia compatible (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, BSL-1.0, CDLA-Permissive-2.0) y la licencia gratuita de Slint. Nada de código AGPL o GPL, como el de RustDesk, salvo que Fabio lo apruebe.
@@ -62,7 +62,7 @@ No programes nada que vaya más allá de esto (ocultarse del Administrador de ta
 La versión sin instalar no debe pedir permiso de administrador para el uso normal. Solo la versión instalada pide una vez, en la fase 3.
 
 - **No necesita administrador:** controlar otro PC; ser controlado con aviso; poner clave temporal o permanente; usar los modos «Preguntar» o «Sin preguntar».
-- **Firewall:** desde la fase 2 los dos equipos hacen solo conexiones de salida, que normalmente no piden permiso. No crees regla de entrada en el firewall salvo para el uso en red local, y si hace falta, que sea en la versión instalada (fase 3), no en la portable.
+- **Firewall:** desde la fase 2 los dos equipos hacen solo conexiones de salida, que normalmente no piden permiso. No crees regla de entrada en el firewall salvo para el uso en red local, y si hace falta, que sea en la versión instalada (fase 3), no en la portable. **Excepción que aprobó Fabio el 2026-12-27:** la versión instalada crea una regla de entrada UDP, solo para su programa y desde cualquier dirección, para poder ir directo por internet. No abre puertos en el router. Se quita al desinstalar.
 - **Registro sin administrador:** la versión sin instalar escribe en el registro general de Windows (registro de Aplicación), que no pide permiso y que un usuario normal tampoco puede borrar. El registro propio con su fuente registrada (que sí pide administrador) queda para la versión instalada.
 - **Sí necesita administrador, siempre:** activar el acceso desatendido (sin aviso ni barra); manejar ventanas de administrador (UAC) o la pantalla de bloqueo del otro PC; e instalar la app para que arranque con Windows (una sola vez, fase 3).
 

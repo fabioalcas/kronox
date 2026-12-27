@@ -57,7 +57,8 @@ El directorio da la llave, no el lugar. El visor llama a esa llave por los relé
 Con el canal ya cifrado, iroh prueba a abrir un camino directo entre los dos equipos; si no puede, sigue por el relé. El relé ve las direcciones IP y cuántos datos pasan, pero no su contenido.
 
 - **Cómo se abre el camino directo:** los dos se dicen sus direcciones por el relé, la local y la pública, y se escriben a la vez para que cada router deje pasar al otro. Cada uno insiste 9 veces en unos 8 segundos. Si no sale, se vuelve a probar cada 60 segundos sin cortar la sesión.
-- **Cuándo no sale:** si el router de un lado usa un puerto distinto con cada destino, el otro no espera esa dirección y su firewall de Windows la descarta. Tampoco sale si una red no deja pasar UDP.
+- **Cuándo no sale:** si el router de un lado usa un puerto distinto con cada destino, el otro no espera esa dirección y su firewall de Windows la descarta. Por eso la versión instalada crea una regla de entrada UDP solo para su programa (desde la 0.9.7); sin instalar no la hay. Tampoco sale si una red no deja pasar UDP.
+- **Un desconocido que llama directo desde internet no recibe respuesta:** la llamada tiene que empezar por el relé, la red local o Tailscale. La regla solo sirve para continuar una conexión ya empezada.
 - **IPv6** se usa si los dos lo tienen.
 - La app dice por dónde va: en la cinta, en el registro del anfitrión y, sobre el internet de cada equipo, en Ajustes → Por internet.
 

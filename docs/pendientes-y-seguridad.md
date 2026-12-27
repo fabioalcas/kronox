@@ -1,6 +1,6 @@
 # Pendientes y seguridad
 
-Revisión completa del 2026-12-27, sobre la versión 0.9.3, y puesta al día con la 0.9.6, ya con el nombre KRONOX. Está escrita para leerla sin saber programar.
+Revisión completa del 2026-12-27, sobre la versión 0.9.3, y puesta al día con la 0.9.7, ya con el nombre KRONOX. Está escrita para leerla sin saber programar.
 
 **Cómo leer la gravedad**
 - **Alto:** hay que cerrarlo antes de repartir la app.
@@ -35,7 +35,8 @@ Cuatro (el freno, el segundo usuario, los topes y el número anunciado) se proba
 **2 bis. Entre dos casas se quedó en el relé** (prueba real del 2026-12-27)
 - **Qué pasó:** 2221 ms de retraso, y la actualización al 34 % en 2 minutos. Puente, con el mismo PC, iba directo a 6 ms.
 - **Corregido en la 0.9.6:** enviar archivos ya no ahoga el ratón. Por el mismo relé, el retraso durante un envío bajó de 2106 a 183 ms. La cinta dice por dónde va.
-- **Falta:** lograr el camino directo con ese PC. Lo más probable es que falte un permiso de entrada en el firewall de Windows, que Puente sí tiene. Se reprodujo en una simulación, no con el PC real. Va contra la regla de no abrir la entrada desde internet: lo decide Fabio.
+- **0.9.7:** al instalar, KRONOX se da un permiso de entrada en el firewall de Windows, solo UDP y solo para su programa. Fabio lo aprobó el 2026-12-27. No abre nada en el router. A un desconocido que llame directo desde internet no se le contesta.
+- **Falta:** comprobar con el PC real que ya va directo. La causa se reprodujo solo en una simulación.
 
 **3. La llave que firma las actualizaciones está en un solo PC**
 - **Qué es:** sin ella, los equipos instalados no aceptan más versiones. Si ese disco se daña, habría que reinstalar a mano en todos. Copiar el archivo no sirve: Windows lo cifró solo para el usuario de ese PC.

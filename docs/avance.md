@@ -395,5 +395,6 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 - **Camino directo:** con dos routers normales simulados entra en 0,8 s. Con uno que cambia de puerto y sin permiso de entrada en el firewall, se queda en el relé. Con el permiso, 0,9 s.
 - La cinta dice «Directa (LAN)», «Directa (Internet)» o «Por relé (zona)», y Ajustes, si el internet de ese equipo permite ir directo.
 - Pruebas que salen a internet: `latencia_mientras_se_envia`, `tarda_en_ir_directo` y `sabe_su_direccion_publica`, en `crates/red/tests/internet.rs`.
-- **Pendiente:** repetir la prueba 1 con el PC de la otra provincia y decidir lo del firewall.
+- **Pendiente:** repetir la prueba con el PC de la otra provincia, con la 0.9.7 instalada en los dos.
+- **0.9.7:** regla de entrada UDP al instalar. **Sin probar en una instalación de verdad.** Hay una comprobación escrita para GitHub (instala el `.msi`, mira la regla y desinstala), pero las comprobaciones siguen desactivadas en la cuenta.
 - Visto de paso, ya pasaba en la 0.9.5: en las copias de prueba, la primera imagen puede tardar varios segundos. Sin investigar.
