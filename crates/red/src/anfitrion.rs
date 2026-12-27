@@ -98,6 +98,8 @@ pub trait Portero: Send + Sync + 'static {
     /// Verificadores de la clave temporal, de la permanente y de la llave de
     /// emparejado de este visitante.
     fn verificadores(&self, visitante: &Visitante) -> [Verificador; 3];
+    /// ¿Ya entró antes con la permanente y se quedó con una llave?
+    fn emparejado(&self, visitante: &Visitante) -> bool;
     /// Demasiados fallos: hay que cambiar la clave temporal.
     fn cambiar_clave(&self);
     fn registrar(&self, visitante: &Visitante, suceso: Suceso);
@@ -207,10 +209,12 @@ struct Turnos {
     sesion: tokio::sync::Mutex<()>,
 }
 
-/// Los dos frenos: contra adivinar claves y contra insistir con preguntas.
+/// Contra adivinar claves y contra insistir con preguntas. Los emparejados
+/// tienen el suyo: un desconocido que falle a propósito no los deja fuera.
 #[derive(Default)]
 struct Frenos {
     clave: Mutex<Freno>,
+    emparejados: Mutex<Freno>,
     permiso: Mutex<Freno>,
 }
 
@@ -278,7 +282,13 @@ async fn negociar<'t>(
     let turno = turnos.sesion.try_lock().map_err(|_| Motivo::Ocupado)?;
 
     let entrada = if let Some(a_pub) = a_pub {
-        hay_que_esperar(&frenos.clave)?;
+        // Su llave de iroh está comprobada: nadie puede hacerse pasar por él.
+        let freno = if portero.emparejado(&visitante) {
+            &frenos.emparejados
+        } else {
+            &frenos.clave
+        };
+        hay_que_esperar(freno)?;
         let verificadores = portero.verificadores(&visitante);
         let prueba = timeout(
             PLAZO_CLAVE,
@@ -286,17 +296,14 @@ async fn negociar<'t>(
         )
         .await;
         let Ok(Ok(cual)) = prueba else {
-            let cambiar = frenos
-                .clave
-                .lock()
-                .is_ok_and(|mut f| f.fallo(Instant::now()));
+            let cambiar = freno.lock().is_ok_and(|mut f| f.fallo(Instant::now()));
             if cambiar {
                 portero.cambiar_clave();
             }
             portero.registrar(&visitante, Suceso::ClaveIncorrecta);
             return Err(Motivo::ClaveIncorrecta);
         };
-        if let Ok(mut freno) = frenos.clave.lock() {
+        if let Ok(mut freno) = freno.lock() {
             freno.acierto();
         }
         Entrada::Clave(cual)

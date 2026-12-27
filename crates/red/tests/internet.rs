@@ -23,6 +23,9 @@ impl Portero for Prueba {
         let nadie = Verificador::imposible().unwrap();
         [self.0.clone(), nadie.clone(), nadie]
     }
+    fn emparejado(&self, _: &Visitante) -> bool {
+        false
+    }
     fn cambiar_clave(&self) {}
     fn registrar(&self, _: &Visitante, _: Suceso) {}
     async fn decidir(&self, visitante: &Visitante, _: Entrada) -> Decision {

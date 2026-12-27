@@ -34,7 +34,7 @@ Todo va por HTTPS, con `POST` y JSON de hasta 4 KiB:
 - **Dueño:** el primero que registra un número libre se lo queda. Solo su llave puede refrescarlo o borrarlo. Una llave tiene un solo número: si registra otro, suelta el anterior.
 - **Repeticiones:** `momento` no puede alejarse más de 60 segundos del reloj del directorio y tiene que ser mayor que el último. Si no, responde 400 (`hora` o `repetido`) con su propia `hora`, y la app corrige y reintenta una vez. La «última hora visto» que se guarda es ese `momento`.
 - **Latido:** cada 60 segundos. Sin latido en 150 segundos, `en_linea` es falso. El número no se libera.
-- **Límites por fuente** (IPv4, o los primeros 48 bits de una IPv6), en cada minuto: 20 números inexistentes, 200 números buscados y 120 operaciones firmadas; y 10 números nuevos por hora. Al pasarse, responde 429 `espera` con `segundos` a todo lo de esa clase, exista o no el número. La fuente solo se usa para contar en memoria, mezclada con un dato al azar, y no se guarda.
+- **Límites por fuente** (IPv4, o los primeros 48 bits de una IPv6), en cada minuto: 20 números inexistentes, 1000 números buscados y 600 operaciones firmadas; y 100 números nuevos por hora (una empresa entera sale por la misma dirección). Al pasarse, responde 429 `espera` con `segundos` a todo lo de esa clase, exista o no el número. La fuente solo se usa para contar en memoria, mezclada con un dato al azar, y no se guarda.
 - Si el número propio está `ocupado`, la app crea otro y lo registra.
 
 ### 3.2 Relé (por internet)
@@ -46,11 +46,11 @@ Con el canal ya cifrado, iroh prueba a abrir un camino directo entre los dos equ
 Al entrar a un equipo, el visor guarda su llave en «Mis equipos». Desde entonces usa esa y no la del directorio: así un directorio engañado no puede cambiarle el equipo, y se puede conectar aunque el directorio no responda.
 
 ### 3.4 Red local y Tailscale
-**Solo** si un administrador permitió antes a este programa recibir de la red local. La versión sin instalar no lo pide: usa puertos libres, no espera conexiones y no se anuncia, para que Windows no pregunte por el firewall. Dentro de la misma red también se entra por número, y iroh encuentra el camino corto.
+**Solo** si un administrador permitió antes a este programa recibir de la red local. La versión sin instalar no lo pide: usa puertos libres, no espera conexiones y no se anuncia, para que Windows no pregunte por el firewall. Si otra persona ya usa el puerto en el mismo PC, la segunda sesión de Windows sigue sin red local: se entra a ella por el número. Dentro de la misma red también se entra por número, y iroh encuentra el camino corto.
 
 Puerto fijo **47820**, UDP para iroh y TCP para la presentación. Solo se atienden direcciones privadas (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10), de Tailscale (100.64/10) y del propio equipo.
 
-- **Por número (red local):** el anfitrión se anuncia por mDNS con el servicio `miremoto` y el dato `número;nombre del equipo`. El nombre solo ayuda a reconocerlo. El visor busca ese número.
+- **Por número (red local):** el anfitrión se anuncia por mDNS con el servicio `miremoto` y el dato `número;nombre del equipo`. El nombre solo ayuda a reconocerlo. El visor busca ese número. Como cualquiera en la red podría anunciar un número ajeno, la primera vez pregunta también al directorio (3 s como mucho): si dice que el número es de otra llave, vale el directorio. Sin internet, se fía del anuncio.
 - **Equipos de Tailscale:** al abrir la app y al pulsar refrescar, el visor pide a Tailscale su lista de equipos con Windows en línea y hace a cada uno la pregunta del punto siguiente. Solo aparecen los que contestan.
 - **Por dirección (red local o Tailscale):** mDNS no cruza Tailscale. El visor abre TCP a `dirección:47820`, el anfitrión responde con una `Presentacion` y cierra. No lee nada de quien llama.
 
@@ -145,6 +145,7 @@ Hay dos caminos: demostrar la clave (punto 5) o pedir permiso.
 **Sin clave**, el visor envía `PedirPermiso { version, nombre_equipo, usuario, para }` en lugar de `Saludo`. Siempre se pregunta a la persona (30 s) y siempre sale la barra, sin importar el modo.
 
 - El permiso tiene su propio freno: del quinto rechazo seguido en adelante hay espera de 5, 10, 20… hasta 300 segundos. No afecta a quien trae la clave.
+- El de la clave es igual, y aparte para los emparejados, que se reconocen por su llave de iroh: quien falle a propósito no los deja fuera.
 - Sin clave no hay SRP, así que nada demuestra al anfitrión quién llama, ni al visor que el equipo es el correcto. El canal va cifrado, pero el nombre es solo declarado: la persona debe aceptar solo si espera esa conexión.
 
 En los dos casos:

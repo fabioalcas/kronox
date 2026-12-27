@@ -36,6 +36,9 @@ impl Portero for Prueba {
         };
         [temporal, permanente, emparejada.unwrap()]
     }
+    fn emparejado(&self, visitante: &Visitante) -> bool {
+        *self.emparejado.lock().unwrap() == Some(visitante.llave)
+    }
     fn cambiar_clave(&self) {
         *self.cambios.lock().unwrap() += 1;
     }
@@ -208,6 +211,20 @@ async fn clave_mala_nunca_pregunta_y_frena() {
     assert!(portero.decididas.lock().unwrap().is_empty());
     assert_eq!(portero.sucesos.lock().unwrap().len(), 5);
     assert_eq!(*portero.cambios.lock().unwrap(), 0);
+
+    // Los fallos de un desconocido no dejan fuera a un emparejado.
+    *portero.emparejado.lock().unwrap() = Some(red_v.llave());
+    let sesion = red_v
+        .conectar_a_puerto(
+            "127.0.0.1",
+            red_a.puerto(),
+            Credencial::Clave(LLAVE),
+            &quien(),
+            || {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(sesion.cual, Some(CualClave::Emparejada));
 }
 
 #[tokio::test(flavor = "multi_thread")]

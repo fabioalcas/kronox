@@ -112,6 +112,11 @@ impl Portero for Recepcion {
         self.compartido.verificadores(visitante.llave.as_bytes())
     }
 
+    fn emparejado(&self, visitante: &Visitante) -> bool {
+        let llave = visitante.llave.as_bytes();
+        self.compartido.datos().emparejado(llave).is_some()
+    }
+
     fn cambiar_clave(&self) {
         self.compartido.regenerar();
     }

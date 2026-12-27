@@ -21,6 +21,8 @@ use std::{net::IpAddr, time::Duration};
 use tokio::time::timeout;
 
 const PLAZO: Duration = Duration::from_secs(15);
+/// Sin internet no se espera más que esto para entrar por la red local.
+const PLAZO_DIRECTORIO: Duration = Duration::from_secs(3);
 
 /// Cómo se presenta quien entra.
 #[derive(Clone, Debug)]
@@ -81,7 +83,8 @@ impl Red {
         self.abrir(direccion, credencial, quien, esperando).await
     }
 
-    /// Primero la red local, luego la llave guardada y al final el directorio.
+    /// Con llave guardada solo vale ese equipo. Sin ella, si uno de la red
+    /// local dice tener el número, el directorio confirma que es el suyo.
     async fn localizar(
         &self,
         numero: NumeroEquipo,
@@ -96,13 +99,14 @@ impl Red {
                 .find(|v| v.numero == numero && conocida.is_none_or(|llave| llave == v.id))
                 .map(|v| red.con_reles(v.direccion()))
         };
-        if let Some(cerca) = vecino(self) {
-            return Ok(cerca);
-        }
+        let cerca = vecino(self);
         if let Some(llave) = conocida {
-            return Ok(self.con_reles(llave.into()));
+            return Ok(cerca.unwrap_or_else(|| self.con_reles(llave.into())));
         }
         let Some(directorio) = self.directorio() else {
+            if let Some(cerca) = cerca {
+                return Ok(cerca);
+            }
             // Recién abierta, la app tarda un poco en ver la red local.
             let mut vecinos = self.vecinos();
             let _ = timeout(
@@ -112,6 +116,18 @@ impl Red {
             .await;
             return vecino(self).ok_or(ErrorRed::NoEncontrado);
         };
+        if let Some(cerca) = cerca {
+            let fichas = timeout(PLAZO_DIRECTORIO, directorio.buscar(&[numero])).await;
+            let dueno = fichas.ok().and_then(Result::ok).unwrap_or_default();
+            return match dueno.first() {
+                Some(ficha) if ficha.llave != cerca.id && ficha.en_linea => {
+                    Ok(self.con_reles(ficha.llave.into()))
+                }
+                Some(ficha) if ficha.llave != cerca.id => Err(ErrorRed::Desconectado),
+                // Es él, o no hay internet para preguntar.
+                _ => Ok(cerca),
+            };
+        }
         let fichas = directorio
             .buscar(&[numero])
             .await
@@ -431,6 +447,9 @@ mod tests {
 
         struct Rechaza;
         impl Portero for Rechaza {
+            fn emparejado(&self, _: &Visitante) -> bool {
+                false
+            }
             fn verificadores(&self, _: &Visitante) -> [Verificador; 3] {
                 [(); 3].map(|()| Verificador::imposible().unwrap())
             }
@@ -483,5 +502,66 @@ mod tests {
         assert_eq!(saludar(ALPN_VIEJO, 9).await, distinta);
         assert_eq!(saludar(ALPN_VIEJO, 12).await, distinta);
         assert_eq!(saludar(ALPN, 11).await, distinta);
+    }
+
+    #[tokio::test]
+    async fn el_directorio_manda_sobre_quien_dice_tener_un_numero() {
+        let numero: NumeroEquipo = 200_000_091.try_into().unwrap();
+        let red = Red::iniciar(crate::AjustesRed {
+            llave: [90; 32],
+            numero: 200_000_090.try_into().unwrap(),
+            red_local: None,
+            rele: Rele::Ninguno,
+            nombre: "Prueba".into(),
+        })
+        .await
+        .unwrap();
+        let llave = |n| iroh::SecretKey::from_bytes(&[n; 32]).public();
+        let (dueno, falso) = (llave(91), llave(92));
+        crate::abrir(&red.explorados).push(Vecino {
+            nombre: "Falso".into(),
+            numero,
+            id: falso,
+            direcciones: vec![],
+        });
+        // Sin directorio no hay a quién preguntar.
+        assert_eq!(red.localizar(numero, None).await.unwrap().id, falso);
+
+        // Un directorio de mentira, que contesta una vez cada cosa.
+        let oyente = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", oyente.local_addr().unwrap());
+        red.poner_directorio(Some(crate::leer_url(&url).unwrap()))
+            .unwrap();
+        let ficha = |llave, en_linea| {
+            format!(
+                r#"{{"equipos":[{{"numero":200000091,"llave":"{llave}","en_linea":{en_linea}}}]}}"#
+            )
+        };
+        let respuestas = [
+            ficha(dueno, true),
+            ficha(dueno, false),
+            ficha(falso, true),
+            r#"{"equipos":[]}"#.into(),
+        ];
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            for cuerpo in respuestas {
+                let (mut toma, _) = oyente.accept().await.unwrap();
+                let _ = toma.read(&mut [0; 4096]).await;
+                let texto = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{cuerpo}",
+                    cuerpo.len()
+                );
+                toma.write_all(texto.as_bytes()).await.unwrap();
+                let _ = toma.shutdown().await;
+            }
+        });
+        assert_eq!(red.localizar(numero, None).await.unwrap().id, dueno);
+        assert_eq!(
+            red.localizar(numero, None).await.err(),
+            Some(ErrorRed::Desconectado)
+        );
+        assert_eq!(red.localizar(numero, None).await.unwrap().id, falso);
+        assert_eq!(red.localizar(numero, None).await.unwrap().id, falso);
     }
 }
