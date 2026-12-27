@@ -207,7 +207,7 @@ Fabio la pidió como «fase 5».
 - Copia de 668 MB con el otro programa cerrado de golpe a la mitad: con equipo emparejado volvió sola, envió solo lo que faltaba y quedó idéntica. Sin emparejar, con «Volver a conectar».
 - Cancelar borra lo que quedó a medias. Quitar el permiso en Ajustes corta la copia, y al entrar lo explica.
 - Copiar y pegar en el Explorador de verdad: 61 archivos iguales en los dos sentidos. Texto y archivos, 12 veces cada uno en cada sentido, sin fallos. Antes a veces se perdía, porque dos programas miraban el portapapeles a la vez.
-- Junto a la pantalla remota: 76 cuadros por segundo y 6 ms mientras se copia.
+- Junto a la pantalla remota: 100 cuadros por segundo y 1 ms de retraso mientras se copia a 306 MB por segundo (dentro del mismo PC, con la versión final).
 - Sin instalar: copia, se cierra al terminar y, si se cortó una copia, se queda abierta para seguirla.
 - El instalador nuevo se probó aparte, sin instalar nada: copia bien y rechaza un programa cambiado.
 
