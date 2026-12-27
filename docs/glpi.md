@@ -11,7 +11,7 @@ Clave: `HKEY_LOCAL_MACHINE\SOFTWARE\MiRemoto`
 | `Numero` | `359345555` | El número de 9 cifras |
 | `Equipo` | `PC-CONTABILIDAD` | Nombre del equipo |
 | `Emparejado` | `Sí` o `No` | Si algún equipo puede entrar sin escribir la clave |
-| `Version` | `0.7.0` | Versión de Mi Remoto |
+| `Version` | `0.8.0` | Versión de Mi Remoto |
 
 - **Nunca** se escribe la contraseña, ni la temporal ni la permanente.
 - Solo lo hace la versión **instalada**, cuando alguien inicia sesión y Mi Remoto se abre.

@@ -19,7 +19,7 @@ Los arma `armar.ps1`. El `.msi` lo hace `armar-msi.ps1` solo con lo que trae Win
 Hace falta un dominio de Active Directory. Pruébalo primero en un PC.
 
 **1. Pon el archivo en una carpeta compartida**
-- Por ejemplo `\\servidor\programas\MiRemoto-0.7.0.msi`.
+- Por ejemplo `\\servidor\programas\MiRemoto-0.8.0.msi`.
 - El grupo «Equipos del dominio» debe poder **leer** la carpeta. Se instala con la cuenta del PC, no con la de la persona.
 - Que nadie más pueda escribir en ella: lo que haya ahí se instala como administrador.
 
@@ -48,7 +48,7 @@ Clic derecho en el paquete → «Todas las tareas» → «Quitar» → «Desinst
 Como administrador:
 
 ```powershell
-msiexec /i \\servidor\programas\MiRemoto-0.7.0.msi /qn /norestart
+msiexec /i \\servidor\programas\MiRemoto-0.8.0.msi /qn /norestart
 ```
 
 | Opción | Normal | Qué hace |
@@ -57,9 +57,9 @@ msiexec /i \\servidor\programas\MiRemoto-0.7.0.msi /qn /norestart
 | `ICONO` | 1 | Con 0 no pone el acceso directo en el escritorio |
 | `RED` | como estaba; la primera vez, no | Con 1 permite entrar por la dirección del equipo en la red local o Tailscale, y crea la regla del firewall |
 
-Ejemplo: `msiexec /i MiRemoto-0.7.0.msi /qn RED=1`. Al actualizar, `RED` queda como estaba; las otras dos hay que repetirlas. Con `RED=0` se quita. En una directiva no se pueden escribir: usa un script de inicio del equipo con esa orden, o un archivo de transformación (`.mst`).
+Ejemplo: `msiexec /i MiRemoto-0.8.0.msi /qn RED=1`. Al actualizar, `RED` queda como estaba; las otras dos hay que repetirlas. Con `RED=0` se quita. En una directiva no se pueden escribir: usa un script de inicio del equipo con esa orden, o un archivo de transformación (`.mst`).
 
-- Quitar: `msiexec /x MiRemoto-0.7.0.msi /qn`
+- Quitar: `msiexec /x MiRemoto-0.8.0.msi /qn`
 - Guardar un informe si falla: añade `/l*v C:\informe.txt`
 
 ## Si algo no se deja reemplazar

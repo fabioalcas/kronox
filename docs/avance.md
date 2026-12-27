@@ -138,7 +138,7 @@
 - Ctrl + Alt + Supr todavía no se puede enviar.
 
 ## Fase 4: un solo programa
-**Estado:** hecho; falta que Fabio pruebe el botón Instalar. La app Android quedó para el final (fase 8).
+**Estado:** hecho; falta que Fabio pruebe el botón Instalar. La app Android quedó para el final (fase 9).
 
 ### Hecho
 - Un solo `MiRemoto.exe`: sin instalar es la pantalla de soporte, con el botón «Instalar en este equipo». Instalado, la app completa.
@@ -257,4 +257,36 @@ Fabio la pidió como «fase 5».
 - Ctrl + Alt + Supr no llega si la persona está por Escritorio remoto o si la empresa lo prohibió por directiva.
 - La terminal no sirve para programas que hacen preguntas mientras funcionan.
 - El número para GLPI es del último usuario de Windows que abrió Mi Remoto en ese PC.
-- Los dos equipos necesitan la versión 0.7.0.
+- Los dos equipos necesitan la versión 0.7.0 o una más nueva para estas funciones.
+
+## Fase 8: arreglos y estética
+**Estado:** programada el 2026-12-27, versión 0.8.0.
+
+### Hecho
+- **Instalar encima, sin desinstalar:** el `.exe` y el `.msi` reemplazan lo que haya, también el uno al otro. Al abrir el programa recién bajado donde ya hay uno, sale «Actualizar».
+- **Causa del error 2613:** el `.msi` de la 0.7.0 cerraba la app antes de quitar la versión anterior, y Windows no admite ese orden. Solo fallaba si ya había una puesta. Corregido el orden.
+- **Versiones distintas:** la 0.8 se conecta con la 0.6 y la 0.7, en los dos sentidos (la 0.6 y la 0.7 entre ellas, no). Con las anteriores a la 0.6 sale un mensaje claro. De aquí en adelante el protocolo solo crece.
+- **Botón «Actualizar» en la cinta:** manda este programa a las Descargas del otro equipo. Allí hay que abrirlo.
+- **Abre antes:** las ventanas las dibuja el procesador y las cuentas de las claves se hacen a la vez.
+- **Ajustes:** estado «Activado / Desactivado» del acceso desatendido leído de Windows, con apagado el botón que no toca. Contraseña permanente con puntos fijos, que no dicen ni el largo; «Cambiar» solo se enciende al escribir.
+- **Aspecto:** menús y barras de título según el tema de Windows, cinta de 40 px con iconos (solo iconos si la ventana es pequeña), y aviso de conexión que se recoge a los 7 segundos en una marca con el nombre.
+
+### Medido en el PC de Fabio (2026-12-27, 8 aperturas)
+| | 0.7.0 | 0.8.0 |
+| --- | --- | --- |
+| Ventana dibujada | 0,78 s | 0,26 s |
+| Memoria en reposo | 177 MB | 14 MB |
+
+La primera vez que se abre un programa recién bajado tarda varios segundos: Windows lo revisa. No depende de la app.
+
+### Comprobado (dos copias en el PC de Fabio)
+- 0.8 con la 0.6 y con la 0.7 de verdad, en los dos sentidos. El botón «Actualizar» dejó en Descargas el programa entero. Los rechazos de versiones incompatibles tienen pruebas automáticas.
+- Capturas de la principal, Ajustes, la cinta grande y pequeña, los menús, el aviso y la ventana de actualizar.
+- `.msi` revisado por dentro: orden correcto, y detecta la 0.7.0 instalada.
+
+### Seguridad de librerías
+- `cargo audit` avisa de un fallo en `zbus` (RUSTSEC-2026-0724). Es una pieza de Linux que no va en el programa de Windows. Se anotó como excepción en `.cargo/audit.toml`, hasta que Slint la cambie.
+
+### Límites
+- Desde la 0.6 o la 0.7 hacia un equipo con 0.8 no sale el botón «Actualizar»: esas versiones no lo conocían.
+- Los menús son los de Windows: con el tema claro se ven claros, y en Windows 10 no tienen esquinas redondeadas.

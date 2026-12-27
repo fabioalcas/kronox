@@ -9,7 +9,7 @@ App propia de escritorio remoto de Fabio. Un solo programa para Windows que sirv
 - **Red (desde la fase 1):** iroh, que une equipos por su llave con QUIC, abre paso en los routers y usa relés de reserva. Si los equipos se ven por la red local o por Tailscale, iroh usa ese camino. Nada de BitTorrent.
 - **Directorio de números (fase 2):** Cloudflare Workers, plan gratuito. Solo traduce el número de 9 cifras a la llave del equipo.
 - **Video (fase 1):** captura con DXGI Desktop Duplication y H.264 por la tarjeta gráfica (Media Foundation: NVENC, AMF o Quick Sync) en modo de baja latencia: cada cuadro sale apenas se captura. La tarjeta gráfica no es obligatoria: si no hay o no sirve, el procesador hace la captura y el H.264 que ya trae Windows, a menos cuadros por segundo.
-- **Android (al final, fase 8):** pantalla en Kotlin y el mismo núcleo de Rust para red y cifrado.
+- **Android (al final, fase 9):** pantalla en Kotlin y el mismo núcleo de Rust para red y cifrado.
 
 ## Reglas de trabajo
 
@@ -91,7 +91,8 @@ La versión sin instalar no debe pedir permiso de administrador para el uso norm
 | 5 | Recordar la clave emparejando equipos; resolución automática del otro PC, que vuelve a la suya al terminar | Entra sin clave a un equipo emparejado y la resolución se ajusta sola |
 | 6 | Archivos y portapapeles en los dos sentidos (Fabio la llama «fase 5»; lo del celular va con la app Android) | Copia un archivo y una carpeta de ida y vuelta, y sigue tras un corte |
 | 7 | Escritorio seguro y empresa (Fabio las llama «6 y 7»): Ctrl + Alt + Supr, pantalla de bloqueo, teclado en pantalla, .msi, ficha del equipo, terminal, número en el registro para GLPI. Para más adelante, solo si Fabio lo pide: código de 6 dígitos y relé propio | Fabio entra con el otro PC bloqueado, abre la terminal e instala con el .msi |
-| 8 | App Android (Fabio la dejó para el final): modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos, resolución para celular | Fabio usa el Explorador del PC solo con el dedo |
+| 8 | Arreglos y estética: instalar encima, versiones distintas, abrir rápido, estados de los botones, todo oscuro, cinta y aviso nuevos | Fabio instala encima sin desinstalar y se conecta a un PC con otra versión |
+| 9 | App Android (Fabio la dejó para el final): modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos, resolución para celular | Fabio usa el Explorador del PC solo con el dedo |
 
 ## Modo administrador (fase 3)
 
@@ -110,8 +111,17 @@ Fabio lo pidió el 2026-12-26, junto con quitar el túnel TCP. No hay túneles n
 Lo pidió Fabio el 2026-12-26: se baja un único `MiRemoto.exe`, y sirve para todo.
 
 - **Sin instalar:** la pantalla de soporte. Muestra el número y la contraseña temporal, solo deja entrar, nunca entra sin aviso y se cierra al terminar. Trae el botón «Instalar en este equipo».
-- **Durante una sesión** (lo pidió Fabio el 2026-12-27): en el PC controlado, Mi Remoto se minimiza solo al conectarse alguien, instalado o no. Queda la barra «Fulano está conectado».
+- **Durante una sesión** (lo pidió Fabio el 2026-12-27): en el PC controlado, Mi Remoto se minimiza solo al conectarse alguien, instalado o no. Queda la barra «Fulano está conectado». Desde la fase 8 sale entera unos segundos y luego se recoge en una marca pequeña con el nombre, que no se puede quitar mientras dure la sesión.
 - **Instalado:** la app completa, con conectar a otros, «Tus equipos» y Ajustes. Conserva el número que tenía sin instalar.
+
+## Versiones y actualizar (fase 8)
+
+Lo pidió Fabio el 2026-12-27. El detalle está en `docs/protocolo.md`, 4.1, y en `instalador/README.md`.
+
+- **Nunca hay que desinstalar para actualizar.** El `.exe` y el `.msi` se ponen encima de lo que haya, también el uno sobre el otro, y conservan número, contraseñas, ajustes y acceso desatendido.
+- **Dos equipos con versiones distintas se conectan.** Desde la 12 el protocolo solo crece por el final. No se quita ni se mueve nada.
+- **Botón «Actualizar» en la cinta:** lleva este `MiRemoto.exe` a las Descargas del otro equipo, con su permiso y anotado. No se abre solo. Si el viejo es este, abre la página de descargas. Nunca se acepta un programa que venga del equipo controlado.
+- **Las ventanas las dibuja el procesador**, no la tarjeta gráfica: abren antes y usan mucha menos memoria. El video de la sesión sí usa la tarjeta.
 
 ## Archivos y portapapeles (fase 6)
 
