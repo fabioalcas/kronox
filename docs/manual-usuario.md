@@ -1,6 +1,6 @@
 # Manual de KRONOX
 
-Para la versión 0.9.5. KRONOX sirve para ver y manejar otro PC con Windows desde el tuyo, y para que alguien te ayude en el tuyo.
+Para la versión 0.9.6. KRONOX sirve para ver y manejar otro PC con Windows desde el tuyo, y para que alguien te ayude en el tuyo.
 
 **Palabras que verás**
 - **Tu equipo:** el PC en el que estás sentado.
@@ -167,6 +167,7 @@ Ves la pantalla del otro equipo en una ventana. Tu ratón y tu teclado funcionan
 Está arriba. De izquierda a derecha muestra:
 
 - **El nombre del equipo y la latencia**, por ejemplo «12 ms». Es lo que tarda en responder: cuanto menos, mejor. Pasa el ratón para ver también los cuadros por segundo.
+- **Por dónde va la conexión:** «Directa» es lo mejor. «Por relé» da un rodeo por un servidor, que se dice al lado: responde más lento y los archivos tardan mucho. Es normal verlo un momento al empezar.
 - **Un aviso**, si hay algo que saber. Pulsa su icono para leerlo otra vez.
 - Los botones. Si la ventana es pequeña, solo se ven sus iconos: pasa el ratón para leer qué hace cada uno.
 
@@ -472,6 +473,7 @@ Son las direcciones de los servidores. **No las cambies si no te lo pide el pers
 
 - **Directorio:** traduce los números de 9 cifras.
 - **Relé:** ayuda a unir dos equipos. Vacío usa los públicos.
+- **Conexión directa:** dice si el internet de este equipo permite unirse sin rodeos.
 
 Usa las mismas en todos los equipos, y pulsa **Guardar** en cada una.
 

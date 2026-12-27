@@ -9,6 +9,10 @@ Hoy se usan los relés públicos de iroh. Sus dueños dicen que son para desarro
 
 **Cloudflare no sirve para esto.** Allí solo está el directorio de números.
 
+**Los públicos están lejos de Perú:** dos en EE. UU., uno en Europa y uno en Asia. Medido el 2026-12-27 desde el PC de Fabio, por el de EE. UU. este: 182 ms de ida y vuelta y solo 0,03 a 0,04 MB por segundo.
+
+**Dónde ponerlo:** lo más cerca posible de los equipos. Desde el mismo PC, Miami contesta en 70 ms, São Paulo en 91 y Virginia en 93. Uno en Perú sería mejor; antes de pagar, mide con `ping` desde dos oficinas. Un relé propio quita el límite de velocidad, pero el camino directo siempre gana.
+
 ## Qué se necesita
 - **Un servidor pequeño** en internet con Linux y Docker. Lo que más importa es cuánto tráfico incluye al mes, porque el video que no va directo pasa dos veces por él: entra y sale.
 - **Un nombre** que apunte a él, por ejemplo `rele.tuempresa.com`.

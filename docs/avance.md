@@ -389,3 +389,11 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 - Que Fabio haga las siete pruebas, la copia de la llave, la verificación en dos pasos y las capturas del manual.
 - Instalar la 0.9.5 encima de otra versión: es la prueba 6. Los instaladores se armaron, pero no se ejecutaron.
 - El certificado de firma y el visto bueno para la 1.0.
+
+### 0.9.6: lentitud entre dos casas (2026-12-27)
+- **Medido por el relé público** (EE. UU. este), enviando un archivo: antes, 2106 ms de mediana y 13,5 s el peor; ahora, 183 ms y 1,1 s. Por camino directo, 100 MB/s y 1 ms. El control BBR de la librería se probó y se descartó: por directo bajaba de 108 a 4,6 MB/s.
+- **Camino directo:** con dos routers normales simulados entra en 0,8 s. Con uno que cambia de puerto y sin permiso de entrada en el firewall, se queda en el relé. Con el permiso, 0,9 s.
+- La cinta dice «Directa (LAN)», «Directa (Internet)» o «Por relé (zona)», y Ajustes, si el internet de ese equipo permite ir directo.
+- Pruebas que salen a internet: `latencia_mientras_se_envia`, `tarda_en_ir_directo` y `sabe_su_direccion_publica`, en `crates/red/tests/internet.rs`.
+- **Pendiente:** repetir la prueba 1 con el PC de la otra provincia y decidir lo del firewall.
+- Visto de paso, ya pasaba en la 0.9.5: en las copias de prueba, la primera imagen puede tardar varios segundos. Sin investigar.

@@ -56,6 +56,11 @@ El directorio da la llave, no el lugar. El visor llama a esa llave por los relé
 
 Con el canal ya cifrado, iroh prueba a abrir un camino directo entre los dos equipos; si no puede, sigue por el relé. El relé ve las direcciones IP y cuántos datos pasan, pero no su contenido.
 
+- **Cómo se abre el camino directo:** los dos se dicen sus direcciones por el relé, la local y la pública, y se escriben a la vez para que cada router deje pasar al otro. Cada uno insiste 9 veces en unos 8 segundos. Si no sale, se vuelve a probar cada 60 segundos sin cortar la sesión.
+- **Cuándo no sale:** si el router de un lado usa un puerto distinto con cada destino, el otro no espera esa dirección y su firewall de Windows la descarta. Tampoco sale si una red no deja pasar UDP.
+- **IPv6** se usa si los dos lo tienen.
+- La app dice por dónde va: en la cinta, en el registro del anfitrión y, sobre el internet de cada equipo, en Ajustes → Por internet.
+
 ### 3.3 Llave recordada
 Al entrar a un equipo, el visor guarda su llave en «Mis equipos». Desde entonces usa esa y no la del directorio: así un directorio engañado no puede cambiarle el equipo, y se puede conectar aunque el directorio no responda.
 
@@ -250,6 +255,8 @@ Cambia de verdad el monitor del anfitrión. No es lo mismo que `ElegirAltura`, q
 
 ### 7.4 Archivos y portapapeles
 Cada pedido abre un canal bidireccional propio, así que puede haber varios a la vez. Empieza con un `Pedido` y el otro lado contesta `Contesta`. Van después del video y del control.
+
+**Freno al enviar** (desde la 0.9.6). La prioridad sola no basta: lo que ya salió hace cola en la red, y el ratón espera detrás. Por eso cada canal de estos mide cuánto tarda la ida y vuelta. Si tarda más de 40 ms (o un cuarto) por encima de lo normal, baja un 30 %; si no, sube. Empieza despacio por relé y deprisa si va directo. No cambia los mensajes: vale también contra versiones anteriores, para lo que envía el equipo con la 0.9.6. El contenido va en trozos de 256 KB, sin esperar respuesta por trozo.
 
 **Quién puede pedir qué.** Lo decide el lado que recibe el pedido:
 
