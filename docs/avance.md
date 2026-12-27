@@ -96,7 +96,7 @@
 - Sin instalar ya no se entra escribiendo la dirección de Tailscale o de la red local: se usa el número. Un programa que ya se «preparó» con la versión 0.1 conserva esa entrada.
 
 ## Fase 3: interfaz, barra, modo administrador e instalador
-**Estado:** en curso. Fabio la probó en `pc-pruebas`, pidió cinco cambios y falta que los pruebe.
+**Estado:** lista el 2026-12-26. Tras dos vueltas de cambios, Fabio la probó y dijo que funciona bien. La versión v0.3.0 se compiló en su PC y se subió a mano.
 
 ### Hecho
 - Pantalla de dos columnas, en claro y oscuro.
@@ -113,7 +113,7 @@
 - **Túnel TCP:** quitado.
 
 ### Segunda vuelta de Fabio (2026-12-26)
-- «Una vez que se minimiza no me deja ingresar»: con la conexión minimizada, el icono junto al reloj abría la ventana principal con «Conectar» ocupado. Ahora devuelve la conexión. Falta que Fabio confirme que era eso.
+- «Una vez que se minimiza no me deja ingresar»: con la conexión minimizada, el icono junto al reloj abría la ventana principal con «Conectar» ocupado. Ahora devuelve la conexión.
 - Modo administrador también en Soporte rápido y sin instalar: con la cuenta de administrador que se escribe desde lejos y un «Sí» de la persona en la pregunta de Windows.
 
 ### Comprobado (2026-12-26, dos copias en el mismo PC)
@@ -127,7 +127,7 @@
 - El paso de mensajes entre la app y el ayudante tiene prueba automática.
 
 ### Pendiente
-- Modo administrador de verdad: el servicio, la cuenta, los avisos de permiso y la pantalla de bloqueo **no se han probado todavía**, ni instalada ni en Soporte rápido. Hace falta una cuenta de administrador.
+- Fabio confirmó en general que funciona. No detalló si probó los avisos de permiso (UAC) y la pantalla de bloqueo en modo administrador.
 - Medir la latencia por internet entre dos equipos.
 - Probar «Teclado en pantalla» y «Bloquear».
 - GitHub Actions sigue sin arrancar: los trabajos quedan en cola.

@@ -2,12 +2,15 @@
 
 App propia de escritorio remoto. Un solo programa para Windows que sirve para controlar otro PC y para ser controlado. Más adelante tendrá una app para Android.
 
-**Estado: fase 3 en curso.** Ve y controla otro PC por internet con su número de 9 cifras. No hace falta tarjeta gráfica ni permiso de administrador. El avance está en [docs/avance.md](docs/avance.md).
+**Estado: fase 3 lista.** Ve y controla otro PC por internet con su número de 9 cifras. No hace falta tarjeta gráfica ni permiso de administrador. El avance está en [docs/avance.md](docs/avance.md).
 
 ## Descargar
 1. Entra a [Releases](https://github.com/fabioalcas/mi-remoto/releases) con tu cuenta de GitHub (el repositorio es privado).
-2. En la versión más reciente, baja `MiRemoto.exe`.
-3. Ábrelo. No necesita instalación.
+2. En la versión más reciente, baja el que necesites:
+   - `MiRemoto-Instalador.exe`: para dejarlo instalado.
+   - `MiRemoto.exe`: sin instalar.
+   - `MiRemoto-Soporte.exe`: para quien solo va a recibir ayuda.
+3. Ábrelo.
 
 Windows puede mostrar un aviso azul, porque el programa aún no tiene firma digital. Si lo bajaste de aquí, pulsa «Más información» y «Ejecutar de todas formas».
 
