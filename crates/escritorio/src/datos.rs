@@ -183,6 +183,15 @@ fn archivo_llamado(nombre: &str) -> Resultado<PathBuf> {
     Ok(PathBuf::from(base).join("MiRemoto").join(nombre))
 }
 
+/// ¿Es la primera vez que esta persona abre esta versión? Lo deja anotado.
+pub fn version_nueva() -> bool {
+    let Ok(nota) = archivo_llamado("version.txt") else {
+        return false;
+    };
+    fs::read_to_string(&nota).ok().as_deref() != Some(nucleo::VERSION)
+        && fs::write(nota, nucleo::VERSION).is_ok()
+}
+
 impl Datos {
     /// Lee los datos o los crea la primera vez.
     pub fn cargar() -> Resultado<Self> {

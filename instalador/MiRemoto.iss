@@ -68,6 +68,8 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; Registro propio en el Visor de eventos, servicio del modo administrador y reglas del firewall: la de conexión directa siempre, y la de la red local si se eligió.
 Filename: "{app}\MiRemoto.exe"; Parameters: "--administrador instalar"; StatusMsg: "Preparando el registro y el firewall..."; Flags: runhidden; Tasks: not red and not redsigue
 Filename: "{app}\MiRemoto.exe"; Parameters: "--administrador instalar-con-red"; StatusMsg: "Preparando el registro y el firewall..."; Flags: runhidden; Tasks: red or redsigue
+; Que Windows vuelva a leer los iconos y no enseñe los de la versión anterior.
+Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden nowait runasoriginaluser
 ; La app se abre con los permisos normales de la persona, no como administrador.
 Filename: "{app}\MiRemoto.exe"; Description: "Abrir KRONOX"; Flags: postinstall nowait skipifsilent runasoriginaluser
 ; Actualizar desde la app: sin preguntas, y al final vuelve a quedar abierta.

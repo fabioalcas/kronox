@@ -194,6 +194,9 @@ Add-Tabla 'CustomAction' @("Action $llave", 'Type SHORT NOT NULL', 'Source CHAR(
     , @('CerrarTodas', 3186, 'POWERSHELL', $cerrar)
     , @('Abrir', 210, 'Programa', $null)
     , @('PonerPowerShell', 51, 'POWERSHELL', '[System64Folder]WindowsPowerShell\v1.0\powershell.exe')
+    , @('PonerIconos', 51, 'ICONOS', '[System64Folder]ie4uinit.exe')
+    # 242: un programa de Windows, sin esperarlo y seguir aunque falle.
+    , @('Iconos', 242, 'ICONOS', '-show')
     , @('Parar', 3154, 'Programa', '--administrador parar-servicio')
     , @('Deshacer', 3410, 'Programa', '--administrador desinstalar')
     , @('Preparar', 3090, 'Programa', '--administrador instalar')
@@ -251,6 +254,9 @@ Add-Tabla 'InstallExecuteSequence' $pasos 1 ($comunes + @(
         , @('PublishFeatures', $null, 6300)
         , @('PublishProduct', $null, 6400)
         , @('InstallFinalize', $null, 6600)
+        # Que no se vean los iconos de la versión anterior.
+        , @('PonerIconos', $pone, 6610)
+        , @('Iconos', $pone, 6620)
     ))
 # Para sacar los archivos sin instalar: msiexec /a
 Add-Tabla 'AdminExecuteSequence' $pasos 1 @(

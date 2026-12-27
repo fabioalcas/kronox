@@ -24,7 +24,7 @@ cargo build --locked --release
 cargo run -p escritorio --example firmar -- target\entregables
 ```
 
-Después, crea en `kronox-descargas` un Release `vX.Y.Z` con los cinco archivos: `KRONOX.exe` y `KRONOX.msi`, para las personas; `MiRemoto.exe`, `MiRemoto.msi` y `novedad.bin`, para los equipos que se actualizan solos. Los hace todos la última orden. Los nombres no se cambian: los equipos ya instalados los buscan así. En cuanto sale, los equipos empiezan a instalarlo: pruébalo antes.
+Después, crea en `kronox-descargas` un Release `vX.Y.Z` con los cinco archivos: `KRONOX.exe` y `KRONOX.msi`, para las personas; `MiRemoto.exe`, `MiRemoto.msi` y `novedad.bin`, para los equipos que se actualizan solos. Los hace todos la última orden. La primera vez, pon también allí el `README.md` y el `logo.png` de `descargas-publicas/`. Los nombres no se cambian: los equipos ya instalados los buscan así. En cuanto sale, los equipos empiezan a instalarlo: pruébalo antes.
 
 La firma usa una llave que solo está en el PC de Fabio. Sin ella no se puede publicar para los equipos ya instalados.
 

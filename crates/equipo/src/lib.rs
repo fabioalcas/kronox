@@ -14,6 +14,7 @@ mod carpetas;
 pub mod ficha;
 pub mod frente;
 mod ganchos;
+pub mod iconos;
 pub mod mando;
 mod pantallas;
 pub mod permiso;

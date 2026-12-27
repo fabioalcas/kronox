@@ -431,6 +431,15 @@ fn mostrar_fallo(texto: &str) -> Result<(), slint::PlatformError> {
     ventana.run()
 }
 
+/// Slint crea las ventanas al empezar a atenderlas: se espera a que existan.
+fn poner_iconos() {
+    slint::Timer::single_shot(Duration::from_millis(10), || {
+        if !equipo::iconos::poner() {
+            poner_iconos();
+        }
+    });
+}
+
 fn abrir_app() -> Result<(), Fallo> {
     // La dibuja el procesador: con la tarjeta gráfica tarda el triple en abrir
     // y ocupa diez veces más memoria, y aquí solo hay textos y botones.
@@ -439,6 +448,7 @@ fn abrir_app() -> Result<(), Fallo> {
         .renderer_name("software".into())
         .select()?;
     equipo::tema::menus();
+    poner_iconos();
     let al_inicio = std::env::args().any(|a| a == "--inicio");
     if es_soporte()
         && let Some((programa, puesta)) = administrador::puesta()
@@ -538,6 +548,10 @@ fn abrir_app() -> Result<(), Fallo> {
     });
 
     let icono = poner_icono(&compartido, &botonera, &panel, &terminal);
+    if administrador::instalada() && datos::version_nueva() {
+        // También al actualizarse sola o por directiva, y para cada persona.
+        let _ = equipo::iconos::refrescar();
+    }
     motor.spawn(vivir(compartido, recepcion, red.clone()));
     // Instalada, la X la deja junto al reloj. Sin instalar, la cierra.
     let se_queda = icono.is_some() && administrador::instalada();
