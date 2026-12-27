@@ -1,5 +1,5 @@
 ﻿# Arma target\entregables\MiRemoto.exe: el programa con el instalador pegado
-# al final. Sin instalar da soporte; con su botón Instalar se queda con todo.
+# al final. El instalador no repite el programa: solo sabe su huella. Sin instalar da soporte; con su botón Instalar se queda con todo.
 # Antes hay que compilar: cargo build --locked --release
 # Con -Salida lo deja en otra carpeta, por si el de antes está abierto.
 param(
@@ -23,7 +23,9 @@ if ((Get-Item "$compilado\MiRemoto.exe").VersionInfo.ProductVersion -notlike "$v
 $inno = @("${env:ProgramFiles(x86)}", $env:ProgramFiles, "$env:LOCALAPPDATA\Programs") |
     ForEach-Object { "$_\Inno Setup 6\ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $inno) { throw 'Falta Inno Setup 6' }
-& $inno /Q "/DVersion=$version" "/DPrograma=$compilado\MiRemoto.exe" "/DSalida=$medio" "$PSScriptRoot\MiRemoto.iss"
+$huella = (Get-FileHash "$compilado\MiRemoto.exe" -Algorithm SHA256).Hash.ToLower()
+$tamano = (Get-Item "$compilado\MiRemoto.exe").Length
+& $inno /Q "/DVersion=$version" "/DHuella=$huella" "/DTamano=$tamano" "/DSalida=$medio" "$PSScriptRoot\MiRemoto.iss"
 if ($LASTEXITCODE) { throw 'Inno Setup no pudo armar el asistente' }
 
 # El final que lee crates\escritorio\src\instalar.rs: instalador, largo y marca.

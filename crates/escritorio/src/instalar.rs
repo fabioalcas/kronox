@@ -1,13 +1,16 @@
 //! El instalador viaja pegado al final de `MiRemoto.exe`: así el botón
 //! «Instalar» funciona sin bajar nada. Lo pega `instalador/armar.ps1`.
 //!
+//! El instalador no lleva dentro otra copia del programa: toma la que se le deja
+//! al lado, que es este mismo archivo sin el final, y comprueba su huella.
+//!
 //! Final del archivo: instalador, su largo (u64, primero el byte menor) y marca.
 
 use std::{
     error::Error,
     fs::{self, File},
     io::{Read, Seek, SeekFrom},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 const MARCA: &[u8; 16] = b"MIREMOTO-INST-1\0";
@@ -39,18 +42,31 @@ pub fn disponible() -> bool {
     propio.is_ok_and(|mut f| matches!(buscar(&mut f), Ok(Some(_))))
 }
 
+/// Deja en la carpeta el programa solo y el instalador. Dice dónde está este.
+fn separar(todo: &mut (impl Read + Seek), carpeta: &Path) -> Resultado<PathBuf> {
+    let largo = buscar(todo)?.ok_or("Esta copia no trae el instalador.")?;
+    let programa = todo.stream_position()?;
+    let ruta = carpeta.join("MiRemoto-Instalador.exe");
+    std::io::copy(
+        &mut todo.by_ref().take(largo),
+        &mut File::create_new(&ruta)?,
+    )?;
+    todo.rewind()?;
+    let mut solo = File::create_new(carpeta.join("MiRemoto-Programa.exe"))?;
+    std::io::copy(&mut todo.by_ref().take(programa), &mut solo)?;
+    Ok(ruta)
+}
+
 /// Saca el instalador a una carpeta temporal nueva.
 fn sacar() -> Resultado<PathBuf> {
     let mut propio = File::open(std::env::current_exe()?)?;
-    let largo = buscar(&mut propio)?.ok_or("Esta copia no trae el instalador.")?;
     let mut azar = [0; 8];
     getrandom::fill(&mut azar)?;
     let carpeta = std::env::temp_dir().join(format!("MiRemoto-{:016x}", u64::from_le_bytes(azar)));
     fs::create_dir(&carpeta)?;
-    let ruta = carpeta.join("MiRemoto-Instalador.exe");
-    let mut destino = File::create_new(&ruta)?;
-    std::io::copy(&mut propio.take(largo), &mut destino)?;
-    Ok(ruta)
+    separar(&mut propio, &carpeta).inspect_err(|_| {
+        let _ = fs::remove_dir_all(&carpeta);
+    })
 }
 
 /// Abre el asistente. Windows pide el permiso de administrador.
@@ -75,6 +91,16 @@ mod tests {
         let mut leido = String::new();
         archivo.take(10).read_to_string(&mut leido).unwrap();
         assert_eq!(leido, "instalador");
+        let carpeta = std::env::temp_dir().join(format!("miremoto-separar-{}", std::process::id()));
+        fs::create_dir(&carpeta).unwrap();
+        let ruta = separar(&mut Cursor::new(&bytes), &carpeta).unwrap();
+        let programa = fs::read(carpeta.join("MiRemoto-Programa.exe")).unwrap();
+        let instalador = fs::read(ruta).unwrap();
+        fs::remove_dir_all(&carpeta).unwrap();
+        assert_eq!(
+            (&programa[..], &instalador[..]),
+            (&b"programa"[..], &b"instalador"[..])
+        );
         // Un largo imposible no se cree.
         let n = bytes.len();
         bytes[n - 24..n - 16].copy_from_slice(&999u64.to_le_bytes());

@@ -40,7 +40,9 @@ Name: "arranque"; Description: "Abrir Mi Remoto al iniciar sesión en Windows"
 Name: "red"; Description: "Permitir entrar por la dirección de este equipo, desde su red local o Tailscale"; Flags: unchecked
 
 [Files]
-Source: "{#Programa}"; DestDir: "{app}"; DestName: "MiRemoto.exe"; Flags: ignoreversion
+; El programa no va aquí dentro, para no llevarlo dos veces: MiRemoto.exe lo deja al lado.
+; Al copiarlo se comprueba su huella; si no es exactamente ese, no se instala.
+Source: "{src}\MiRemoto-Programa.exe"; DestDir: "{app}"; DestName: "MiRemoto.exe"; ExternalSize: {#Tamano}; Hash: "{#Huella}"; Flags: external ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Mi Remoto"; Filename: "{app}\MiRemoto.exe"
@@ -67,6 +69,12 @@ begin
   if FileExists(ExpandConstant('{app}\MiRemoto.exe')) then
     Exec(ExpandConstant('{app}\MiRemoto.exe'), '--administrador parar-servicio', '', SW_HIDE, ewWaitUntilTerminated, Codigo);
   Result := '';
+end;
+
+{ Lo que dejó MiRemoto.exe al lado ya no hace falta. }
+procedure DeinitializeSetup();
+begin
+  DeleteFile(ExpandConstant('{src}\MiRemoto-Programa.exe'));
 end;
 
 [UninstallRun]
