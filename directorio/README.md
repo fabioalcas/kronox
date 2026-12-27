@@ -40,12 +40,24 @@ Quien quiera descubrir números tendría que probarlos uno a uno, y casi ninguno
 - Con **20 números inexistentes en un minuto**, esa conexión a internet queda en espera hasta que el minuto termina.
 - Mientras espera, recibe la misma respuesta exista o no el número: no saca ninguna pista.
 - A ese ritmo, recorrer los 900 millones de números desde una conexión llevaría décadas.
-- También hay tope de búsquedas (1000 por minuto), de avisos de los equipos (600 por minuto) y de números nuevos (100 por hora). Son altos porque una empresa entera sale a internet por la misma dirección.
+- También hay tope de búsquedas (5000 por minuto), de avisos de los equipos (1500 por minuto) y de números nuevos (500 por hora). Son altos porque una empresa entera sale a internet por la misma dirección.
 
 Quien use muchas conexiones a la vez irá más rápido. Aun así, saber un número no deja entrar: falta la clave, o que la otra persona acepte.
 
 ## Límites del plan gratuito
-100 000 peticiones al día. Cada equipo abierto gasta una por minuto, así que alcanza para unos 60 abiertos todo el día, o más si solo se usan en horario de oficina.
+100 000 peticiones al día. Depende de la versión de la app:
+
+- **0.9.4 o más:** cada equipo deja una línea abierta y da señal cada 6 minutos. Son 240 al día, así que caben **unos 400 equipos** encendidos siempre, aun contando cada señal como una petición entera. Cloudflare dice que esas señales no se cobran, pero no aclara si cuentan para el tope gratuito.
+- **0.9.3 o menos:** un aviso por minuto, 1440 al día. Caben unos 69.
+
+Mientras nadie entra ni sale, el directorio duerme y no gasta tiempo de trabajo.
 
 ## Para quien programa
-`npm run probar` prueba las reglas sin instalar nada. `node pruebas/local.ts` levanta un directorio de mentira en este PC. Los mensajes están en [docs/protocolo.md](../docs/protocolo.md).
+`npm run probar` prueba las reglas sin instalar nada. `node pruebas/local.ts` levanta un directorio de mentira en este PC, sin la línea abierta.
+
+Con el motor de Cloudflare, también en este PC y sin publicar nada:
+- `npm run local` levanta el directorio de verdad.
+- `node pruebas/linea.mjs` prueba la línea abierta: firmas, sueño y cortes de luz.
+- `node pruebas/carga.mjs 300` simula 300 equipos con la app, y los corta a todos a la vez.
+
+ Los mensajes están en [docs/protocolo.md](../docs/protocolo.md).

@@ -96,10 +96,10 @@ test("frena a quien recorre números, sin dar pistas", async () => {
 
 test("limita los números nuevos y rechaza mensajes raros", async () => {
   const { pedir } = nuevo();
-  for (let i = 0; i <= 100; i++) {
+  for (let i = 0; i <= 500; i++) {
     const pc = await equipo();
     const { estado } = await pedir("registrar", await pc.mensaje("registrar", NUMERO + i, AHORA));
-    assert.equal(estado, i < 100 ? 200 : 429);
+    assert.equal(estado, i < 500 ? 200 : 429);
   }
   const pc = await equipo();
   const bueno = await pc.mensaje("registrar", NUMERO, AHORA);
@@ -110,6 +110,41 @@ test("limita los números nuevos y rechaza mensajes raros", async () => {
     assert.equal((await pedir("buscar", { numeros })).estado, 400);
   }
   assert.equal((await pedir("otra", {})).estado, 404);
+});
+
+test("la línea abierta dice quién está, y sin ella no está", async () => {
+  const { memoria, pedir } = nuevo();
+  const pc = await equipo();
+  assert.equal((await pedir("linea", await pc.mensaje("registrar", NUMERO, AHORA))).estado, 401);
+  const mensaje = await pc.mensaje("linea", NUMERO, AHORA);
+  assert.equal((await pedir("linea", mensaje)).estado, 200);
+  assert.equal((await pedir("linea", mensaje)).estado, 400);
+  const buscar = async () => (await pedir("buscar", { numeros: [NUMERO] })).datos.equipos;
+  assert.deepEqual(await buscar(), [{ numero: NUMERO, llave: pc.llave, en_linea: false }]);
+  memoria.lineas.add(NUMERO);
+  assert.deepEqual(await buscar(), [{ numero: NUMERO, llave: pc.llave, en_linea: true }]);
+  // Volver al latido de antes también vale.
+  memoria.lineas.clear();
+  assert.equal((await pedir("latido", await pc.mensaje("latido", NUMERO, AHORA + 1))).estado, 200);
+  assert.deepEqual(await buscar(), [{ numero: NUMERO, llave: pc.llave, en_linea: true }]);
+});
+
+test("mirar tampoco sirve para recorrer números", async () => {
+  const memoria = new Memoria();
+  const reglas = new Reglas(memoria);
+  const pc = await equipo();
+  const mensaje = await pc.mensaje("registrar", NUMERO, AHORA);
+  await reglas.atender("registrar", mensaje, SERVIDOR, "a", AHORA);
+  const inventados = Array.from({ length: 30 }, (_, i) => 300_000_000 + i);
+  assert.equal(reglas.atento(AHORA), false);
+  const primero = reglas.mirar([NUMERO, ...inventados], "a", AHORA);
+  assert.deepEqual(primero, { estado: 200, datos: { estados: [[NUMERO, true]], vistos: 21 } });
+  assert.equal(reglas.atento(AHORA + 59_000), true);
+  assert.equal(reglas.mirar([NUMERO], "a", AHORA).estado, 429);
+  assert.equal(reglas.mirar([NUMERO], "a", AHORA + 60_000).estado, 200);
+  for (const malo of [null, "x", [1], Array(1001).fill(NUMERO)]) {
+    assert.equal(reglas.mirar(malo, "b", AHORA).estado, 400);
+  }
 });
 
 test("agrupa las direcciones IPv6 de una misma casa", () => {

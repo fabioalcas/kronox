@@ -33,9 +33,23 @@ Todo va por HTTPS, con `POST` y JSON de hasta 4 KiB:
 - **Firma:** Ed25519 con la llave de iroh del equipo, sobre este texto con saltos de línea `\n`: `miremoto-directorio-1`, la operación (`registrar`, `latido` o `borrar`), el servidor al que se envía, el número, la llave y el momento. Así no sirve para otra operación, otro número ni otro directorio.
 - **Dueño:** el primero que registra un número libre se lo queda. Solo su llave puede refrescarlo o borrarlo. Una llave tiene un solo número: si registra otro, suelta el anterior.
 - **Repeticiones:** `momento` no puede alejarse más de 60 segundos del reloj del directorio y tiene que ser mayor que el último. Si no, responde 400 (`hora` o `repetido`) con su propia `hora`, y la app corrige y reintenta una vez. La «última hora visto» que se guarda es ese `momento`.
-- **Latido:** cada 60 segundos. Sin latido en 150 segundos, `en_linea` es falso. El número no se libera.
-- **Límites por fuente** (IPv4, o los primeros 48 bits de una IPv6), en cada minuto: 20 números inexistentes, 1000 números buscados y 600 operaciones firmadas; y 100 números nuevos por hora (una empresa entera sale por la misma dirección). Al pasarse, responde 429 `espera` con `segundos` a todo lo de esa clase, exista o no el número. La fuente solo se usa para contar en memoria, mezclada con un dato al azar, y no se guarda.
+- **En línea:** quien tiene abierta la línea del punto 3.1.1, o quien mandó un latido hace menos de 150 segundos. El número no se libera nunca solo.
+- **Latido:** cada 60 segundos. Es el modo de las versiones hasta la 0.9.3 y el de reserva de las nuevas.
+- **Límites por fuente** (IPv4, o los primeros 48 bits de una IPv6), en cada minuto: 20 números inexistentes, 5000 números buscados y 1500 operaciones firmadas o listas de «mirar»; y 500 números nuevos por hora (una empresa entera sale por la misma dirección). Al pasarse, responde 429 `espera` con `segundos` a todo lo de esa clase, exista o no el número. La fuente solo se usa para contar en memoria, mezclada con un dato al azar que nunca se guarda y que cambia cada vez que el directorio despierta. Tras una búsqueda fallida se queda despierto un minuto, para no olvidar la cuenta.
 - Si el número propio está `ocupado`, la app crea otro y lo registra.
+
+#### 3.1.1 Línea abierta (desde la 0.9.4)
+Un WebSocket que el equipo deja abierto. Mientras está quieto, el directorio duerme (hibernación de Durable Objects) y no gasta.
+
+- **Abrir:** `GET /v1/linea` con `Upgrade: websocket` y las cabeceras `x-numero`, `x-llave`, `x-momento` y `x-firma`: lo mismo que `registrar`, firmado con la operación `linea`. También registra el número. Solo entra en el directorio si todo está bien.
+- **Lo primero que llega** es `{"listo":true}`, o el mismo error que daría `registrar` (`{"error":…}`, con `hora` o `segundos`) y el cierre. Un directorio sin línea contesta 404.
+- **Una por número:** si el mismo equipo abre otra, la anterior se cierra con el código 4001. Quien lo recibe no vuelve a llamar enseguida.
+- **Señal:** el equipo manda el texto `ping` cada 6 minutos y Cloudflare contesta `pong` sin despertar al directorio. Aparte, cada 50 segundos va un ping del propio WebSocket, que no se cobra, para que el router no cierre la línea; sin respuesta en 20 segundos, se da por cortada.
+- **Mirar:** `{"mira":[números]}`, hasta 1000. Reemplaza a la lista anterior. Responde `{"estados":[[número, en_linea]…],"vistos":n}`: los que existen entre los `n` primeros. Se detiene al llegar al tope de números inexistentes, así que no sirve para recorrerlos; si la lista quedó a medias, la app la pide otra vez entre 1 y 6 minutos después. Cuenta en los mismos límites; al pasarse, `{"error":"espera","segundos":s}`.
+- **Cambios:** `{"cambio":[número, en_linea]}` en cuanto uno de los que mira abre o pierde su línea. Cada 5 minutos se repasa todo y llega `{"estados":…}` otra vez, sin `vistos`.
+- **Corte sin aviso** (se fue la luz): a los 8 minutos sin señal deja de contar. Con el repaso, como mucho 13 minutos.
+- **Volver a llamar:** se espera un tiempo al azar entre 1 segundo y un tope que empieza en 10 y se dobla con cada fallo, hasta 300. Una línea que duró más de un minuto vuelve a empezar la cuenta. Si el directorio dice cuánto esperar, se suma.
+- **Red que no deja:** tras 3 fallos seguidos de la línea, si por `registrar` sí se llega, se usa el latido y se prueba la línea otra vez cada 30 minutos. Con un 404 se pasa directo.
 
 ### 3.2 Relé (por internet)
 El directorio da la llave, no el lugar. El visor llama a esa llave por los relés configurados: los públicos de iroh, o el que se ponga en Ajustes. **Los dos equipos deben usar el mismo.** El anfitrión mantiene una conexión de salida con su relé, y por ahí le llega la llamada.

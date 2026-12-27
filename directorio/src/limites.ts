@@ -9,9 +9,9 @@ const TOPES: Record<Clase, { tope: number; plazo: number }> = {
   // Lo que de verdad frena a quien recorre números: casi todos no existen.
   vacias: { tope: 20, plazo: MINUTO },
   // Una empresa entera sale a internet por la misma dirección.
-  busquedas: { tope: 1000, plazo: MINUTO },
-  firmadas: { tope: 600, plazo: MINUTO },
-  nuevos: { tope: 100, plazo: HORA },
+  busquedas: { tope: 5000, plazo: MINUTO },
+  firmadas: { tope: 1500, plazo: MINUTO },
+  nuevos: { tope: 500, plazo: HORA },
 };
 
 /** Agrupa las IPv6 de una misma casa u oficina (primeros 48 bits). */
@@ -35,6 +35,12 @@ export class Limites {
     if (!cuenta || cuenta.hasta <= ahora) return 0;
     const lleno = cuenta.cuantas >= TOPES[clase].tope || cuenta.cuantas + cuantas > TOPES[clase].tope;
     return lleno ? Math.ceil((cuenta.hasta - ahora) / 1000) : 0;
+  }
+
+  /** Cuántas más admite ahora. */
+  quedan(clase: Clase, fuente: string, ahora: number): number {
+    const cuenta = this.#cuentas.get(`${clase} ${fuente}`);
+    return TOPES[clase].tope - (cuenta && cuenta.hasta > ahora ? cuenta.cuantas : 0);
   }
 
   sumar(clase: Clase, fuente: string, ahora: number, cuantas = 1): void {

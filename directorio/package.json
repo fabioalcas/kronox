@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "local": "wrangler dev --ip 127.0.0.1 --port 8787",
     "probar": "node --test \"pruebas/*.test.ts\"",
     "revisar": "tsc --noEmit",
     "publicar": "wrangler deploy"
