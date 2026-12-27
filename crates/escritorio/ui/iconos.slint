@@ -1,0 +1,27 @@
+import { Tema } from "tema.slint";
+
+// Dibujos propios de 24 × 24, hechos con líneas.
+component Trazo inherits Path {
+    viewbox-width: 24;
+    viewbox-height: 24;
+    width: 20px;
+    height: 20px;
+    stroke: Tema.texto;
+    stroke-width: 1.75px;
+}
+
+export component IconoAjustes inherits Rectangle {
+    width: 20px;
+    height: 20px;
+    Trazo { commands: "M 12 1.5 V 5 M 12 19 V 22.5 M 1.5 12 H 5 M 19 12 H 22.5 M 4.6 4.6 L 7 7 M 17 17 L 19.4 19.4 M 4.6 19.4 L 7 17 M 17 7 L 19.4 4.6"; stroke-width: 3px; }
+    Trazo { commands: "M 5 12 A 7 7 0 1 1 19 12 A 7 7 0 1 1 5 12 Z"; }
+    Trazo { commands: "M 9.5 12 A 2.5 2.5 0 1 1 14.5 12 A 2.5 2.5 0 1 1 9.5 12 Z"; }
+}
+
+export component IconoCarpeta inherits Trazo {
+    commands: "M 3 6 H 9.5 L 11.5 8.5 H 21 V 19 H 3 Z";
+}
+
+export component IconoRefrescar inherits Trazo {
+    commands: "M 19 12 A 7 7 0 1 1 16.5 6.6 M 17.2 2.5 V 7.2 H 12.5";
+}

@@ -1,5 +1,6 @@
 //! Decide cuánta calidad cabe en la red. Ver docs/protocolo.md, punto 7.
 
+use nucleo::mensajes::Calidad;
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -14,6 +15,8 @@ pub const SIN_CONFIRMAR: usize = 3;
 
 pub struct Caudal {
     bits: u32,
+    /// Entre cuánto y cuánto puede variar, según lo que se prefiera.
+    limites: (u32, u32),
     en_camino: VecDeque<(u32, Instant)>,
     mejor: Duration,
     ultimo_cambio: Instant,
@@ -23,10 +26,20 @@ impl Caudal {
     pub fn nuevo(ahora: Instant) -> Self {
         Self {
             bits: INICIAL,
+            limites: (MINIMO, MAXIMO),
             en_camino: VecDeque::new(),
             mejor: Duration::from_millis(100),
             ultimo_cambio: ahora,
         }
+    }
+
+    pub fn preferir(&mut self, calidad: Calidad) {
+        self.limites = match calidad {
+            Calidad::Automatica => (MINIMO, MAXIMO),
+            Calidad::Nitida => (8_000_000, MAXIMO),
+            Calidad::Fluida => (MINIMO, 5_000_000),
+        };
+        self.bits = self.bits.clamp(self.limites.0, self.limites.1);
     }
 
     pub fn bits(&self) -> u32 {
@@ -59,11 +72,11 @@ impl Caudal {
         let desde = ahora - self.ultimo_cambio;
         if retraso > self.mejor + MARGEN {
             if desde >= Duration::from_millis(500) {
-                self.bits = (self.bits / 10 * 7).max(MINIMO);
+                self.bits = (self.bits / 10 * 7).max(self.limites.0);
                 self.ultimo_cambio = ahora;
             }
         } else if desde >= Duration::from_secs(1) {
-            self.bits = (self.bits / 20 * 21).min(MAXIMO);
+            self.bits = (self.bits / 20 * 21).min(self.limites.1);
             self.ultimo_cambio = ahora;
         }
     }
@@ -96,6 +109,17 @@ mod tests {
             caudal.visto(n, ms(u64::from(n) * 1000 + 10));
         }
         assert_eq!(caudal.bits(), MAXIMO);
+    }
+
+    #[test]
+    fn respeta_lo_que_se_prefiere() {
+        let mut caudal = Caudal::nuevo(Instant::now());
+        caudal.preferir(Calidad::Fluida);
+        assert_eq!(caudal.bits(), 5_000_000);
+        caudal.preferir(Calidad::Nitida);
+        assert_eq!(caudal.bits(), 8_000_000);
+        caudal.preferir(Calidad::Automatica);
+        assert_eq!(caudal.bits(), 8_000_000);
     }
 
     #[test]

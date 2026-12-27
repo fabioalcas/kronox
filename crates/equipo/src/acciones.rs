@@ -1,0 +1,57 @@
+//! Lo que el visor puede pedir con un botón, siempre con los permisos del usuario.
+
+use crate::Resultado;
+use nucleo::mensajes::Accion;
+use std::{path::Path, process::Command};
+use windows::{
+    Win32::{
+        Foundation::E_FAIL,
+        System::Shutdown::LockWorkStation,
+        UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+    },
+    core::{HSTRING, PCWSTR, w},
+};
+
+pub fn hacer(accion: Accion) -> Resultado<()> {
+    match accion {
+        // Con una cuenta normal se abre sin permisos altos y se puede manejar de
+        // lejos. Con una de administrador, el propio programa se eleva: se ve,
+        // pero Windows no deja manejarlo.
+        Accion::AdministradorTareas => Command::new(de_sistema("Taskmgr.exe"))
+            .env("__COMPAT_LAYER", "RunAsInvoker")
+            .spawn()
+            .map(drop)
+            .map_err(|_| E_FAIL.into()),
+        // SAFETY: llamada sin argumentos.
+        Accion::Bloquear => unsafe { LockWorkStation() },
+        Accion::TecladoPantalla => abrir(Path::new(&de_sistema("osk.exe"))),
+    }
+}
+
+fn de_sistema(programa: &str) -> String {
+    let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    format!(r"{windows}\System32\{programa}")
+}
+
+/// Abre un programa como si se pulsara dos veces. Si pide administrador,
+/// Windows pregunta.
+pub fn abrir(programa: &Path) -> Resultado<()> {
+    let programa = HSTRING::from(programa.as_os_str());
+    // SAFETY: los textos viven toda la llamada.
+    let resultado = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &programa,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // Por debajo de 33 es un código de error.
+    if resultado.0 as isize > 32 {
+        Ok(())
+    } else {
+        Err(E_FAIL.into())
+    }
+}

@@ -5,7 +5,7 @@ use super::{
     codificador::{Comprimido, leer, poner, tipo_video},
     par,
 };
-use crate::Resultado;
+use crate::{Pantalla, Resultado};
 use std::{mem::ManuallyDrop, time::Duration};
 use windows::{
     Win32::{
@@ -16,7 +16,6 @@ use windows::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
             Variant::VARIANT,
         },
-        UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN},
     },
     core::Interface,
 };
@@ -25,36 +24,33 @@ const CUADROS_POR_SEGUNDO: u32 = 30;
 /// Más calidad que esta cansa al procesador sin que se note.
 const BITS_MAXIMO: u32 = 8_000_000;
 
-/// Copia de la pantalla principal con las funciones clásicas de Windows.
+/// Copia de una pantalla con las funciones clásicas de Windows.
 pub struct CapturaSimple {
+    /// Todo el escritorio, con todas las pantallas.
     pantalla: HDC,
     memoria: HDC,
     dibujo: HBITMAP,
     anterior: HGDIOBJ,
     puntos: *const u8,
-    origen: (i32, i32),
+    origen: Pantalla,
     ultima: Vec<u8>,
     pub ancho: u32,
     pub alto: u32,
 }
 
 impl CapturaSimple {
-    pub fn nueva(maximo: (u32, u32)) -> Resultado<Self> {
+    pub fn nueva(origen: &Pantalla, maximo: (u32, u32)) -> Resultado<Self> {
         // SAFETY: cada objeto se comprueba y lo suelta `drop`. `puntos` es de
         // `dibujo`, vive lo mismo que él y mide ancho × alto × 4 bytes.
         unsafe {
-            let origen = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-            let (ancho, alto) = super::codificador::ajustar(
-                (origen.0.max(2) as u32, origen.1.max(2) as u32),
-                maximo,
-            );
+            let (ancho, alto) = super::codificador::ajustar((origen.ancho, origen.alto), maximo);
             let mut nueva = Self {
                 pantalla: GetDC(None),
                 memoria: HDC::default(),
                 dibujo: HBITMAP::default(),
                 anterior: HGDIOBJ::default(),
                 puntos: std::ptr::null(),
-                origen,
+                origen: *origen,
                 ultima: vec![],
                 ancho,
                 alto,
@@ -89,11 +85,13 @@ impl CapturaSimple {
         // antes de leer los `ancho × alto × 4` bytes del dibujo.
         let puntos = unsafe {
             let (w, h) = (self.ancho as i32, self.alto as i32);
-            if self.origen != (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) {
-                return Err(E_FAIL.into()); // Cambió la resolución.
+            if !self.origen.sigue() {
+                return Err(E_FAIL.into()); // Cambió la pantalla.
             }
-            if self.origen == (w, h) {
-                BitBlt(self.memoria, 0, 0, w, h, Some(self.pantalla), 0, 0, SRCCOPY)?;
+            let (x, y) = (self.origen.x, self.origen.y);
+            let (ow, oh) = (self.origen.ancho as i32, self.origen.alto as i32);
+            if (ow, oh) == (w, h) {
+                BitBlt(self.memoria, 0, 0, w, h, Some(self.pantalla), x, y, SRCCOPY)?;
             } else {
                 StretchBlt(
                     self.memoria,
@@ -102,10 +100,10 @@ impl CapturaSimple {
                     w,
                     h,
                     Some(self.pantalla),
-                    0,
-                    0,
-                    self.origen.0,
-                    self.origen.1,
+                    x,
+                    y,
+                    ow,
+                    oh,
                     SRCCOPY,
                 )
                 .ok()?;

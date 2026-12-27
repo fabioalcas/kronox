@@ -5,13 +5,13 @@ use crate::{
     Resultado,
     registro::{self, Anotacion},
 };
-use std::path::PathBuf;
+use std::{os::windows::process::CommandExt, path::PathBuf, process::Command};
 use windows::{
     Win32::{
         Foundation::{CloseHandle, E_ACCESSDENIED, E_FAIL, E_INVALIDARG, ERROR_SUCCESS},
         System::{
             Registry::*,
-            Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+            Threading::{CREATE_NO_WINDOW, GetExitCodeProcess, INFINITE, WaitForSingleObject},
         },
         UI::{
             Shell::{
@@ -28,6 +28,9 @@ const AJUSTES: &str = r"SOFTWARE\MiRemoto";
 const REGISTRO: &str = r"SYSTEM\CurrentControlSet\Services\EventLog\MiRemoto";
 /// Textos genéricos de .NET, incluidos en Windows 10 y 11.
 const TEXTOS: &str = r"%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll";
+/// Red local y Tailscale. Nada de internet.
+const ORIGENES: &str =
+    "LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7,fe80::/10";
 /// Sistema y administradores: todo. Usuarios: solo añadir, ni leer ni borrar.
 const PERMISOS: &str = "O:BAG:SYD:(A;;0xf0007;;;SY)(A;;0x7;;;BA)(A;;0x2;;;IU)";
 
@@ -35,12 +38,20 @@ const PERMISOS: &str = "O:BAG:SYD:(A;;0xf0007;;;SY)(A;;0x7;;;BA)(A;;0x2;;;IU)";
 pub enum Tarea {
     ActivarDesatendido,
     DesactivarDesatendido,
+    /// Las tres siguientes las pide el instalador.
+    Instalar,
+    /// Además, recibir de la red local y Tailscale.
+    InstalarConRed,
+    Desinstalar,
 }
 
 impl Tarea {
-    const TODAS: [(Self, &str); 2] = [
+    const TODAS: [(Self, &str); 5] = [
         (Self::ActivarDesatendido, "activar-desatendido"),
         (Self::DesactivarDesatendido, "desactivar-desatendido"),
+        (Self::Instalar, "instalar"),
+        (Self::InstalarConRed, "instalar-con-red"),
+        (Self::Desinstalar, "desinstalar"),
     ];
 
     /// Lee `--administrador <tarea>`.
@@ -105,11 +116,14 @@ pub fn hacer(tarea: Tarea) -> Resultado<()> {
     match tarea {
         Tarea::ActivarDesatendido => crear_registro().and_then(|()| desatendido(true)),
         Tarea::DesactivarDesatendido => desatendido(false),
+        Tarea::Instalar => crear_registro().and_then(|()| cerrar_red_local()),
+        Tarea::InstalarConRed => crear_registro().and_then(|()| abrir_red_local()),
+        Tarea::Desinstalar => desinstalar(),
     }
 }
 
 /// ¿Permitió un administrador que este mismo programa reciba de la red local?
-/// Lo hacía la versión 0.1; desde la 0.2 queda para el instalador.
+/// Se elige en el instalador.
 pub fn red_local_permitida() -> bool {
     ruta().is_ok_and(|ruta| {
         leer_texto("Programa").is_some_and(|p| p.eq_ignore_ascii_case(&ruta.to_string_lossy()))
@@ -133,6 +147,75 @@ fn crear_registro() -> Resultado<()> {
     let origen = format!(r"{REGISTRO}\MiRemoto");
     escribir_numero(&origen, "TypesSupported", 7)?;
     escribir_texto(&origen, "EventMessageFile", TEXTOS, REG_EXPAND_SZ)
+}
+
+/// Regla de entrada del firewall, solo para este programa y redes privadas.
+fn abrir_red_local() -> Resultado<()> {
+    let programa = ruta()?.to_string_lossy().into_owned();
+    quitar_reglas(&programa);
+    netsh(&[
+        "add",
+        "rule",
+        "name=Mi Remoto",
+        "description=Conexiones de Mi Remoto desde la red local y Tailscale",
+        "dir=in",
+        "action=allow",
+        "profile=any",
+        "edge=no",
+        &format!("remoteip={ORIGENES}"),
+        &format!("program={programa}"),
+    ])?;
+    escribir_texto(AJUSTES, "Programa", &programa, REG_SZ)
+}
+
+fn cerrar_red_local() -> Resultado<()> {
+    quitar_reglas(&ruta()?.to_string_lossy());
+    escribir_texto(AJUSTES, "Programa", "", REG_SZ)
+}
+
+/// Quita solo reglas de este programa: si alguien pulsó «Cancelar» en el
+/// aviso de Windows, quedó un bloqueo que ganaría al permiso.
+fn quitar_reglas(programa: &str) {
+    let _ = netsh(&[
+        "delete",
+        "rule",
+        "name=all",
+        "dir=in",
+        &format!("program={programa}"),
+    ]);
+}
+
+/// Deshace lo del instalador. El registro de conexiones se conserva: la app
+/// no borra su propio rastro.
+fn desinstalar() -> Resultado<()> {
+    if desatendido_activo() {
+        desatendido(false)?;
+    }
+    cerrar_red_local()
+}
+
+fn netsh(argumentos: &[&str]) -> Resultado<()> {
+    let sistema = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let estado = Command::new(format!(r"{sistema}\System32\netsh.exe"))
+        .args(["advfirewall", "firewall"])
+        .args(argumentos)
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .output()
+        .map_err(|_| E_FAIL)?
+        .status;
+    if estado.success() {
+        Ok(())
+    } else {
+        Err(E_FAIL.into())
+    }
+}
+
+/// Cuántas veces ha arrancado Windows: cambia al reiniciar.
+pub fn arranque() -> Option<u32> {
+    leer_numero_de(
+        r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
+        "BootId",
+    )
 }
 
 fn desatendido(activo: bool) -> Resultado<()> {
@@ -176,12 +259,16 @@ fn escribir(clave: &str, nombre: &str, tipo: REG_VALUE_TYPE, bytes: &[u8]) -> Re
 }
 
 fn leer_numero(nombre: &str) -> Option<u32> {
+    leer_numero_de(AJUSTES, nombre)
+}
+
+fn leer_numero_de(clave: &str, nombre: &str) -> Option<u32> {
     let (mut valor, mut largo) = (0u32, 4u32);
     // SAFETY: `valor` tiene los 4 bytes que se anuncian en `largo`.
     let estado = unsafe {
         RegGetValueW(
             HKEY_LOCAL_MACHINE,
-            &HSTRING::from(AJUSTES),
+            &HSTRING::from(clave),
             &HSTRING::from(nombre),
             RRF_RT_REG_DWORD,
             None,

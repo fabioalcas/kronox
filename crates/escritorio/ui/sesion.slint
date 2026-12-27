@@ -1,0 +1,338 @@
+import { Tema } from "tema.slint";
+import { Boton, Campo, Parrafo, Pulsable } from "piezas.slint";
+import { IconoCarpeta } from "iconos.slint";
+
+// Botón bajo, a la medida de la barra. Con `flecha` abre un menú.
+component BotonBarra inherits Pulsable {
+    in property <string> text;
+    in property <bool> flecha;
+    in property <bool> suave;
+    etiqueta: text;
+    height: 32px;
+    background: self.encima ? Tema.encima : transparent;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+        Text {
+            vertical-alignment: center;
+            text: root.text;
+            color: root.suave ? Tema.texto-suave : Tema.texto;
+            font-size: 14px;
+        }
+        if root.flecha: VerticalLayout {
+            alignment: center;
+            Path {
+                width: 8px;
+                height: 5px;
+                viewbox-width: 8;
+                viewbox-height: 5;
+                commands: "M 0.5 0.5 L 4 4 L 7.5 0.5";
+                stroke: Tema.texto-suave;
+                stroke-width: 1.5px;
+            }
+        }
+    }
+}
+
+component Medida inherits Text {
+    vertical-alignment: center;
+    color: Tema.texto;
+    font-size: 14px;
+    font-weight: 600;
+    accessible-role: text;
+}
+
+// Barra sobre la pantalla remota. Plegada, solo deja ver latencia y FPS.
+export component BarraControl inherits Window {
+    in property <string> nombre;
+    // Negativo: todavía sin medir.
+    in property <int> ms: -1;
+    in property <int> fps;
+    in property <[string]> pantallas;
+    in property <int> pantalla;
+    in property <int> altura;
+    in property <int> calidad;
+    in property <bool> completa;
+    in property <bool> plegada;
+    in-out property <string> aviso;
+    callback elegir-pantalla(int);
+    callback elegir-altura(int);
+    callback elegir-calidad(int);
+    // Una de: completa, plegar, tareas, bloquear, teclado, archivos, volver, desconectar.
+    callback hacer(string);
+    property <string> latencia: ms < 0 ? "… ms" : ms + " ms";
+    property <string> cuadros: fps + " FPS";
+
+    title: "Mi Remoto: controles";
+    icon: @image-url("../recursos/icono.png");
+    no-frame: true;
+    background: Tema.tarjeta;
+    default-font-family: Tema.fuente;
+    preferred-width: 960px;
+    preferred-height: 48px;
+
+    Timer {
+        interval: 5s;
+        running: root.aviso != "";
+        triggered => { root.aviso = ""; }
+    }
+    if root.plegada: Pulsable {
+        border-radius: 0px;
+        etiqueta: "Mostrar la barra. " + root.latencia + ", " + root.cuadros;
+        background: self.encima ? Tema.encima : Tema.tarjeta;
+        clicked => { root.hacer("plegar"); }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 16px;
+            Medida { text: root.latencia; }
+            Medida { text: root.cuadros; }
+        }
+    }
+    if !root.plegada: FocusScope {
+        key-pressed(evento) => {
+            if (evento.text == Key.Escape) {
+                root.hacer("volver");
+                return accept;
+            }
+            return reject;
+        }
+        HorizontalLayout {
+            padding: 8px;
+            padding-left: 16px;
+            spacing: 4px;
+            Medida {
+                min-width: 56px;
+                text: root.latencia;
+            }
+            Medida {
+                min-width: 64px;
+                text: root.cuadros;
+            }
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: root.aviso != "" ? root.aviso : root.nombre;
+                color: Tema.texto-suave;
+                font-size: 14px;
+                overflow: elide;
+                accessible-role: text;
+            }
+            if root.pantallas.length > 1: Rectangle {
+                horizontal-stretch: 0;
+                boton-pantalla := BotonBarra {
+                    text: "Pantalla " + (root.pantalla + 1);
+                    flecha: true;
+                    clicked => { menu-pantalla.show({ x: 0px, y: 36px }); }
+                }
+                menu-pantalla := ContextMenuArea {
+                    Menu {
+                        for nombre[i] in root.pantallas: MenuItem {
+                            title: nombre;
+                            checkable: true;
+                            checked: root.pantalla == i;
+                            activated => { root.elegir-pantalla(i); }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 0;
+                BotonBarra {
+                    text: root.calidad == 1 ? "Calidad" : root.calidad == 2 ? "Fluidez" : "Automático";
+                    etiqueta: "Calidad: " + self.text;
+                    flecha: true;
+                    clicked => { menu-calidad.show({ x: 0px, y: 36px }); }
+                }
+                menu-calidad := ContextMenuArea {
+                    Menu {
+                        MenuItem {
+                            title: "Automático: según la red";
+                            checkable: true;
+                            checked: root.calidad == 0;
+                            activated => { root.elegir-calidad(0); }
+                        }
+                        MenuItem {
+                            title: "Calidad: imagen más nítida";
+                            checkable: true;
+                            checked: root.calidad == 1;
+                            activated => { root.elegir-calidad(1); }
+                        }
+                        MenuItem {
+                            title: "Fluidez: responde más rápido";
+                            checkable: true;
+                            checked: root.calidad == 2;
+                            activated => { root.elegir-calidad(2); }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 0;
+                BotonBarra {
+                    text: root.altura == 0 ? "Original" : root.altura + "p";
+                    etiqueta: "Resolución: " + self.text;
+                    flecha: true;
+                    clicked => { menu-altura.show({ x: 0px, y: 36px }); }
+                }
+                menu-altura := ContextMenuArea {
+                    Menu {
+                        MenuItem {
+                            title: "Resolución original";
+                            checkable: true;
+                            checked: root.altura == 0;
+                            activated => { root.elegir-altura(0); }
+                        }
+                        for alto in [1440, 1080, 720]: MenuItem {
+                            title: "Hasta " + alto + "p";
+                            checkable: true;
+                            checked: root.altura == alto;
+                            activated => { root.elegir-altura(alto); }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 0;
+                BotonBarra {
+                    text: "Acciones";
+                    flecha: true;
+                    clicked => { menu-acciones.show({ x: 0px, y: 36px }); }
+                }
+                menu-acciones := ContextMenuArea {
+                    Menu {
+                        MenuItem {
+                            title: "Administrador de tareas";
+                            activated => { root.hacer("tareas"); }
+                        }
+                        MenuItem {
+                            title: "Teclado en pantalla";
+                            activated => { root.hacer("teclado"); }
+                        }
+                        MenuItem {
+                            title: "Bloquear (no podrás desbloquearlo desde aquí)";
+                            activated => { root.hacer("bloquear"); }
+                        }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: "Ctrl + Alt + Supr (todavía no disponible)";
+                            enabled: false;
+                        }
+                    }
+                }
+            }
+            BotonBarra {
+                text: "Archivos";
+                suave: true;
+                clicked => { root.hacer("archivos"); }
+            }
+            BotonBarra {
+                text: root.completa ? "Salir de completa" : "Pantalla completa";
+                clicked => { root.hacer("completa"); }
+            }
+            BotonBarra {
+                text: "Ocultar";
+                etiqueta: "Ocultar la barra";
+                clicked => { root.hacer("plegar"); }
+            }
+            Boton {
+                height: 32px;
+                text: "Desconectar";
+                clicked => { root.hacer("desconectar"); }
+            }
+        }
+    }
+}
+
+// Pide a dónde lleva el túnel y por qué puerto de este PC se entra.
+export component VentanaTunel inherits Window {
+    in property <bool> elegir-equipo;
+    in-out property <string> equipo <=> cual.text;
+    in-out property <string> destino <=> campo.text;
+    in-out property <string> puerto <=> local.text;
+    in property <string> error;
+    callback abrir(string, string, string);
+    callback sugerir(string) -> string;
+    callback cancelar();
+    public function enfocar() { if (root.elegir-equipo) { cual.focus(); } else { campo.focus(); } }
+    function intentar() { root.abrir(cual.text, campo.text, local.text); }
+    // El puerto se propone solo, hasta que la persona escriba uno.
+    in-out property <bool> tocado;
+
+    title: "Mi Remoto: abrir túnel";
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    width: 480px;
+
+    FocusScope {
+        key-pressed(evento) => {
+            if (evento.text == Key.Escape) {
+                root.cancelar();
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Text {
+                text: "Abrir túnel";
+                color: Tema.texto;
+                font-size: 20px;
+                font-weight: 600;
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Parrafo { text: "A través de este equipo"; }
+                cual := Campo {
+                    placeholder: "Número o nombre del equipo";
+                    etiqueta: "Equipo";
+                    accepted => { campo.focus(); }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Parrafo { text: "Destino, visto desde ese equipo"; }
+                campo := Campo {
+                    placeholder: "10.20.10.140:3389";
+                    etiqueta: "Destino";
+                    accepted => { root.intentar(); }
+                    edited => {
+                        if (!root.tocado) {
+                            local.text = root.sugerir(self.text);
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Parrafo { text: "Puerto en este PC. Luego te conectas a localhost y este puerto"; }
+                local := Campo {
+                    placeholder: "13389";
+                    etiqueta: "Puerto en este PC";
+                    accepted => { root.intentar(); }
+                    edited => { root.tocado = true; }
+                }
+            }
+            if root.error != "": Parrafo {
+                text: root.error;
+                color: Tema.texto;
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                Boton {
+                    horizontal-stretch: 1;
+                    text: "Cancelar";
+                    clicked => { root.cancelar(); }
+                }
+                Boton {
+                    horizontal-stretch: 1;
+                    principal: true;
+                    text: "Abrir";
+                    clicked => { root.intentar(); }
+                }
+            }
+        }
+    }
+}

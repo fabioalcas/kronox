@@ -1,18 +1,17 @@
 use super::Grafica;
-use crate::Resultado;
+use crate::{Pantalla, Resultado};
 use windows::{
     Win32::{
-        Foundation::{E_FAIL, POINT},
+        Foundation::E_FAIL,
         Graphics::{
             Direct3D11::*,
             Dxgi::{Common::*, *},
-            Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint},
         },
     },
     core::Interface,
 };
 
-/// Copia de la pantalla principal (DXGI Desktop Duplication).
+/// Copia de una pantalla (DXGI Desktop Duplication).
 pub struct Captura {
     pub grafica: Grafica,
     copia: IDXGIOutputDuplication,
@@ -22,8 +21,8 @@ pub struct Captura {
 }
 
 impl Captura {
-    pub fn nueva() -> Resultado<Self> {
-        let (adaptador, salida) = pantalla_principal()?;
+    pub fn nueva(pantalla: &Pantalla) -> Resultado<Self> {
+        let (adaptador, salida) = salida_de(pantalla)?;
         let grafica = Grafica::nueva(Some(&adaptador))?;
         // SAFETY: objetos válidos recién creados; las estructuras son locales.
         unsafe {
@@ -94,10 +93,9 @@ impl Captura {
     }
 }
 
-fn pantalla_principal() -> Resultado<(IDXGIAdapter1, IDXGIOutput1)> {
+fn salida_de(pantalla: &Pantalla) -> Resultado<(IDXGIAdapter1, IDXGIOutput1)> {
     // SAFETY: consultas sin punteros nuestros; cada objeto se comprueba.
     unsafe {
-        let principal = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
         let fabrica: IDXGIFactory1 = CreateDXGIFactory1()?;
         for a in 0.. {
             let Ok(adaptador) = fabrica.EnumAdapters1(a) else {
@@ -107,7 +105,12 @@ fn pantalla_principal() -> Resultado<(IDXGIAdapter1, IDXGIOutput1)> {
                 let Ok(salida) = adaptador.EnumOutputs(s) else {
                     break;
                 };
-                if salida.GetDesc()?.Monitor == principal {
+                let datos = salida.GetDesc()?;
+                if datos.Monitor == pantalla.monitor() {
+                    // De lado llegaría girada: lo hace mejor el procesador.
+                    if datos.Rotation.0 > DXGI_MODE_ROTATION_IDENTITY.0 {
+                        return Err(DXGI_ERROR_UNSUPPORTED.into());
+                    }
                     return Ok((adaptador, salida.cast()?));
                 }
             }

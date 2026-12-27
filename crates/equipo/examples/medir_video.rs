@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("procesador") => Medio::Procesador,
         _ => Medio::Tarjeta,
     };
-    let mut camara = Camara::nueva(8_000_000, medio)?;
+    let mut camara = Camara::nueva(&equipo::pantallas()[0], 0, 8_000_000, medio)?;
     let (ancho, alto) = camara.tamano();
     println!("video {ancho}x{alto}, {medio:?}");
     let mut pintor = PintorSimple::nuevo(ancho, alto)?;

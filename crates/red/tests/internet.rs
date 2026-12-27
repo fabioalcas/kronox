@@ -4,7 +4,11 @@
 //!
 //! Con `MIREMOTO_DIRECTORIO=https://…` usa ese directorio en vez del local.
 
-use nucleo::{NumeroEquipo, acceso::Verificador, mensajes::Motivo};
+use nucleo::{
+    NumeroEquipo,
+    acceso::Verificador,
+    mensajes::{Motivo, Proposito},
+};
 use red::{
     AjustesRed, Credencial, Decision, Destino, Entrada, ErrorDirectorio, ErrorRed, Origen, Portero,
     Quien, Red, Rele, SesionAnfitrion, Suceso, Visitante, camino, leer_url,
@@ -72,6 +76,7 @@ async fn por_numero_y_por_rele() {
     let quien = Quien {
         equipo: "prueba".into(),
         usuario: "prueba".into(),
+        para: Proposito::Ver,
     };
     let destino = Destino::Numero(numero);
     let entrar = async |llave| {

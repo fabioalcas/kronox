@@ -1,25 +1,163 @@
 //! Este equipo mira y controla a otro.
 
-use nucleo::mensajes::{Control, Cuadro, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo};
+use crate::{abrir, ventana::BarraControl};
+use equipo::ventana::{Asa, Aviso};
+use nucleo::mensajes::{Control, Cuadro, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Tamano};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use red::{ErrorRed, SesionVisor, enviar, recibir};
-use std::time::Duration;
-use tokio::sync::mpsc;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+use std::{
+    collections::VecDeque,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+use tokio::sync::{mpsc, oneshot};
+
+/// Lo que se pulsa en la barra de la sesión.
+pub enum Boton {
+    Control(Control),
+    Plegar,
+    Completa,
+    Volver,
+    Desconectar,
+}
+
+enum Suceso {
+    Ventana(Aviso),
+    Boton(Boton),
+}
+
+/// Por aquí llegan a la sesión en curso los botones de la barra.
+#[derive(Default)]
+pub struct Botonera(Mutex<Option<mpsc::UnboundedSender<Suceso>>>);
+
+impl Botonera {
+    pub fn pulsar(&self, boton: Boton) {
+        if let Some(sesion) = &*abrir(&self.0) {
+            let _ = sesion.send(Suceso::Boton(boton));
+        }
+    }
+}
+
+/// Promedio de los últimos cinco viajes de ida y vuelta.
+#[derive(Default)]
+struct Latencia {
+    salieron: VecDeque<(u32, Instant)>,
+    ultimas: VecDeque<Duration>,
+}
+
+impl Latencia {
+    fn sale(&mut self, marca: u32, ahora: Instant) {
+        self.salieron.push_back((marca, ahora));
+        if self.salieron.len() > 10 {
+            self.salieron.pop_front();
+        }
+    }
+
+    fn vuelve(&mut self, marca: u32, ahora: Instant) {
+        if let Some(lugar) = self.salieron.iter().position(|(m, _)| *m == marca) {
+            let (_, salio) = self.salieron[lugar];
+            self.salieron.drain(..=lugar);
+            self.ultimas.push_back(ahora - salio);
+            if self.ultimas.len() > 5 {
+                self.ultimas.pop_front();
+            }
+        }
+    }
+
+    /// Milisegundos, o -1 si aún no se sabe.
+    fn promedio(&self) -> i32 {
+        let cuantas = self.ultimas.len() as u32;
+        if cuantas == 0 {
+            return -1;
+        }
+        let media = self.ultimas.iter().sum::<Duration>() / cuantas;
+        media.as_millis().max(1) as i32
+    }
+}
+
+/// Esconde la barra al terminar, pase lo que pase.
+struct Barra<'a>(&'a Weak<BarraControl>, &'a Botonera);
+
+impl Barra<'_> {
+    fn cambiar(&self, cambio: impl FnOnce(&BarraControl) + Send + 'static) {
+        let _ = self.0.upgrade_in_event_loop(move |barra| cambio(&barra));
+    }
+}
+
+impl Drop for Barra<'_> {
+    fn drop(&mut self) {
+        abrir(&self.1.0).take();
+        self.cambiar(|barra| {
+            let _ = barra.hide();
+        });
+    }
+}
+
+/// Muestra la barra y dice cuál es su ventana en Windows.
+async fn mostrar(barra: &Barra<'_>, nombre: &str) -> Option<isize> {
+    let (responde, respuesta) = oneshot::channel();
+    let nombre = SharedString::from(nombre);
+    barra.cambiar(move |b| {
+        b.set_nombre(nombre);
+        b.set_ms(-1);
+        b.set_fps(0);
+        b.set_pantallas(Default::default());
+        b.set_pantalla(0);
+        b.set_altura(0);
+        b.set_calidad(0);
+        b.set_completa(false);
+        b.set_plegada(false);
+        b.set_aviso(Default::default());
+        let _ = b.show();
+        let asa = b.window().window_handle();
+        let cual = match asa.window_handle().map(|a| a.as_raw()) {
+            Ok(RawWindowHandle::Win32(a)) => Some(a.hwnd.get()),
+            _ => None,
+        };
+        let _ = responde.send(cual);
+    });
+    tokio::time::timeout(Duration::from_secs(2), respuesta)
+        .await
+        .ok()?
+        .ok()?
+}
+
+fn rotulos(lista: &[Tamano]) -> Vec<SharedString> {
+    let nombre = |(i, t): (usize, &Tamano)| {
+        let cual = if i == 0 { " (principal)" } else { "" };
+        format!("Pantalla {}: {} × {}{cual}", i + 1, t.ancho, t.alto).into()
+    };
+    lista.iter().take(16).enumerate().map(nombre).collect()
+}
 
 /// Muestra la sesión hasta que alguien la cierre.
-pub async fn mirar(mut sesion: SesionVisor, nombre: &str) -> Result<(), String> {
+pub async fn mirar(
+    mut sesion: SesionVisor,
+    nombre: &str,
+    barra: &Weak<BarraControl>,
+    botonera: &Botonera,
+) -> Result<(), String> {
     let (avisar, mut avisos) = mpsc::unbounded_channel();
+    *abrir(&botonera.0) = Some(avisar.clone());
+    let barra = Barra(barra, botonera);
     let titulo = format!("{nombre} - Mi Remoto (pantalla completa: Ctrl + Alt + Enter)");
     let tamano = (u32::from(sesion.ancho), u32::from(sesion.alto));
-    let ventana = tokio::task::spawn_blocking(move || {
-        equipo::ventana::abrir(titulo, tamano, move |control| {
-            let _ = avisar.send(control);
+    let ventana: Asa = tokio::task::spawn_blocking(move || {
+        equipo::ventana::abrir(titulo, tamano, move |aviso| {
+            let _ = avisar.send(Suceso::Ventana(aviso));
         })
     })
     .await
     .map_err(|_| "No se pudo abrir la ventana.".to_owned())?
     .map_err(|e| format!("Este equipo no pudo mostrar el video: {e}"))?;
+    if let Some(cual) = mostrar(&barra, nombre).await {
+        ventana.poner_barra(cual);
+        ventana.enfocar();
+    }
 
     let conexion = sesion.conexion.clone();
+    let latencia = Mutex::new(Latencia::default());
     let ver = async {
         let Ok(mut video) = conexion.accept_uni().await else {
             return;
@@ -29,7 +167,66 @@ pub async fn mirar(mut sesion: SesionVisor, nombre: &str) -> Result<(), String> 
         }
     };
     let mandar = async {
-        while let Some(control) = avisos.recv().await {
+        let mut segundo = tokio::time::interval(Duration::from_secs(1));
+        segundo.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let (mut marca, mut dibujados, mut plegada) = (0u32, 0, false);
+        let mut desde = Instant::now();
+        loop {
+            let suceso = tokio::select! {
+                suceso = avisos.recv() => match suceso {
+                    Some(suceso) => suceso,
+                    None => return,
+                },
+                _ = segundo.tick() => {
+                    let ahora = Instant::now();
+                    let pasado = (ahora - desde).as_secs_f32().max(0.1);
+                    let fps = (dibujados as f32 / pasado).round() as i32;
+                    (desde, dibujados) = (ahora, 0);
+                    let ms = {
+                        let mut latencia = abrir(&latencia);
+                        marca = marca.wrapping_add(1);
+                        latencia.sale(marca, ahora);
+                        latencia.promedio()
+                    };
+                    barra.cambiar(move |b| {
+                        b.set_ms(ms);
+                        b.set_fps(fps);
+                    });
+                    Suceso::Ventana(Aviso::Control(Control::Ping { marca }))
+                }
+            };
+            let control = match suceso {
+                Suceso::Ventana(Aviso::Control(control)) => control,
+                Suceso::Ventana(Aviso::Completa(si)) => {
+                    barra.cambiar(move |b| b.set_completa(si));
+                    continue;
+                }
+                Suceso::Ventana(Aviso::Plegada(si)) => {
+                    plegada = si;
+                    barra.cambiar(move |b| b.set_plegada(si));
+                    continue;
+                }
+                Suceso::Boton(Boton::Desconectar) => Control::Adios(Motivo::Normal),
+                Suceso::Boton(boton) => {
+                    // Tras pulsar un botón, el teclado vuelve al otro equipo.
+                    ventana.enfocar();
+                    match boton {
+                        Boton::Control(control) => control,
+                        Boton::Plegar => {
+                            ventana.plegar(!plegada);
+                            continue;
+                        }
+                        Boton::Completa => {
+                            ventana.pantalla_completa();
+                            continue;
+                        }
+                        Boton::Volver | Boton::Desconectar => continue,
+                    }
+                }
+            };
+            if matches!(control, Control::Visto { .. }) {
+                dibujados += 1;
+            }
             let salio = enviar(&mut sesion.control, &control, MAXIMO_CONTROL).await;
             if salio.is_err() || matches!(control, Control::Adios(_)) {
                 let _ = sesion.control.finish();
@@ -39,12 +236,19 @@ pub async fn mirar(mut sesion: SesionVisor, nombre: &str) -> Result<(), String> 
         }
     };
     let escuchar = async {
-        // El anfitrión solo manda `FalloVideo` y `Adios` por aquí.
         let mut detalle = String::new();
         loop {
             match recibir(&mut sesion.control_llega, MAXIMO_CONTROL).await {
                 Ok(Control::Adios(motivo)) => return (motivo, detalle),
                 Ok(Control::FalloVideo { detalle: d }) => detalle = d,
+                Ok(Control::Pong { marca }) => abrir(&latencia).vuelve(marca, Instant::now()),
+                Ok(Control::Pantallas { lista, elegida }) => {
+                    let nombres = rotulos(&lista);
+                    barra.cambiar(move |b| {
+                        b.set_pantallas(ModelRc::new(VecModel::from(nombres)));
+                        b.set_pantalla(elegida.into());
+                    });
+                }
                 Err(_) => return (Motivo::Normal, detalle),
                 Ok(_) => {}
             }
@@ -77,4 +281,24 @@ fn limpiar_detalle(texto: &str) -> String {
         .filter(|c| c.is_alphanumeric() || " .:,".contains(*c))
         .take(300)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn promedia_las_ultimas_cinco() {
+        let inicio = Instant::now();
+        let mut latencia = Latencia::default();
+        assert_eq!(latencia.promedio(), -1);
+        for (marca, tarda) in [900, 10, 20, 30, 40, 50].into_iter().enumerate() {
+            latencia.sale(marca as u32, inicio);
+            latencia.vuelve(marca as u32, inicio + Duration::from_millis(tarda));
+        }
+        assert_eq!(latencia.promedio(), 30);
+        // Una respuesta inventada o repetida no cuenta.
+        latencia.vuelve(3, inicio + Duration::from_secs(9));
+        assert_eq!(latencia.promedio(), 30);
+    }
 }

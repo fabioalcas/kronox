@@ -5,6 +5,8 @@ import { Boton, Campo, Casilla, Opcion, Parrafo } from "piezas.slint";
 export component AvisoEntrada inherits Window {
     in property <string> quien;
     in property <string> direccion;
+    // Pide usar la red, no ver la pantalla.
+    in property <bool> tunel;
     in-out property <int> quedan;
     callback responder(bool);
     public function enfocar() { rechazar.focus(); }
@@ -25,14 +27,14 @@ export component AvisoEntrada inherits Window {
         padding: 24px;
         spacing: 16px;
         Text {
-            text: root.quien + " quiere conectarse";
+            text: root.quien + (root.tunel ? " quiere usar la red de este equipo" : " quiere conectarse");
             color: Tema.texto;
             font-size: 20px;
             font-weight: 600;
             wrap: word-wrap;
         }
         Parrafo {
-            text: "Verá tu pantalla y podrá usar tu ratón y tu teclado. Acepta solo si conoces a esta persona.";
+            text: (root.tunel ? "Podrá llegar a otros equipos y servicios de tu red. No verá tu pantalla." : "Verá tu pantalla y podrá usar tu ratón y tu teclado.") + " Acepta solo si conoces a esta persona.";
             color: Tema.texto;
         }
         Parrafo { text: "Viene de " + root.direccion + ". Se rechaza sola en " + root.quedan + " s."; }
@@ -55,7 +57,7 @@ export component AvisoEntrada inherits Window {
 
 // Se ve durante toda la sesión con aviso.
 export component BarraSesion inherits Window {
-    in property <string> quien;
+    in property <string> texto;
     callback desconectar();
 
     title: "Mi Remoto: sesión en curso";
@@ -74,7 +76,7 @@ export component BarraSesion inherits Window {
             spacing: 16px;
             Text {
                 vertical-alignment: center;
-                text: root.quien + " está conectado";
+                text: root.texto;
                 color: Tema.texto;
                 font-size: 14px;
                 font-weight: 600;
@@ -147,7 +149,7 @@ export component VentanaClave inherits Window {
                 overflow: elide;
             }
             campo := Campo {
-                placeholder: "Clave del otro equipo";
+                placeholder: "Contraseña del otro equipo";
                 secreto: true;
                 accepted => { root.intentar(); }
             }
@@ -157,7 +159,7 @@ export component VentanaClave inherits Window {
             }
             VerticalLayout {
                 spacing: 4px;
-                guardar := Casilla { titulo: "Guardar la clave"; }
+                guardar := Casilla { titulo: "Guardar la contraseña"; }
                 Parrafo { text: "Solo se guarda la permanente. La próxima vez entrarás sin escribirla."; }
             }
             HorizontalLayout {
@@ -178,7 +180,7 @@ export component VentanaClave inherits Window {
                 height: 1px;
                 background: Tema.borde;
             }
-            Parrafo { text: "¿No tienes la clave? La otra persona puede dejarte entrar."; }
+            Parrafo { text: "¿No tienes la contraseña? La otra persona puede dejarte entrar."; }
             Boton {
                 text: "Pedir autorización";
                 clicked => { root.pedir-permiso(root.destino); }
@@ -196,7 +198,7 @@ export component VentanaEquipo inherits Window {
     callback guardar(string, string, int);
     callback borrar(string);
     callback cancelar();
-    public function enfocar() { campo.focus(); }
+    public function enfocar() { if (root.seguro) { cancelar-boton.focus(); } else { campo.focus(); } }
 
     title: "Mi Remoto: editar equipo";
     icon: @image-url("../recursos/icono.png");
@@ -259,7 +261,7 @@ export component VentanaEquipo inherits Window {
                         }
                     }
                 }
-                Boton {
+                cancelar-boton := Boton {
                     horizontal-stretch: 1;
                     text: "Cancelar";
                     clicked => { root.cancelar(); }
@@ -272,7 +274,7 @@ export component VentanaEquipo inherits Window {
                 }
             }
             if root.seguro: Parrafo {
-                text: "Se borrarán la tarjeta y su clave guardada. Al otro equipo no le pasa nada.";
+                text: "Se borrarán la tarjeta y su contraseña guardada. Al otro equipo no le pasa nada.";
                 color: Tema.texto;
             }
         }

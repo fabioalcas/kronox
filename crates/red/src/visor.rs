@@ -1,7 +1,7 @@
 //! Lado del equipo que entra.
 
 use crate::{
-    Destino, ErrorRed, Red,
+    Destino, ErrorRed, Red, Vecino,
     canal::{enviar, exportar, recibir},
     presentacion,
 };
@@ -13,10 +13,11 @@ use nucleo::{
     NumeroEquipo,
     acceso::Aspirante,
     mensajes::{
-        ALPN, CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, PUERTO, VERSION_PROTOCOLO,
+        ALPN, CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, PUERTO, Proposito,
+        VERSION_PROTOCOLO,
     },
 };
-use std::time::Duration;
+use std::{net::IpAddr, time::Duration};
 use tokio::time::timeout;
 
 const PLAZO: Duration = Duration::from_secs(15);
@@ -26,6 +27,7 @@ const PLAZO: Duration = Duration::from_secs(15);
 pub struct Quien {
     pub equipo: String,
     pub usuario: String,
+    pub para: Proposito,
 }
 
 /// Cómo quiere entrar.
@@ -84,8 +86,10 @@ impl Red {
     ) -> Result<EndpointAddr, ErrorRed> {
         let vecino = |red: &Self| {
             let vecinos = red.vecinos.borrow();
+            let explorados = crate::abrir(&red.explorados);
             vecinos
                 .iter()
+                .chain(explorados.iter())
                 .find(|v| v.numero == numero && conocida.is_none_or(|llave| llave == v.id))
                 .map(|v| red.con_reles(v.direccion()))
         };
@@ -137,8 +141,30 @@ impl Red {
     }
 
     async fn preguntar(&self, equipo: &str, puerto: u16) -> Result<EndpointAddr, ErrorRed> {
-        let (id, direccion) = presentacion::preguntar(equipo, puerto).await?;
+        let ((id, _), direccion) = presentacion::preguntar(equipo, puerto).await?;
         Ok(EndpointAddr::from_parts(id, [TransportAddr::Ip(direccion)]))
+    }
+
+    /// Pregunta a estas direcciones si tienen Mi Remoto abierto.
+    pub async fn explorar(&self, equipos: Vec<(String, IpAddr)>) -> Vec<Vecino> {
+        let mut preguntas = tokio::task::JoinSet::new();
+        for (nombre, ip) in equipos {
+            preguntas.spawn(async move {
+                let hallado = presentacion::preguntar(&ip.to_string(), puerto_destino()).await;
+                let ((id, numero), direccion) = hallado.ok()?;
+                Some(Vecino {
+                    nombre: nucleo::mensajes::limpiar(&nombre),
+                    numero: numero.try_into().ok()?,
+                    id,
+                    direcciones: vec![direccion],
+                })
+            });
+        }
+        let mut hallados: Vec<_> = preguntas.join_all().await.into_iter().flatten().collect();
+        hallados.retain(|v| v.id != self.punto.id());
+        hallados.sort_by(|a, b| a.nombre.cmp(&b.nombre));
+        crate::abrir(&self.explorados).clone_from(&hallados);
+        hallados
     }
 
     async fn abrir(
@@ -186,6 +212,12 @@ async fn negociar(
                 MAXIMO_NEGOCIACION,
             )
             .await?;
+            enviar(
+                &mut control,
+                &Negociacion::Para(quien.para),
+                MAXIMO_NEGOCIACION,
+            )
+            .await?;
             None
         }
     };
@@ -230,6 +262,7 @@ async fn probar_clave(
         MAXIMO_NEGOCIACION,
     )
     .await?;
+    enviar(control, &Negociacion::Para(quien.para), MAXIMO_NEGOCIACION).await?;
     let Negociacion::Retos([reto_t, reto_p]) = siguiente(llega, PLAZO).await? else {
         return Err(ErrorRed::MensajeInvalido);
     };

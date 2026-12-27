@@ -4,7 +4,7 @@
 use crate::acceso::{Prueba, Reto};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION_PROTOCOLO: u8 = 3;
+pub const VERSION_PROTOCOLO: u8 = 4;
 pub const ALPN: &[u8] = b"miremoto/1";
 pub const ETIQUETA_CANAL: &[u8] = b"EXPORTER-miremoto-srp";
 pub const PUERTO: u16 = 47820;
@@ -49,6 +49,15 @@ impl Motivo {
     }
 }
 
+/// Para qué se entra. Cada clase de sesión es una conexión aparte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Proposito {
+    /// Ver y controlar la pantalla.
+    Ver,
+    /// Solo túneles TCP hacia la red del otro equipo.
+    Tunel,
+}
+
 /// Mensajes de antes de aceptar la sesión.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Negociacion {
@@ -76,6 +85,8 @@ pub enum Negociacion {
         nombre_equipo: String,
         usuario: String,
     },
+    /// Va justo después de `Saludo` o `PedirPermiso`.
+    Para(Proposito),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -85,6 +96,49 @@ pub enum BotonRaton {
     Medio,
     Atras,
     Adelante,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tamano {
+    pub ancho: u16,
+    pub alto: u16,
+}
+
+/// Qué se prefiere cuando la red no da para todo.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Calidad {
+    #[default]
+    Automatica,
+    Nitida,
+    Fluida,
+}
+
+/// Lo que el visor puede pedir con un botón.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Accion {
+    AdministradorTareas,
+    Bloquear,
+    TecladoPantalla,
+}
+
+/// Primer mensaje de cada canal de una sesión `Tunel`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AbrirTunel {
+    pub destino: String,
+    pub puerto: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RespuestaTunel {
+    Listo,
+    Fallo(FalloTunel),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FalloTunel {
+    NoResponde,
+    Invalido,
+    SinRegistro,
 }
 
 /// Mensajes de control de una sesión aceptada.
@@ -117,6 +171,26 @@ pub enum Control {
     FalloVideo {
         detalle: String,
     },
+    Ping {
+        marca: u32,
+    },
+    Pong {
+        marca: u32,
+    },
+    /// Pantallas del anfitrión, con la principal primero.
+    Pantallas {
+        lista: Vec<Tamano>,
+        elegida: u8,
+    },
+    ElegirPantalla {
+        cual: u8,
+    },
+    /// Altura máxima de la imagen; 0 es la original.
+    ElegirAltura {
+        maximo: u16,
+    },
+    Calidad(Calidad),
+    Hacer(Accion),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,5 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Seguir, Tema } from "tema.slint";
+import { IconoCarpeta } from "iconos.slint";
 
 // Aro que se ve al llegar con la tecla Tab.
 component AroFoco inherits Rectangle {
@@ -9,7 +10,7 @@ component AroFoco inherits Rectangle {
 }
 
 // Base de todo lo que se puede pulsar con ratón, Enter o espacio.
-component Pulsable inherits Rectangle {
+export component Pulsable inherits Rectangle {
     in property <string> etiqueta;
     out property <bool> encima: toque.has-hover;
     callback clicked;
@@ -80,62 +81,6 @@ export component Tarjeta inherits Rectangle {
     border-color: Tema.borde;
 }
 
-// Un dato grande con su botón Copiar.
-export component Dato inherits Tarjeta {
-    in property <string> nombre;
-    in property <string> valor;
-    pure callback copiar() -> bool;
-    in property <bool> con-regenerar;
-    callback regenerar();
-    property <string> aviso;
-    horizontal-stretch: 1;
-
-    HorizontalLayout {
-        padding: 16px;
-        spacing: 16px;
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 4px;
-            Text {
-                text: root.nombre;
-                color: Tema.texto-suave;
-                font-size: 14px;
-            }
-            Text {
-                text: root.valor;
-                color: Tema.texto;
-                font-size: 24px;
-                font-weight: 600;
-            }
-        }
-        VerticalLayout {
-            spacing: 8px;
-        if root.con-regenerar: VerticalLayout {
-            alignment: center;
-            Boton {
-                text: "Regenerar";
-                etiqueta: "Regenerar " + root.nombre;
-                clicked => { root.regenerar(); }
-            }
-        }
-            alignment: center;
-            Boton {
-                text: root.aviso == "" ? "Copiar" : root.aviso;
-                etiqueta: root.aviso == "" ? "Copiar " + root.nombre : root.aviso;
-                clicked => {
-                    root.aviso = root.copiar() ? "Copiado" : "No se pudo";
-                }
-            }
-        }
-    }
-    Timer {
-        interval: 2s;
-        running: root.aviso != "";
-        triggered => { root.aviso = ""; }
-    }
-}
-
 export component Campo inherits Rectangle {
     in-out property <string> text <=> entrada.text;
     in property <string> placeholder;
@@ -195,6 +140,12 @@ export struct Equipo {
     detalle: string,
 }
 
+export struct TunelAbierto {
+    id: int,
+    local: string,
+    hacia: string,
+}
+
 export struct GrupoEquipos {
     nombre: string,
     equipos: [Equipo],
@@ -203,7 +154,9 @@ export struct GrupoEquipos {
 export component TarjetaEquipo inherits Pulsable {
     in property <Equipo> equipo;
     in property <bool> editable;
-    callback editar();
+    // Qué se eligió en el menú: tunel, renombrar, grupo o borrar.
+    callback menu(string);
+    callback archivos();
     etiqueta: equipo.nombre + ", " + equipo.estado + ", " + equipo.detalle;
     horizontal-stretch: 1;
     background: self.encima ? Tema.encima : Tema.tarjeta;
@@ -214,7 +167,7 @@ export component TarjetaEquipo inherits Pulsable {
         padding: 16px;
         spacing: 8px;
         HorizontalLayout {
-            padding-right: root.editable ? 32px : 0px;
+            padding-right: root.editable ? 72px : 0px;
             Text {
                 text: root.equipo.nombre;
                 color: Tema.texto;
@@ -250,14 +203,46 @@ export component TarjetaEquipo inherits Pulsable {
             overflow: elide;
         }
     }
+    opciones := ContextMenuArea {
+        enabled: root.editable;
+        Menu {
+            MenuItem {
+                title: "Abrir túnel…";
+                activated => { root.menu("tunel"); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "Renombrar…";
+                activated => { root.menu("renombrar"); }
+            }
+            MenuItem {
+                title: "Grupo…";
+                activated => { root.menu("grupo"); }
+            }
+            MenuItem {
+                title: "Borrar…";
+                activated => { root.menu("borrar"); }
+            }
+        }
+    }
+    if root.editable: Pulsable {
+        x: root.width - 76px;
+        y: 8px;
+        width: 32px;
+        height: 32px;
+        etiqueta: "Archivos de " + root.equipo.nombre;
+        background: self.encima ? Tema.borde : transparent;
+        clicked => { root.archivos(); }
+        IconoCarpeta { stroke: Tema.texto-suave; }
+    }
     if root.editable: Pulsable {
         x: root.width - 40px;
         y: 8px;
         width: 32px;
         height: 32px;
-        etiqueta: "Editar " + root.equipo.nombre;
+        etiqueta: "Más opciones de " + root.equipo.nombre;
         background: self.encima ? Tema.borde : transparent;
-        clicked => { root.editar(); }
+        clicked => { opciones.show({ x: root.width - 40px, y: 40px }); }
         for i in 3: Rectangle {
             x: 8px + i * 6px;
             y: 14px;
@@ -273,6 +258,40 @@ export component Parrafo inherits Text {
     color: Tema.texto-suave;
     font-size: 14px;
     wrap: word-wrap;
+}
+
+// Túneles abiertos, cada uno con su botón Cerrar.
+export component ListaTuneles inherits Tarjeta {
+    in property <[TunelAbierto]> tuneles;
+    callback cerrar(int);
+    VerticalLayout {
+        padding: 16px;
+        spacing: 16px;
+        for tunel in root.tuneles: HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 4px;
+                Text {
+                    text: tunel.local;
+                    color: Tema.texto;
+                    font-size: 14px;
+                    font-weight: 600;
+                    accessible-role: text;
+                }
+                Parrafo {
+                    text: tunel.hacia;
+                    accessible-role: text;
+                }
+            }
+            Boton {
+                text: "Cerrar";
+                etiqueta: "Cerrar túnel " + tunel.local;
+                clicked => { root.cerrar(tunel.id); }
+            }
+        }
+    }
 }
 
 // Opción que se elige entre varias.

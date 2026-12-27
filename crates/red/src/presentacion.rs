@@ -23,6 +23,9 @@ const MARCA: &[u8; 8] = b"MIREMOTO";
 const LARGO: usize = 45;
 const PACIENCIA: Duration = Duration::from_secs(4);
 
+/// Llave y número que dice tener el equipo.
+pub type Presentado = (EndpointId, u32);
+
 fn escribir(id: EndpointId, numero: u32) -> [u8; LARGO] {
     let mut bytes = [0; LARGO];
     bytes[..8].copy_from_slice(MARCA);
@@ -32,7 +35,7 @@ fn escribir(id: EndpointId, numero: u32) -> [u8; LARGO] {
     bytes
 }
 
-fn leer(bytes: &[u8; LARGO]) -> Result<EndpointId, ErrorRed> {
+fn leer(bytes: &[u8; LARGO]) -> Result<Presentado, ErrorRed> {
     let llave: [u8; 32] = bytes[9..41]
         .try_into()
         .map_err(|_| ErrorRed::MensajeInvalido)?;
@@ -40,7 +43,9 @@ fn leer(bytes: &[u8; LARGO]) -> Result<EndpointId, ErrorRed> {
         return Err(ErrorRed::MensajeInvalido);
     }
     // La versión se compara en el saludo, que da un mensaje claro.
-    EndpointId::from_bytes(&llave).map_err(|_| ErrorRed::MensajeInvalido)
+    let id = EndpointId::from_bytes(&llave).map_err(|_| ErrorRed::MensajeInvalido)?;
+    let numero = [bytes[41], bytes[42], bytes[43], bytes[44]];
+    Ok((id, u32::from_be_bytes(numero)))
 }
 
 pub async fn servir(oyente: TcpListener, id: EndpointId, numero: Arc<AtomicU32>) {
@@ -69,7 +74,7 @@ pub async fn servir(oyente: TcpListener, id: EndpointId, numero: Arc<AtomicU32>)
 }
 
 /// Pregunta la llave a una dirección o nombre. Prueba todas las que resuelva.
-pub async fn preguntar(equipo: &str, puerto: u16) -> Result<(EndpointId, SocketAddr), ErrorRed> {
+pub async fn preguntar(equipo: &str, puerto: u16) -> Result<(Presentado, SocketAddr), ErrorRed> {
     let direcciones = timeout(PACIENCIA, tokio::net::lookup_host((equipo, puerto)))
         .await
         .map_err(|_| ErrorRed::SinDireccion)?
@@ -84,7 +89,7 @@ pub async fn preguntar(equipo: &str, puerto: u16) -> Result<(EndpointId, SocketA
             std::io::Result::Ok(bytes)
         });
         match intento.await {
-            Ok(Ok(bytes)) => return leer(&bytes).map(|id| (id, direccion)),
+            Ok(Ok(bytes)) => return leer(&bytes).map(|quien| (quien, direccion)),
             _ => continue,
         }
     }

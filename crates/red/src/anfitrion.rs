@@ -12,7 +12,9 @@ use iroh::{
 use nucleo::{
     Freno,
     acceso::{Examen, Verificador},
-    mensajes::{CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, VERSION_PROTOCOLO, limpiar},
+    mensajes::{
+        CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, Proposito, VERSION_PROTOCOLO, limpiar,
+    },
 };
 use std::{
     fmt,
@@ -65,6 +67,7 @@ pub struct Visitante {
     pub usuario: String,
     pub origen: Origen,
     pub llave: EndpointId,
+    pub para: Proposito,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,7 +117,7 @@ pub struct SesionAnfitrion {
 
 pub async fn atender(punto: &Endpoint, portero: Arc<impl Portero>) {
     let frenos = Arc::new(Frenos::default());
-    let turno = Arc::new(tokio::sync::Mutex::new(()));
+    let turnos = Arc::new(Turnos::default());
     let llamadas = Arc::new(tokio::sync::Semaphore::new(8));
     while let Some(llamada) = punto.accept().await {
         let origen = match llamada.remote_addr() {
@@ -129,9 +132,9 @@ pub async fn atender(punto: &Endpoint, portero: Arc<impl Portero>) {
             llamada.ignore();
             continue;
         };
-        let (portero, frenos, turno) = (portero.clone(), frenos.clone(), turno.clone());
+        let (portero, frenos, turnos) = (portero.clone(), frenos.clone(), turnos.clone());
         tokio::spawn(async move {
-            let _ = recibir_llamada(llamada, origen, &*portero, &frenos, &turno).await;
+            let _ = recibir_llamada(llamada, origen, &*portero, &frenos, &turnos).await;
             drop(cupo);
         });
     }
@@ -142,7 +145,7 @@ async fn recibir_llamada(
     origen: Origen,
     portero: &impl Portero,
     frenos: &Frenos,
-    turno: &tokio::sync::Mutex<()>,
+    turnos: &Turnos,
 ) -> Result<(), ErrorRed> {
     let (conexion, mut control, mut llega) = timeout(PLAZO_CLAVE, async {
         let conexion = llamada.await.map_err(|_| ErrorRed::Cortada)?;
@@ -160,7 +163,7 @@ async fn recibir_llamada(
         origen,
         portero,
         frenos,
-        turno,
+        turnos,
     )
     .await
     {
@@ -171,7 +174,7 @@ async fn recibir_llamada(
                 control,
                 control_llega: llega,
             };
-            // `_turno` sigue vivo aquí: solo cabe una sesión a la vez.
+            // `_turno` sigue vivo aquí: solo cabe una sesión de cada clase.
             portero.sesion(sesion).await
         }
         Err(motivo) => {
@@ -189,6 +192,14 @@ async fn recibir_llamada(
     };
     conexion.close(VarInt::from_u32(motivo.codigo()), b"");
     Ok(())
+}
+
+/// Una negociación a la vez, y una sesión de cada clase.
+#[derive(Default)]
+struct Turnos {
+    negociar: tokio::sync::Mutex<()>,
+    ver: tokio::sync::Mutex<()>,
+    tunel: tokio::sync::Mutex<()>,
 }
 
 /// Los dos frenos: contra adivinar claves y contra insistir con preguntas.
@@ -218,7 +229,7 @@ async fn negociar<'t>(
     origen: Origen,
     portero: &impl Portero,
     frenos: &Frenos,
-    turno: &'t tokio::sync::Mutex<()>,
+    turnos: &'t Turnos,
 ) -> Result<(Visitante, tokio::sync::MutexGuard<'t, ()>), Motivo> {
     let invalido = |_| Motivo::MensajeInvalido;
     let saludo = timeout(PLAZO_CLAVE, recibir(llega, MAXIMO_NEGOCIACION))
@@ -242,13 +253,23 @@ async fn negociar<'t>(
     if version != VERSION_PROTOCOLO {
         return Err(Motivo::VersionDistinta);
     }
+    let para = timeout(PLAZO_CLAVE, recibir(llega, MAXIMO_NEGOCIACION)).await;
+    let Ok(Ok(Negociacion::Para(para))) = para else {
+        return Err(Motivo::MensajeInvalido);
+    };
     let visitante = Visitante {
         equipo: limpiar(&nombre_equipo),
         usuario: limpiar(&usuario),
         origen,
         llave: conexion.remote_id(),
+        para,
     };
-    let turno = turno.try_lock().map_err(|_| Motivo::Ocupado)?;
+    let _negociando = turnos.negociar.try_lock().map_err(|_| Motivo::Ocupado)?;
+    let clase = match para {
+        Proposito::Ver => &turnos.ver,
+        Proposito::Tunel => &turnos.tunel,
+    };
+    let turno = clase.try_lock().map_err(|_| Motivo::Ocupado)?;
 
     let entrada = if let Some(a_pub) = a_pub {
         hay_que_esperar(&frenos.clave)?;

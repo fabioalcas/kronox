@@ -1,5 +1,5 @@
 import { Tema } from "tema.slint";
-import { Boton, Campo, Opcion, Pagina, Parrafo, Tarjeta, Titulo } from "piezas.slint";
+import { Boton, Campo, Opcion, ListaTuneles, Pagina, Parrafo, Tarjeta, Titulo, TunelAbierto } from "piezas.slint";
 
 // Dirección de un servidor, con su botón Guardar.
 component Servidor inherits VerticalLayout {
@@ -48,6 +48,13 @@ export component PantallaAjustes inherits FocusScope {
     callback guardar-rele(string) -> string;
     callback guardar-directorio(string) -> string;
     in property <string> mensaje-admin;
+    in property <[TunelAbierto]> tuneles;
+    in property <bool> puede-instalar;
+    callback acerca-de();
+    callback abrir-tunel();
+    callback cerrar-tunel(int);
+    callback instalar() -> string;
+    property <string> mensaje-instalar;
     callback volver();
     callback regenerar();
     callback guardar-permanente(string) -> string;
@@ -85,6 +92,31 @@ export component PantallaAjustes inherits FocusScope {
                     font-size: 24px;
                     font-weight: 600;
                 }
+                Boton {
+                    text: "Acerca de";
+                    clicked => { root.acerca-de(); }
+                }
+            }
+            if root.puede-instalar: Tarjeta {
+                HorizontalLayout {
+                    padding: 16px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 4px;
+                        Titulo { text: "Instalar en este equipo"; }
+                        Parrafo { text: root.mensaje-instalar != "" ? root.mensaje-instalar : "Arranca con Windows y deja entrar desde esta red. Pide permiso de administrador una vez."; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Boton {
+                            text: "Instalar";
+                            etiqueta: "Instalar en este equipo";
+                            clicked => { root.mensaje-instalar = root.instalar(); }
+                        }
+                    }
+                }
             }
             Titulo {
                 text: "Acceso a este equipo";
@@ -92,7 +124,7 @@ export component PantallaAjustes inherits FocusScope {
             }
             VerticalLayout {
                 spacing: 8px;
-                Titulo { text: "Clave temporal"; }
+                Titulo { text: "Contraseña temporal"; }
                 Tarjeta {
                     HorizontalLayout {
                         padding: 16px;
@@ -114,19 +146,19 @@ export component PantallaAjustes inherits FocusScope {
             }
             VerticalLayout {
                 spacing: 8px;
-                Titulo { text: "Clave permanente"; }
+                Titulo { text: "Contraseña permanente"; }
                 Tarjeta {
                     VerticalLayout {
                         padding: 16px;
                         spacing: 16px;
                         Parrafo {
-                            text: root.hay-permanente ? "Hay una clave guardada. Escribe otra para cambiarla." : "Opcional. Sirve siempre, aunque cambie la temporal. Que sea larga.";
+                            text: root.hay-permanente ? "Hay una contraseña guardada. Escribe otra para cambiarla." : "Opcional. Sirve siempre, aunque cambie la temporal. Que sea larga.";
                         }
                         HorizontalLayout {
                             spacing: 16px;
                             nueva := Campo {
-                                placeholder: "Clave nueva";
-                                etiqueta: "Clave permanente nueva";
+                                placeholder: "Contraseña nueva";
+                                etiqueta: "Contraseña permanente nueva";
                                 secreto: true;
                                 accepted => { guardar.clicked(); }
                                 edited => { root.mensaje-clave = ""; }
@@ -162,14 +194,14 @@ export component PantallaAjustes inherits FocusScope {
                         padding: 8px;
                         spacing: 8px;
                         Opcion {
-                            titulo: "Con la clave entra directo";
-                            detalle: "Verás una barra mientras esté conectado. Quien no tenga clave puede pedirte autorización.";
+                            titulo: "Con la contraseña entra directo";
+                            detalle: "Verás una barra mientras esté conectado. Quien no tenga contraseña puede pedirte autorización.";
                             elegida: !root.preguntar-siempre;
                             clicked => { if (root.elegir-preguntar-siempre(false)) { root.preguntar-siempre = false; } }
                         }
                         Opcion {
                             titulo: "Preguntarme siempre";
-                            detalle: "Además de la clave, tú aceptas cada conexión. Si no respondes en 30 segundos, se rechaza.";
+                            detalle: "Además de la contraseña, tú aceptas cada conexión. Si no respondes en 30 segundos, se rechaza.";
                             elegida: root.preguntar-siempre;
                             clicked => { if (root.elegir-preguntar-siempre(true)) { root.preguntar-siempre = true; } }
                         }
@@ -178,7 +210,7 @@ export component PantallaAjustes inherits FocusScope {
             }
             VerticalLayout {
                 spacing: 8px;
-                Titulo { text: "Claves guardadas de otros equipos"; }
+                Titulo { text: "Contraseñas guardadas de otros equipos"; }
                 Tarjeta {
                     HorizontalLayout {
                         padding: 16px;
@@ -202,7 +234,7 @@ export component PantallaAjustes inherits FocusScope {
                     VerticalLayout {
                         padding: 16px;
                         spacing: 16px;
-                        Parrafo { text: "Lo gestiona un administrador. Permite entrar con la clave permanente sin pregunta ni barra. Cada conexión queda en el registro de Windows."; }
+                        Parrafo { text: "Lo gestiona un administrador. Permite entrar con la contraseña permanente sin pregunta ni barra. Cada conexión queda en el registro de Windows."; }
                         HorizontalLayout {
                             alignment: start;
                             spacing: 16px;
@@ -224,6 +256,35 @@ export component PantallaAjustes inherits FocusScope {
                     vertical-alignment: center;
                     text: root.mensaje-admin;
                     color: Tema.texto;
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Titulo {
+                    text: "Túneles";
+                    font-size: 20px;
+                }
+                Tarjeta {
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 16px;
+                        Parrafo {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: "Un puerto de este PC que lleva a un servicio de la red del otro equipo, como un escritorio remoto o una web interna.";
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Boton {
+                                text: "Abrir túnel";
+                                clicked => { root.abrir-tunel(); }
+                            }
+                        }
+                    }
+                }
+                if root.tuneles.length > 0: ListaTuneles {
+                    tuneles: root.tuneles;
+                    cerrar(id) => { root.cerrar-tunel(id); }
                 }
             }
             VerticalLayout {

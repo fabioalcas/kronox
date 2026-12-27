@@ -18,7 +18,7 @@ use windows::{
 };
 
 const CUADROS_POR_SEGUNDO: u32 = 60;
-const MAXIMO: (u32, u32) = (3840, 2160);
+pub(super) const MAXIMO: (u32, u32) = (3840, 2160);
 /// Texturas que se turnan mientras la tarjeta termina con las anteriores.
 const TURNOS: usize = 6;
 
@@ -41,8 +41,13 @@ pub struct Codificador {
 }
 
 impl Codificador {
-    pub fn nuevo(grafica: &Grafica, entrada: (u32, u32), bits: u32) -> Resultado<Self> {
-        let salida = ajustar(entrada, MAXIMO);
+    pub fn nuevo(
+        grafica: &Grafica,
+        entrada: (u32, u32),
+        maximo: (u32, u32),
+        bits: u32,
+    ) -> Resultado<Self> {
+        let salida = ajustar(entrada, maximo);
         let convertidor = Convertidor::nuevo(grafica, entrada, salida)?;
         let texturas = (0..TURNOS)
             .map(|_| convertidor.textura(DXGI_FORMAT_NV12))

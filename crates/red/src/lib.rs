@@ -7,6 +7,7 @@ mod canal;
 mod direcciones;
 mod directorio;
 mod presentacion;
+mod tunel;
 mod visor;
 
 pub use anfitrion::{
@@ -17,6 +18,7 @@ pub use direcciones::{Destino, permitida};
 pub use directorio::{Directorio, ErrorDirectorio, Ficha, leer_url};
 pub use iroh::EndpointId as Llave;
 pub use iroh::endpoint::{Connection, RecvStream, SendStream};
+pub use tunel::{escuchar, leer_destino, llevar, probar, servir_tuneles};
 pub use visor::{Credencial, Quien, SesionVisor};
 
 use iroh::{
@@ -83,7 +85,7 @@ impl fmt::Display for ErrorRed {
             Self::Cortada => "Se cortó la conexión.",
             Self::MensajeInvalido => "El otro equipo respondió algo que no se entiende.",
             Self::ClaveIncorrecta | Self::Rechazo(Motivo::ClaveIncorrecta) => {
-                "La clave no es correcta."
+                "La contraseña no es correcta."
             }
             Self::Rechazo(motivo) => match motivo {
                 Motivo::VersionDistinta => "Los dos equipos necesitan la misma versión.",
@@ -161,6 +163,8 @@ pub struct Red {
     puerto: u16,
     llave: SecretKey,
     vecinos: watch::Receiver<Vec<Vecino>>,
+    /// Los que contestaron la última vez que se preguntó por Tailscale.
+    explorados: Mutex<Vec<Vecino>>,
     /// Se detienen solas al soltar `Red`.
     _tareas: Vec<n0_future::task::AbortOnDropHandle<()>>,
     presentador: Mutex<Option<TcpListener>>,
@@ -277,6 +281,7 @@ impl Red {
             punto,
             puerto,
             vecinos,
+            explorados: Mutex::default(),
             _tareas: tareas,
             presentador: presentador.into(),
             numero: Arc::new(ajustes.numero.valor().into()),

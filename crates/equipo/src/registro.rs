@@ -18,6 +18,7 @@ pub enum Anotacion {
     Rechazada = 3,
     ClaveIncorrecta = 4,
     CambiaDesatendido = 5,
+    Tunel = 6,
 }
 
 /// Si falla, no debe empezar ninguna sesión.

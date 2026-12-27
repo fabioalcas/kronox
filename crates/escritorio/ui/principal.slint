@@ -1,41 +1,213 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Tema } from "tema.slint";
-import { Boton, Campo, Dato, Equipo, GrupoEquipos, Pagina, Parrafo, Tarjeta, TarjetaEquipo, Titulo } from "piezas.slint";
+import { Boton, Campo, Equipo, GrupoEquipos, Pagina, Parrafo, Pulsable, Tarjeta, TarjetaEquipo, Titulo, ListaTuneles, TunelAbierto } from "piezas.slint";
+import { IconoAjustes, IconoRefrescar } from "iconos.slint";
 import { PantallaAjustes } from "ajustes.slint";
 import { AvisoEntrada, BarraSesion, VentanaClave, VentanaEquipo, VentanaFallo } from "avisos.slint";
+import { BarraControl, VentanaTunel } from "sesion.slint";
 
-export { Equipo, GrupoEquipos, AvisoEntrada, BarraSesion, VentanaClave, VentanaEquipo, VentanaFallo }
+export { Equipo, GrupoEquipos, TunelAbierto, AvisoEntrada, BarraSesion, BarraControl, VentanaClave, VentanaEquipo, VentanaFallo, VentanaTunel }
 
 enum Pantalla { principal, ajustes, acerca-de }
 
-// Tarjetas de tres en tres, todas del mismo ancho.
+// Tarjetas de dos en dos, todas del mismo ancho.
 component Tarjetas inherits Rectangle {
     in property <[Equipo]> equipos;
     in property <bool> editables;
     callback elegir(Equipo);
-    callback editar(Equipo);
-    property <length> ancho: (self.width - 32px) / 3;
-    height: ceil(equipos.length / 3) * 124px - 16px;
+    callback menu(Equipo, string);
+    callback archivos();
+    property <int> columnas: max(2, floor(self.width / 320px));
+    property <length> ancho: (self.width - (columnas - 1) * 16px) / columnas;
+    height: ceil(equipos.length / columnas) * 124px - 16px;
     for equipo[i] in root.equipos: TarjetaEquipo {
-        x: mod(i, 3) * (root.ancho + 16px);
-        y: floor(i / 3) * 124px;
+        x: mod(i, root.columnas) * (root.ancho + 16px);
+        y: floor(i / root.columnas) * 124px;
         width: root.ancho;
         height: 108px;
         equipo: equipo;
         editable: root.editables;
         clicked => { root.elegir(equipo); }
-        editar => { root.editar(equipo); }
+        menu(que) => { root.menu(equipo, que); }
+        archivos => { root.archivos(); }
+    }
+}
+
+component Vacio inherits Tarjeta {
+    in property <string> texto;
+    VerticalLayout {
+        padding: 16px;
+        Parrafo { text: root.texto; }
+    }
+}
+
+// Botón que copia y lo confirma un instante.
+component Copiar inherits Boton {
+    in property <string> que;
+    property <string> aviso;
+    pure callback copiar() -> bool;
+    text: aviso == "" ? "Copiar" : aviso;
+    etiqueta: aviso == "" ? "Copiar " + que : aviso;
+    clicked => { self.aviso = self.copiar() ? "Copiado" : "No se pudo"; }
+    Timer {
+        interval: 2s;
+        running: root.aviso != "";
+        triggered => { root.aviso = ""; }
+    }
+}
+
+// Número o contraseña, en grande.
+component Grande inherits Text {
+    color: Tema.texto;
+    font-size: 28px;
+    font-weight: 600;
+    accessible-role: text;
+}
+
+component TuEquipo inherits Rectangle {
+    in property <string> nombre;
+    in property <bool> listo;
+    in property <string> estado-red;
+    in property <string> numero;
+    in property <string> clave;
+    in property <string> direccion;
+    in property <bool> con-red-local;
+    in property <bool> soporte;
+    pure callback copiar-numero() -> bool;
+    pure callback copiar-clave() -> bool;
+    pure callback copiar-direccion() -> bool;
+    callback regenerar();
+    callback ajustes();
+    background: Tema.tarjeta;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 24px;
+        VerticalLayout {
+            spacing: 8px;
+            Text {
+                text: root.nombre;
+                color: Tema.texto;
+                font-size: 20px;
+                font-weight: 600;
+                overflow: elide;
+                accessible-role: text;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    padding-top: 5px;
+                    alignment: start;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: root.listo ? Tema.en-linea : transparent;
+                        border-width: root.listo ? 0px : 1px;
+                        border-color: Tema.texto-suave;
+                    }
+                }
+                Parrafo {
+                    horizontal-stretch: 1;
+                    text: root.estado-red;
+                    accessible-role: text;
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 8px;
+            Parrafo { text: "Número de este equipo"; }
+            HorizontalLayout {
+                Grande {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: root.numero;
+                }
+                Copiar {
+                    que: "número";
+                    copiar => { root.copiar-numero() }
+                }
+            }
+            Parrafo { text: "Funciona en esta red y desde Internet"; }
+        }
+        VerticalLayout {
+            spacing: 8px;
+            Parrafo { text: "Contraseña temporal"; }
+            Grande { text: root.clave; }
+            HorizontalLayout {
+                spacing: 8px;
+                Copiar {
+                    horizontal-stretch: 1;
+                    que: "contraseña temporal";
+                    copiar => { root.copiar-clave() }
+                }
+                Boton {
+                    horizontal-stretch: 1;
+                    text: "Regenerar";
+                    etiqueta: "Regenerar contraseña temporal";
+                    clicked => { root.regenerar(); }
+                }
+            }
+            Parrafo { text: root.soporte ? "Dale el número y la contraseña solo a quien te va a ayudar." : "Cambia al reiniciar el equipo. También vale la permanente"; }
+        }
+        if !root.soporte: VerticalLayout {
+            spacing: 8px;
+            Parrafo { text: "Dirección en esta red"; }
+            HorizontalLayout {
+                Titulo {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: root.direccion;
+                }
+                Copiar {
+                    que: "dirección";
+                    copiar => { root.copiar-direccion() }
+                }
+            }
+            if !root.con-red-local: Parrafo { text: "Para entrar con ella, instala la app"; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        if !root.soporte: Pulsable {
+            height: 40px;
+            etiqueta: "Ajustes";
+            background: self.encima ? Tema.encima : transparent;
+            border-width: 1px;
+            border-color: Tema.borde-campo;
+            clicked => { root.ajustes(); }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    IconoAjustes { }
+                }
+                Text {
+                    vertical-alignment: center;
+                    text: "Ajustes";
+                    color: Tema.texto;
+                    font-size: 14px;
+                    font-weight: 600;
+                }
+            }
+        }
     }
 }
 
 export component VentanaPrincipal inherits Window {
+    // Versión de Soporte rápido: solo deja entrar.
+    in property <bool> soporte;
     in property <string> version;
+    in property <string> nombre;
     in property <string> numero;
     in property <string> clave;
+    in property <string> direccion;
     in property <[GrupoEquipos]> grupos;
     in property <[Equipo]> vecinos;
+    in property <[TunelAbierto]> tuneles;
     in property <bool> con-red-local;
-    in property <string> estado-red;
+    in property <bool> buscando;
+    in property <bool> listo;
+    in property <string> estado-red: "Preparando la conexión…";
     in property <string> rele;
     in property <string> directorio;
     in-out property <string> mensaje;
@@ -43,13 +215,18 @@ export component VentanaPrincipal inherits Window {
     in property <bool> hay-permanente;
     in-out property <bool> preguntar-siempre;
     in property <string> mensaje-admin;
+    in property <bool> puede-instalar;
     pure callback copiar-numero() -> bool;
     pure callback copiar-clave() -> bool;
+    pure callback copiar-direccion() -> bool;
     callback regenerar();
     callback conectar(string);
     callback olvidar-claves() -> string;
     callback cancelar();
-    callback editar(string);
+    callback menu-equipo(string, string);
+    callback refrescar();
+    callback instalar() -> string;
+    callback cerrar-tunel(int);
     callback guardar-rele(string) -> string;
     callback guardar-directorio(string) -> string;
     callback guardar-permanente(string) -> string;
@@ -59,177 +236,186 @@ export component VentanaPrincipal inherits Window {
 
     property <Pantalla> pantalla: Pantalla.principal;
     property <string> destino;
+    function elegir(cual: string) {
+        self.destino = cual;
+        if (!self.ocupado) {
+            self.conectar(cual);
+        }
+    }
+    function archivos() {
+        self.mensaje = "Enviar archivos llegará en una próxima versión.";
+    }
 
-
-    title: "Mi Remoto";
+    title: soporte ? "Mi Remoto: soporte rápido" : "Mi Remoto";
     icon: @image-url("../recursos/icono.png");
     background: Tema.fondo;
     default-font-family: Tema.fuente;
     default-font-size: 14px;
-    preferred-width: 880px;
-    preferred-height: 720px;
-    min-width: 720px;
-    min-height: 480px;
+    preferred-width: soporte ? 360px : 1040px;
+    preferred-height: soporte ? 400px : 720px;
+    min-width: soporte ? 336px : 880px;
+    min-height: soporte ? 400px : 640px;
 
-    if pantalla == Pantalla.principal: Pagina {
-        VerticalLayout {
-            alignment: start;
-            padding: 24px;
-            spacing: 24px;
+    if root.soporte: TuEquipo {
+        soporte: true;
+        nombre: "Soporte rápido";
+        listo: root.listo;
+        estado-red: root.estado-red;
+        numero: root.numero;
+        clave: root.clave;
+        copiar-numero => { root.copiar-numero() }
+        copiar-clave => { root.copiar-clave() }
+        regenerar => { root.regenerar(); }
+    }
 
-            HorizontalLayout {
-                spacing: 16px;
-                Text {
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
-                    text: "Mi Remoto";
-                    color: Tema.texto;
-                    font-size: 24px;
-                    font-weight: 600;
-                }
-                Boton {
-                    text: "Ajustes";
-                    clicked => { root.pantalla = Pantalla.ajustes; }
-                }
-                Boton {
-                    text: "Acerca de";
-                    clicked => { root.pantalla = Pantalla.acerca-de; }
-                }
-            }
-
+    if !root.soporte && pantalla == Pantalla.principal: HorizontalLayout {
+        TuEquipo {
+            width: 336px;
+            nombre: root.nombre;
+            listo: root.listo;
+            estado-red: root.estado-red;
+            numero: root.numero;
+            clave: root.clave;
+            direccion: root.direccion;
+            con-red-local: root.con-red-local;
+            copiar-numero => { root.copiar-numero() }
+            copiar-clave => { root.copiar-clave() }
+            copiar-direccion => { root.copiar-direccion() }
+            regenerar => { root.regenerar(); }
+            ajustes => { root.pantalla = Pantalla.ajustes; }
+        }
+        Rectangle {
+            width: 1px;
+            background: Tema.borde;
+        }
+        Pagina {
+            horizontal-stretch: 1;
             VerticalLayout {
-                spacing: 8px;
-                Titulo { text: "Tu equipo"; }
-                HorizontalLayout {
-                    spacing: 16px;
-                    Dato {
-                        width: (root.width - 64px) / 2;
-                        nombre: "Número";
-                        valor: root.numero;
-                        copiar => { root.copiar-numero() }
-                    }
-                    Dato {
-                        width: (root.width - 64px) / 2;
-                        nombre: "Clave temporal";
-                        valor: root.clave;
-                        con-regenerar: true;
-                        copiar => { root.copiar-clave() }
-                        regenerar => { root.regenerar(); }
-                    }
-                }
-                Parrafo {
-                    text: root.estado-red;
-                    accessible-role: text;
-                }
-            }
+                alignment: start;
+                padding: 24px;
+                spacing: 24px;
 
-            VerticalLayout {
-                spacing: 8px;
-                Titulo { text: "Conectar a"; }
-                HorizontalLayout {
-                    spacing: 16px;
-                    Campo {
-                        placeholder: "Número o dirección del otro equipo";
-                        etiqueta: "Conectar a";
-                        text <=> root.destino;
-                        edited => { root.mensaje = ""; }
-                        accepted => { if (!root.ocupado) { root.conectar(root.destino); } }
-                        init => { self.focus(); }
-                    }
-                    if root.ocupado: Boton {
-                        height: 48px;
-                        min-width: 128px;
-                        text: "Cancelar";
-                        clicked => { root.cancelar(); }
-                    }
-                    if !root.ocupado: Boton {
-                        height: 48px;
-                        min-width: 128px;
-                        principal: true;
-                        text: "Conectar";
-                        clicked => { root.conectar(root.destino); }
-                    }
-                }
-                Text {
-                    min-height: 24px;
-                    wrap: word-wrap;
-                    vertical-alignment: center;
-                    text: root.mensaje;
-                    color: Tema.texto;
-                    accessible-role: text;
-                }
-            }
-
-            VerticalLayout {
-                spacing: 8px;
-                Titulo { text: "Mis equipos"; }
-                for grupo in root.grupos: VerticalLayout {
+                VerticalLayout {
                     spacing: 8px;
-                    Parrafo { text: grupo.nombre; }
-                    Tarjetas {
-                        equipos: grupo.equipos;
-                        editables: true;
-                        elegir(equipo) => {
-                            root.destino = equipo.numero;
-                            if (!root.ocupado) {
-                                root.conectar(equipo.numero);
-                            }
+                    Titulo {
+                        text: "Conectar a otro equipo";
+                        font-size: 20px;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Campo {
+                            placeholder: "Número, nombre o dirección del equipo";
+                            etiqueta: "Conectar a otro equipo";
+                            text <=> root.destino;
+                            edited => { root.mensaje = ""; }
+                            accepted => { if (!root.ocupado) { root.conectar(root.destino); } }
+                            init => { self.focus(); }
                         }
-                        editar(equipo) => { root.editar(equipo.numero); }
+                        if root.ocupado: Boton {
+                            height: 48px;
+                            text: "Cancelar";
+                            clicked => { root.cancelar(); }
+                        }
+                        if !root.ocupado: Boton {
+                            height: 48px;
+                            principal: true;
+                            text: "Conectar";
+                            clicked => { root.conectar(root.destino); }
+                        }
+                        Boton {
+                            height: 48px;
+                            text: "Archivos";
+                            clicked => { root.archivos(); }
+                        }
+                    }
+                    if root.mensaje != "": Parrafo {
+                        text: root.mensaje;
+                        color: Tema.texto;
+                        accessible-role: text;
                     }
                 }
-                if root.grupos.length == 0: Tarjeta {
-                    VerticalLayout {
-                        padding: 16px;
-                        Parrafo { text: "Aquí verás los equipos a los que te conectes."; }
-                    }
-                }
-            }
 
-            if root.con-red-local: VerticalLayout {
-                spacing: 8px;
-                Titulo { text: "En esta red"; }
-                if root.vecinos.length > 0: Tarjetas {
-                    equipos: root.vecinos;
-                    elegir(equipo) => {
-                        root.destino = equipo.numero;
-                        if (!root.ocupado) {
-                            root.conectar(equipo.numero);
-                        }
+                if root.tuneles.length > 0: VerticalLayout {
+                    spacing: 8px;
+                    Titulo { text: "Túneles abiertos"; }
+                    ListaTuneles {
+                        tuneles: root.tuneles;
+                        cerrar(id) => { root.cerrar-tunel(id); }
                     }
                 }
-                if root.vecinos.length == 0: Tarjeta {
-                    VerticalLayout {
-                        padding: 16px;
-                        Parrafo { text: "Todavía no hay equipos por aquí. Cuando otro abra Mi Remoto, lo verás en este lugar."; }
+
+                VerticalLayout {
+                    spacing: 8px;
+                    Titulo { text: "Tus equipos"; }
+                    for grupo in root.grupos: VerticalLayout {
+                        spacing: 8px;
+                        Parrafo { text: grupo.nombre; }
+                        Tarjetas {
+                            equipos: grupo.equipos;
+                            editables: true;
+                            elegir(equipo) => { root.elegir(equipo.numero); }
+                            menu(equipo, que) => { root.menu-equipo(equipo.numero, que); }
+                            archivos => { root.archivos(); }
+                        }
                     }
+                    if root.grupos.length == 0: Vacio { texto: "Aquí verás los equipos a los que te conectes."; }
+                }
+
+                VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        Titulo {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: "En esta red y en Tailscale";
+                        }
+                        Pulsable {
+                            width: 40px;
+                            height: 40px;
+                            etiqueta: root.buscando ? "Buscando" : "Refrescar";
+                            background: self.encima ? Tema.encima : transparent;
+                            clicked => { if (!root.buscando) { root.refrescar(); } }
+                            IconoRefrescar { opacity: root.buscando ? 0.4 : 1; }
+                        }
+                    }
+                    if root.vecinos.length > 0: Tarjetas {
+                        equipos: root.vecinos;
+                        elegir(equipo) => { root.elegir(equipo.numero); }
+                    }
+                    if root.vecinos.length == 0: Vacio { texto: root.buscando ? "Buscando…" : "No hay más equipos con Mi Remoto abierto"; }
                 }
             }
         }
     }
 
-    if pantalla == Pantalla.ajustes: PantallaAjustes {
+    if !root.soporte && pantalla == Pantalla.ajustes: PantallaAjustes {
         clave: root.clave;
         hay-permanente: root.hay-permanente;
         preguntar-siempre <=> root.preguntar-siempre;
         rele: root.rele;
         directorio: root.directorio;
+        tuneles: root.tuneles;
+        puede-instalar: root.puede-instalar;
         guardar-rele(url) => { root.guardar-rele(url) }
         guardar-directorio(url) => { root.guardar-directorio(url) }
         mensaje-admin: root.mensaje-admin;
         volver => { root.pantalla = Pantalla.principal; }
+        acerca-de => { root.pantalla = Pantalla.acerca-de; }
         regenerar => { root.regenerar(); }
         guardar-permanente(clave) => { root.guardar-permanente(clave) }
         quitar-permanente => { root.quitar-permanente() }
         elegir-preguntar-siempre(si) => { root.elegir-preguntar-siempre(si) }
         administrar(que) => { root.administrar(que); }
         olvidar-claves => { root.olvidar-claves() }
+        abrir-tunel => { root.menu-equipo("", "tunel"); }
+        cerrar-tunel(id) => { root.cerrar-tunel(id); }
+        instalar => { root.instalar() }
     }
 
     if pantalla == Pantalla.acerca-de: FocusScope {
         key-pressed(evento) => {
             if (evento.text == Key.Escape) {
-                root.pantalla = Pantalla.principal;
+                root.pantalla = Pantalla.ajustes;
                 return accept;
             }
             return reject;
@@ -241,7 +427,7 @@ export component VentanaPrincipal inherits Window {
                 alignment: start;
                 Boton {
                     text: "Volver";
-                    clicked => { root.pantalla = Pantalla.principal; }
+                    clicked => { root.pantalla = Pantalla.ajustes; }
                     init => { self.focus(); }
                 }
             }

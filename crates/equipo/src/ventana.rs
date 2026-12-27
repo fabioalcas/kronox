@@ -17,14 +17,15 @@ use windows::{
             Direct3D11::ID3D11Texture2D,
             Dxgi::{Common::*, *},
             Gdi::{
-                BLACK_BRUSH, GetMonitorInfoW, GetStockObject, HBRUSH, MONITOR_DEFAULTTONEAREST,
-                MONITORINFO, MonitorFromWindow, ScreenToClient,
+                BLACK_BRUSH, ClientToScreen, GetMonitorInfoW, GetStockObject, HBRUSH,
+                MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient,
             },
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
+            HiDpi::GetDpiForWindow,
             Input::KeyboardAndMouse::{
-                GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_MENU, VK_RETURN,
+                GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_HOME, VK_MENU, VK_RETURN,
             },
             WindowsAndMessaging::*,
         },
@@ -33,9 +34,28 @@ use windows::{
 };
 
 const HAY_ALGO: u32 = WM_APP + 1;
+/// Medidas de la barra a escala 100 %.
+const ALTO_BARRA: i32 = 48;
+const PLEGADA: (i32, i32) = (200, 32);
+/// Menos ancho no deja ver los botones de la barra.
+const MINIMO: (i32, i32) = (960, 540);
+
+/// Lo que cuenta la ventana a quien la abrió.
+pub enum Aviso {
+    Control(Control),
+    /// Entró o salió de pantalla completa.
+    Completa(bool),
+    /// Se plegó o desplegó la barra.
+    Plegada(bool),
+}
 
 enum Orden {
     Cuadro(Cuadro),
+    /// Ventana de la barra, que va pegada arriba.
+    Barra(isize),
+    Plegar(bool),
+    Completa,
+    Enfocar,
     Cerrar,
 }
 
@@ -48,6 +68,24 @@ pub struct Asa {
 impl Asa {
     pub fn dibujar(&self, cuadro: Cuadro) {
         self.mandar(Orden::Cuadro(cuadro));
+    }
+
+    /// Pega arriba esta ventana, que vive en otro hilo del programa.
+    pub fn poner_barra(&self, barra: isize) {
+        self.mandar(Orden::Barra(barra));
+    }
+
+    pub fn plegar(&self, plegada: bool) {
+        self.mandar(Orden::Plegar(plegada));
+    }
+
+    pub fn pantalla_completa(&self) {
+        self.mandar(Orden::Completa);
+    }
+
+    /// El teclado vuelve al otro equipo.
+    pub fn enfocar(&self) {
+        self.mandar(Orden::Enfocar);
     }
 
     fn mandar(&self, orden: Orden) {
@@ -77,7 +115,7 @@ impl Drop for Asa {
 pub fn abrir(
     titulo: String,
     tamano: (u32, u32),
-    avisar: impl Fn(Control) + Send + 'static,
+    avisar: impl Fn(Aviso) + Send + 'static,
 ) -> Resultado<Asa> {
     let (ordenes, llegan) = channel();
     let (lista, espera) = channel();
@@ -92,7 +130,7 @@ pub fn abrir(
                     let _ = lista.send(Ok(visor.ventana.0 as isize));
                     visor.vivir(&llegan, &avisar);
                     drop(visor);
-                    avisar(Control::Adios(Motivo::Normal));
+                    avisar(Aviso::Control(Control::Adios(Motivo::Normal)));
                 }
                 Err(error) => {
                     let _ = lista.send(Err(error));
@@ -109,13 +147,88 @@ thread_local! {
     static CERRAR: Cell<bool> = const { Cell::new(false) };
     static SIN_FOCO: Cell<bool> = const { Cell::new(false) };
     static OTRO_TAMANO: Cell<bool> = const { Cell::new(false) };
+    // Ventana de la barra (0 si no hay) y si está plegada.
+    static BARRA: Cell<(isize, bool)> = const { Cell::new((0, false)) };
+}
+
+fn escala(ventana: HWND, valor: i32) -> i32 {
+    // SAFETY: consulta sobre una ventana propia.
+    let puntos = unsafe { GetDpiForWindow(ventana) }.max(96);
+    valor * puntos as i32 / 96
+}
+
+/// Espacio que la barra le quita al video.
+fn tope(ventana: HWND) -> i32 {
+    match BARRA.get() {
+        (0, _) | (_, true) => 0,
+        _ => escala(ventana, ALTO_BARRA),
+    }
+}
+
+/// Pega la barra arriba. También mientras se arrastra la ventana.
+fn colocar_barra(ventana: HWND) {
+    let (barra, plegada) = BARRA.get();
+    if barra == 0 {
+        return;
+    }
+    let barra = HWND(barra as *mut _);
+    // SAFETY: estructuras locales. Si la barra ya no existe, las llamadas
+    // fallan sin daño. Es asíncrono para no esperar a su hilo.
+    unsafe {
+        let (mut zona, mut esquina, mut actual) = Default::default();
+        if IsIconic(ventana).as_bool() || GetClientRect(ventana, &mut zona).is_err() {
+            return;
+        }
+        let _ = ClientToScreen(ventana, &mut esquina);
+        let (ancho, alto) = if plegada {
+            (escala(ventana, PLEGADA.0), escala(ventana, PLEGADA.1))
+        } else {
+            (zona.right, escala(ventana, ALTO_BARRA))
+        };
+        let x = esquina.x + (zona.right - ancho) / 2;
+        let _ = GetWindowRect(barra, &mut actual);
+        let quiere = RECT {
+            left: x,
+            top: esquina.y,
+            right: x + ancho,
+            bottom: esquina.y + alto,
+        };
+        if actual != quiere {
+            let _ = SetWindowPos(
+                barra,
+                None,
+                x,
+                esquina.y,
+                ancho,
+                alto,
+                SWP_NOACTIVATE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS,
+            );
+        }
+    }
 }
 
 extern "system" fn atender(ventana: HWND, aviso: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match aviso {
         WM_CLOSE => CERRAR.set(true),
         WM_KILLFOCUS => SIN_FOCO.set(true),
-        WM_SIZE => OTRO_TAMANO.set(true),
+        WM_SIZE => {
+            OTRO_TAMANO.set(true);
+            colocar_barra(ventana);
+        }
+        WM_MOVE | WM_TIMER => {
+            colocar_barra(ventana);
+            return LRESULT(0);
+        }
+        WM_GETMINMAXINFO => {
+            // SAFETY: con este aviso, Windows pasa en `l` una estructura
+            // válida para que se rellene.
+            let limites = unsafe { &mut *(l.0 as *mut MINMAXINFO) };
+            limites.ptMinTrackSize = POINT {
+                x: escala(ventana, MINIMO.0),
+                y: escala(ventana, MINIMO.1),
+            };
+            return LRESULT(0);
+        }
         WM_ERASEBKGND => return LRESULT(1),
         // SAFETY: se devuelven a Windows los mismos valores que entregó.
         _ => return unsafe { DefWindowProcW(ventana, aviso, w, l) },
@@ -175,7 +288,14 @@ impl Pintor {
         }
     }
 
-    fn pintar(&mut self, ventana: HWND, cuadro: &Cuadro, lienzo: (u32, u32)) -> Resultado<()> {
+    /// `tope` es lo que ocupa arriba la barra.
+    fn pintar(
+        &mut self,
+        ventana: HWND,
+        cuadro: &Cuadro,
+        lienzo: (u32, u32),
+        tope: i32,
+    ) -> Resultado<()> {
         let tamano = (u32::from(cuadro.ancho), u32::from(cuadro.alto));
         let visible = lienzo.0 > 0 && lienzo.1 > 0;
         match self {
@@ -188,7 +308,7 @@ impl Pintor {
                     None => return Err(E_FAIL.into()),
                 };
                 if pintor.descomprimir(&cuadro.datos)? && visible {
-                    pintor.dibujar(ventana, encajar(tamano, lienzo));
+                    pintor.dibujar(ventana, encajar_bajo(tamano, lienzo, tope));
                 }
                 Ok(())
             }
@@ -233,7 +353,7 @@ impl Pintor {
                         &imagen.textura,
                         imagen.capa,
                         &fondo,
-                        Some(encajar(tamano, lienzo)),
+                        Some(encajar_bajo(tamano, lienzo, tope)),
                     )?;
                     drop(fondo);
                     cadena.Present(0, DXGI_PRESENT(0)).ok()
@@ -285,6 +405,9 @@ impl Visor {
                 None,
             )?;
             CERRAR.set(false);
+            BARRA.set((0, false));
+            // Repasa el lugar de la barra: al cambiar de pantalla cambia la escala.
+            SetTimer(Some(ventana), 1, 250, None);
             let visor = Self {
                 ventana,
                 pintor: Pintor::nuevo(ventana, video),
@@ -333,13 +456,13 @@ impl Visor {
         }
     }
 
-    fn vivir(&mut self, llegan: &Receiver<Orden>, avisar: &impl Fn(Control)) {
+    fn vivir(&mut self, llegan: &Receiver<Orden>, avisar: &impl Fn(Aviso)) {
         let mut aviso = MSG::default();
         // SAFETY: `aviso` es local y los mensajes son de este hilo.
         while unsafe { GetMessageW(&mut aviso, None, 0, 0) }.0 > 0 {
             if SIN_FOCO.take() {
                 self.botones = 0;
-                avisar(Control::SoltarTodo);
+                avisar(Aviso::Control(Control::SoltarTodo));
             }
             if aviso.message == HAY_ALGO {
                 if CERRAR.get() || !self.recibir(llegan, avisar) {
@@ -347,7 +470,7 @@ impl Visor {
                 }
                 if OTRO_TAMANO.take() {
                     // El próximo cuadro se dibuja con el tamaño nuevo.
-                    avisar(Control::CuadroCompleto);
+                    avisar(Aviso::Control(Control::CuadroCompleto));
                 }
             } else if !self.entrada(&aviso, avisar) {
                 // SAFETY: el mensaje llegó tal cual de `GetMessageW`.
@@ -359,21 +482,62 @@ impl Visor {
     }
 
     /// Dibuja lo que haya llegado. `false` si hay que cerrar.
-    fn recibir(&mut self, llegan: &Receiver<Orden>, avisar: &impl Fn(Control)) -> bool {
+    fn recibir(&mut self, llegan: &Receiver<Orden>, avisar: &impl Fn(Aviso)) -> bool {
         while let Ok(orden) = llegan.try_recv() {
-            let Orden::Cuadro(cuadro) = orden else {
-                return false;
+            let cuadro = match orden {
+                Orden::Cuadro(cuadro) => cuadro,
+                Orden::Barra(barra) => {
+                    BARRA.set((barra, false));
+                    // SAFETY: las dos ventanas son de este programa. Con dueño,
+                    // la barra va siempre encima del video y se minimiza con él.
+                    unsafe {
+                        SetWindowLongPtrW(
+                            HWND(barra as *mut _),
+                            GWLP_HWNDPARENT,
+                            self.ventana.0 as isize,
+                        );
+                    }
+                    colocar_barra(self.ventana);
+                    avisar(Aviso::Control(Control::CuadroCompleto));
+                    continue;
+                }
+                Orden::Plegar(plegada) => {
+                    self.plegar(plegada, avisar);
+                    continue;
+                }
+                Orden::Completa => {
+                    self.pantalla_completa(avisar);
+                    continue;
+                }
+                Orden::Enfocar => {
+                    // SAFETY: ventana propia.
+                    unsafe {
+                        let _ = SetForegroundWindow(self.ventana);
+                    }
+                    continue;
+                }
+                Orden::Cerrar => return false,
             };
             if self.dibujar(&cuadro).is_err() {
                 // Empieza de cero con un cuadro completo.
                 self.pintor.reiniciar();
-                avisar(Control::CuadroCompleto);
+                avisar(Aviso::Control(Control::CuadroCompleto));
             }
-            avisar(Control::Visto {
+            avisar(Aviso::Control(Control::Visto {
                 numero: cuadro.numero,
-            });
+            }));
         }
         true
+    }
+
+    fn plegar(&mut self, plegada: bool, avisar: &impl Fn(Aviso)) {
+        let (barra, antes) = BARRA.get();
+        if barra != 0 && antes != plegada {
+            BARRA.set((barra, plegada));
+            colocar_barra(self.ventana);
+            avisar(Aviso::Plegada(plegada));
+            avisar(Aviso::Control(Control::CuadroCompleto));
+        }
     }
 
     fn dibujar(&mut self, cuadro: &Cuadro) -> Resultado<()> {
@@ -383,7 +547,8 @@ impl Visor {
             self.pintor.reiniciar();
         }
         let lienzo = self.cliente();
-        self.pintor.pintar(self.ventana, cuadro, lienzo)
+        self.pintor
+            .pintar(self.ventana, cuadro, lienzo, tope(self.ventana))
     }
 
     fn cliente(&self) -> (u32, u32) {
@@ -396,7 +561,9 @@ impl Visor {
     }
 
     /// Ratón y teclado. `false` si el mensaje no es de entrada.
-    fn entrada(&mut self, aviso: &MSG, avisar: &impl Fn(Control)) -> bool {
+    fn entrada(&mut self, aviso: &MSG, avisar: &impl Fn(Aviso)) -> bool {
+        let ventana = avisar;
+        let avisar = &|control| ventana(Aviso::Control(control));
         use BotonRaton::*;
         let boton_x = || match (aviso.wParam.0 >> 16) as u16 {
             XBUTTON1 => Atras,
@@ -437,15 +604,24 @@ impl Visor {
                 let codigo = (aviso.lParam.0 >> 16 & 0xFF) as u16;
                 let extendida = aviso.lParam.0 >> 24 & 1 == 1;
                 // SAFETY: consultas del estado del teclado de este hilo.
-                let atajo = unsafe {
-                    aviso.wParam.0 == usize::from(VK_RETURN.0)
-                        && GetKeyState(VK_CONTROL.0.into()) < 0
-                        && GetKeyState(VK_MENU.0.into()) < 0
+                let con_dos = unsafe {
+                    GetKeyState(VK_CONTROL.0.into()) < 0 && GetKeyState(VK_MENU.0.into()) < 0
                 };
-                if atajo {
+                let tecla = aviso.wParam.0;
+                if con_dos && tecla == usize::from(VK_HOME.0) {
+                    // Lleva el teclado a la barra, para usarla sin ratón.
+                    if pulsada && BARRA.get().0 != 0 {
+                        avisar(Control::SoltarTodo);
+                        self.plegar(false, ventana);
+                        // SAFETY: ventana de este mismo programa.
+                        unsafe {
+                            let _ = SetForegroundWindow(HWND(BARRA.get().0 as *mut _));
+                        }
+                    }
+                } else if con_dos && tecla == usize::from(VK_RETURN.0) {
                     if pulsada && aviso.lParam.0 >> 30 & 1 == 0 {
                         avisar(Control::SoltarTodo);
-                        self.pantalla_completa();
+                        self.pantalla_completa(ventana);
                     }
                 } else if codigo != 0 {
                     avisar(Control::Tecla {
@@ -461,7 +637,7 @@ impl Visor {
     }
 
     fn mover(&self, lugar: POINT, avisar: &impl Fn(Control)) {
-        let zona = encajar(self.video, self.cliente());
+        let zona = encajar_bajo(self.video, self.cliente(), tope(self.ventana));
         let escala = |valor: i32, inicio: i32, fin: i32| {
             let largo = (fin - inicio - 1).max(1);
             ((valor - inicio).clamp(0, largo) as i64 * 65535 / largo as i64) as u16
@@ -492,7 +668,7 @@ impl Visor {
     }
 
     /// Entra o sale de pantalla completa (Ctrl + Alt + Enter).
-    fn pantalla_completa(&mut self) {
+    fn pantalla_completa(&mut self, avisar: &impl Fn(Aviso)) {
         // SAFETY: ventana propia y estructuras locales con su tamaño.
         unsafe {
             if let Some(antes) = self.antes.take() {
@@ -533,13 +709,22 @@ impl Visor {
                 );
             }
         }
+        // En pantalla completa la barra estorba: se pliega sola.
+        let completa = self.antes.is_some();
+        avisar(Aviso::Completa(completa));
+        self.plegar(completa, avisar);
     }
 }
 
 impl Drop for Visor {
     fn drop(&mut self) {
-        // SAFETY: ventana propia, destruida una sola vez y en su hilo.
+        let barra = BARRA.replace((0, false)).0;
+        // SAFETY: ventana propia, destruida una sola vez y en su hilo. Antes
+        // se suelta la barra: si no, Windows la destruiría con ella.
         unsafe {
+            if barra != 0 {
+                SetWindowLongPtrW(HWND(barra as *mut _), GWLP_HWNDPARENT, 0);
+            }
             let _ = DestroyWindow(self.ventana);
         }
     }
@@ -575,6 +760,15 @@ fn punto(l: LPARAM) -> POINT {
         x: i32::from(l.0 as u16 as i16),
         y: i32::from((l.0 >> 16) as u16 as i16),
     }
+}
+
+/// Como `encajar`, dejando libre arriba el sitio de la barra.
+fn encajar_bajo(video: (u32, u32), lienzo: (u32, u32), tope: i32) -> RECT {
+    let tope = tope.clamp(0, lienzo.1 as i32 / 2);
+    let mut zona = encajar(video, (lienzo.0, lienzo.1 - tope as u32));
+    zona.top += tope;
+    zona.bottom += tope;
+    zona
 }
 
 /// Zona más grande que cabe en el lienzo sin deformar el video.

@@ -9,6 +9,10 @@ publish.workspace = true
 name = "MiRemoto"
 path = "src/main.rs"
 
+[[bin]]
+name = "MiRemotoSoporte"
+path = "src/soporte.rs"
+
 [dependencies]
 nucleo = { path = "../nucleo" }
 red = { path = "../red" }
@@ -16,13 +20,16 @@ equipo = { path = "../equipo" }
 arboard = { version = "3.7.0", default-features = false }
 getrandom = { version = "0.4.4", features = ["std"] }
 postcard = { version = "1", default-features = false, features = ["use-std"] }
+raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 slint = { version = "1.19.1", default-features = false, features = [
     "std",
     "compat-1-2",
     "accessibility",
     "backend-winit",
+    "raw-window-handle-06",
     "renderer-femtovg",
     "renderer-software",
 ] }

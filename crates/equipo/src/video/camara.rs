@@ -1,8 +1,10 @@
 use super::{
-    Captura, Codificador, Comprimido, fingir,
+    Captura, Codificador, Comprimido,
+    codificador::MAXIMO,
+    fingir,
     simple::{CapturaSimple, CodificadorSimple},
 };
-use crate::ErrorWindows;
+use crate::{ErrorWindows, Pantalla};
 use std::fmt;
 use windows::Win32::Foundation::E_FAIL;
 
@@ -57,16 +59,25 @@ enum Modo {
 }
 
 impl Camara {
-    pub fn nueva(bits: u32, medio: Medio) -> Result<Self, Fallo> {
+    /// `altura` es la máxima de la imagen; 0 es la original.
+    pub fn nueva(pantalla: &Pantalla, altura: u16, bits: u32, medio: Medio) -> Result<Self, Fallo> {
+        let recortar = |(ancho, alto): (u32, u32)| match altura {
+            0 => (ancho, alto),
+            altura => (ancho, alto.min(altura.max(360).into())),
+        };
         match medio {
             Medio::Tarjeta => {
                 if fingir().is_some_and(|f| f != "tarde") {
                     return Err(Fallo::en("fingido")(E_FAIL.into()));
                 }
-                let captura = Captura::nueva().map_err(Fallo::en("iniciar captura"))?;
-                let codificador =
-                    Codificador::nuevo(&captura.grafica, (captura.ancho, captura.alto), bits)
-                        .map_err(Fallo::en("iniciar compresor"))?;
+                let captura = Captura::nueva(pantalla).map_err(Fallo::en("iniciar captura"))?;
+                let codificador = Codificador::nuevo(
+                    &captura.grafica,
+                    (captura.ancho, captura.alto),
+                    recortar(MAXIMO),
+                    bits,
+                )
+                .map_err(Fallo::en("iniciar compresor"))?;
                 Ok(Self(Modo::Tarjeta(Box::new((captura, codificador)))))
             }
             Medio::Procesador => {
@@ -74,8 +85,8 @@ impl Camara {
                     return Err(Fallo::en("fingido")(E_FAIL.into()));
                 }
                 let intentar = |maximo| {
-                    let captura =
-                        CapturaSimple::nueva(maximo).map_err(Fallo::en("iniciar captura"))?;
+                    let captura = CapturaSimple::nueva(pantalla, recortar(maximo))
+                        .map_err(Fallo::en("iniciar captura"))?;
                     let codificador = CodificadorSimple::nuevo(captura.ancho, captura.alto, bits)
                         .map_err(Fallo::en("iniciar compresor"))?;
                     Ok(Self(Modo::Procesador(Box::new((captura, codificador)))))

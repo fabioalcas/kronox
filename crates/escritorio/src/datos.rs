@@ -5,7 +5,7 @@ use nucleo::{NumeroEquipo, acceso::Verificador};
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fs, path::PathBuf};
 
-const VERSION: u8 = 3;
+const VERSION: u8 = 4;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Reciente {
@@ -31,6 +31,9 @@ pub struct Datos {
     /// Dirección del relé propio. Vacío: los públicos.
     pub rele: String,
     pub directorio: String,
+    /// Contraseña temporal y en qué arranque de Windows se creó. Va al final:
+    /// así los datos de la versión 3 se leen añadiendo un «no hay».
+    pub temporal: Option<(u32, String)>,
 }
 
 /// Directorio con el que viene la app. Se cambia en Ajustes.
@@ -102,6 +105,7 @@ impl From<DatosV2> for Datos {
             claves: v.claves,
             rele: String::new(),
             directorio: DIRECTORIO.into(),
+            temporal: None,
         }
     }
 }
@@ -134,13 +138,19 @@ impl From<DatosV1> for DatosV2 {
 type Resultado<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
 fn archivo() -> Resultado<PathBuf> {
+    // Soporte rápido tiene los suyos: pueden estar abiertas las dos apps.
+    let nombre = if crate::es_soporte() {
+        "soporte.dat"
+    } else {
+        "equipo.dat"
+    };
     // Solo en desarrollo: permite abrir dos copias en el mismo PC.
     #[cfg(debug_assertions)]
     if let Some(carpeta) = std::env::var_os("MIREMOTO_DATOS") {
-        return Ok(PathBuf::from(carpeta).join("equipo.dat"));
+        return Ok(PathBuf::from(carpeta).join(nombre));
     }
     let base = std::env::var_os("LOCALAPPDATA").ok_or("Windows no dio la carpeta de datos")?;
-    Ok(PathBuf::from(base).join("MiRemoto").join("equipo.dat"))
+    Ok(PathBuf::from(base).join("MiRemoto").join(nombre))
 }
 
 impl Datos {
@@ -151,6 +161,7 @@ impl Datos {
                 let claro = secreto::desproteger(&bytes)?;
                 match claro.split_first() {
                     Some((&VERSION, resto)) => Ok(postcard::from_bytes(resto)?),
+                    Some((&3, resto)) => Ok(postcard::from_bytes(&[resto, &[0]].concat())?),
                     Some((&2, resto)) => Ok(postcard::from_bytes::<DatosV2>(resto)?.into()),
                     Some((&1, resto)) => {
                         Ok(DatosV2::from(postcard::from_bytes::<DatosV1>(resto)?).into())
@@ -171,6 +182,7 @@ impl Datos {
                     equipos: vec![],
                     rele: String::new(),
                     directorio: DIRECTORIO.into(),
+                    temporal: None,
                 };
                 nuevos.guardar()?;
                 Ok(nuevos)
@@ -331,6 +343,15 @@ mod tests {
         assert_eq!((datos.numero, datos.preguntar_siempre), (123_456_789, true));
         assert_eq!(datos.equipo("a").unwrap().ultima, 5);
         assert_eq!(datos.clave_de("a").as_deref(), Some("uno"));
+    }
+
+    #[test]
+    fn lee_los_datos_de_la_version_tres() {
+        let mut bytes = postcard::to_stdvec(&datos()).unwrap();
+        assert_eq!(bytes.pop(), Some(0)); // La versión 3 no tenía el último campo.
+        let leidos: Datos = postcard::from_bytes(&[&bytes[..], &[0]].concat()).unwrap();
+        assert_eq!((leidos.numero, leidos.temporal), (123_456_789, None));
+        assert_eq!(leidos.equipos.len(), 1);
     }
 
     #[test]

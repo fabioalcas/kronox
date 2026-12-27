@@ -31,6 +31,12 @@ impl ClaveTemporal {
         Ok(Self(clave))
     }
 
+    /// Recupera una guardada, si tiene la forma correcta.
+    pub fn de_texto(texto: &str) -> Option<Self> {
+        let bien = texto.len() == LARGO && texto.bytes().all(|b| ALFABETO.contains(&b));
+        bien.then(|| Self(texto.to_owned()))
+    }
+
     pub fn como_texto(&self) -> &str {
         &self.0
     }

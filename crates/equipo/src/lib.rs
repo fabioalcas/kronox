@@ -7,13 +7,17 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
+mod acciones;
 pub mod administrador;
 pub mod mando;
+mod pantallas;
 pub mod registro;
 pub mod secreto;
 pub mod ventana;
 pub mod video;
 
+pub use acciones::{abrir, hacer};
+pub use pantallas::{Pantalla, pantallas};
 pub use windows::core::Error as ErrorWindows;
 pub type Resultado<T> = windows::core::Result<T>;
 
