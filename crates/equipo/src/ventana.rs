@@ -11,6 +11,7 @@ use nucleo::mensajes::{BotonRaton, Control, Cuadro, Motivo};
 use std::{
     cell::Cell,
     sync::mpsc::{Receiver, Sender, channel},
+    time::{Duration, Instant},
 };
 use windows::{
     Win32::{
@@ -43,6 +44,13 @@ const HAY_ALGO: u32 = WM_APP + 1;
 /// Medidas de la barra a escala 100 %.
 const ALTO_BARRA: i32 = 40;
 const PLEGADA: (i32, i32) = (112, 24);
+/// Lo que hay que dejar el ratón arriba para que salga la barra: que no salga
+/// al pasar hacia un botón del otro equipo.
+const ESPERA_BORDE: Duration = Duration::from_millis(400);
+/// Lo que tarda en irse al alejar el ratón.
+const RATO_BORDE: Duration = Duration::from_millis(800);
+/// Lo que se enseña al entrar en pantalla completa.
+const RATO_ENTRAR: Duration = Duration::from_secs(4);
 /// Menos ancho no deja ver los botones de la barra.
 const MINIMO: (i32, i32) = (960, 540);
 
@@ -238,6 +246,8 @@ thread_local! {
     static OTRO_TAMANO: Cell<bool> = const { Cell::new(false) };
     // Ventana de la barra (0 si no hay) y si está plegada.
     static BARRA: Cell<(isize, bool)> = const { Cell::new((0, false)) };
+    /// En pantalla completa salió sola: tapa el video y se irá sola.
+    static ASOMADA: Cell<bool> = const { Cell::new(false) };
 }
 
 fn escala(ventana: HWND, valor: i32) -> i32 {
@@ -250,6 +260,7 @@ fn escala(ventana: HWND, valor: i32) -> i32 {
 fn tope(ventana: HWND) -> i32 {
     match BARRA.get() {
         (0, _) | (_, true) => 0,
+        _ if ASOMADA.get() => 0,
         _ => escala(ventana, ALTO_BARRA),
     }
 }
@@ -471,6 +482,10 @@ struct Visor {
     ordenes: Sender<Orden>,
     /// Puesto solo en pantalla completa y con el teclado.
     gancho: Option<Gancho>,
+    /// Hasta cuándo se queda la barra que salió sola.
+    asoma_hasta: Instant,
+    /// Desde cuándo está el ratón en el borde de arriba.
+    arriba: Option<Instant>,
 }
 
 impl Visor {
@@ -509,6 +524,7 @@ impl Visor {
             CERRAR.set(false);
             CON_FOCO.set(false);
             BARRA.set((0, false));
+            ASOMADA.set(false);
             // Repasa el lugar de la barra: al cambiar de pantalla cambia la escala.
             SetTimer(Some(ventana), 1, 250, None);
             let visor = Self {
@@ -519,6 +535,8 @@ impl Visor {
                 antes: None,
                 ordenes,
                 gancho: None,
+                asoma_hasta: Instant::now(),
+                arriba: None,
             };
             visor.acomodar()?;
             let _ = ShowWindow(ventana, SW_SHOW);
@@ -579,6 +597,9 @@ impl Visor {
                     avisar(Aviso::Control(Control::Repintar));
                 }
             } else if !self.entrada(&aviso, avisar) {
+                if aviso.message == WM_TIMER {
+                    self.vigilar_borde(avisar);
+                }
                 // SAFETY: el mensaje llegó tal cual de `GetMessageW`.
                 unsafe {
                     DispatchMessageW(&aviso);
@@ -638,6 +659,7 @@ impl Visor {
                     continue;
                 }
                 Orden::Plegar(plegada) => {
+                    ASOMADA.set(false);
                     self.plegar(plegada, avisar);
                     continue;
                 }
@@ -671,6 +693,70 @@ impl Visor {
             }));
         }
         true
+    }
+
+    /// Saca la barra por encima del video, un rato.
+    fn asomar(&mut self, rato: Duration, avisar: &impl Fn(Aviso)) {
+        if BARRA.get().0 != 0 {
+            ASOMADA.set(true);
+            self.asoma_hasta = Instant::now() + rato;
+            self.plegar(false, avisar);
+        }
+    }
+
+    /// En pantalla completa, la barra sale al dejar el ratón arriba del todo y
+    /// se va al alejarlo. Así siempre hay cómo salir sin teclado.
+    fn vigilar_borde(&mut self, avisar: &impl Fn(Aviso)) {
+        if self.antes.is_none() {
+            return;
+        }
+        let toda = self.monitor().rcMonitor;
+        let (barra, plegada) = BARRA.get();
+        let (mut raton, mut zona) = Default::default();
+        // SAFETY: consultas con estructuras locales sobre ventanas propias.
+        let delante = unsafe {
+            if GetCursorPos(&mut raton).is_err() {
+                return;
+            }
+            let _ = GetWindowRect(HWND(barra as *mut _), &mut zona);
+            GetForegroundWindow()
+        };
+        let ahora = Instant::now();
+        if plegada {
+            let en_borde = delante == self.ventana
+                && self.botones == 0
+                && raton.y <= toda.top + 1
+                && (toda.left..toda.right).contains(&raton.x);
+            if !en_borde {
+                self.arriba = None;
+            } else if ahora - *self.arriba.get_or_insert(ahora) >= ESPERA_BORDE {
+                self.arriba = None;
+                self.asomar(RATO_BORDE, avisar);
+            }
+        } else if ASOMADA.get() {
+            let encima = (zona.left..zona.right).contains(&raton.x)
+                && (zona.top..zona.bottom).contains(&raton.y);
+            // Delante está la barra, o uno de sus menús: se está usando.
+            if encima || delante != self.ventana || self.menu_abierto() {
+                self.asoma_hasta = self.asoma_hasta.max(ahora + RATO_BORDE);
+            } else if ahora >= self.asoma_hasta {
+                ASOMADA.set(false);
+                self.plegar(true, avisar);
+            }
+        }
+    }
+
+    /// ¿Hay un menú de Windows abierto por este programa?
+    fn menu_abierto(&self) -> bool {
+        // SAFETY: búsqueda y consulta con textos fijos y variables locales.
+        unsafe {
+            let Ok(menu) = FindWindowW(w!("#32768"), None) else {
+                return false;
+            };
+            let mut programa = 0;
+            GetWindowThreadProcessId(menu, Some(&mut programa));
+            programa == std::process::id() && IsWindowVisible(menu).as_bool()
+        }
     }
 
     fn plegar(&mut self, plegada: bool, avisar: &impl Fn(Aviso)) {
@@ -873,10 +959,17 @@ impl Visor {
         // Al cambiar, ninguna tecla debe quedar pulsada en el otro equipo.
         self.ajustar_gancho();
         avisar(Aviso::Control(Control::SoltarTodo));
-        // En pantalla completa la barra estorba: se pliega sola.
+        // En pantalla completa la barra estorba: se enseña un momento, para que
+        // se vea cómo salir, y se va sola.
         let completa = self.antes.is_some();
         avisar(Aviso::Completa(completa));
-        self.plegar(completa, avisar);
+        self.arriba = None;
+        if completa {
+            self.asomar(RATO_ENTRAR, avisar);
+        } else {
+            ASOMADA.set(false);
+            self.plegar(false, avisar);
+        }
     }
 }
 
@@ -970,14 +1063,25 @@ mod tests {
     #[test]
     #[ignore = "ocupa la pantalla y el teclado dos segundos"]
     fn los_atajos_son_de_la_sesion_solo_en_pantalla_completa() {
-        use std::{thread::sleep, time::Duration};
-        use windows::Win32::UI::Input::KeyboardAndMouse::*;
+        use std::thread::sleep;
+        use windows::Win32::UI::Input::{
+            KeyboardAndMouse::*, RAWINPUTDEVICE, RegisterRawInputDevices,
+        };
 
         let (avisar, avisos) = channel();
         let asa = abrir("Prueba de atajos".into(), (1280, 720), move |aviso| {
             let _ = avisar.send(aviso);
         })
         .unwrap();
+        // Como hace la biblioteca de ventanas de la app: con esto, Windows no
+        // llamaba al gancho.
+        let crudo = RAWINPUTDEVICE {
+            usUsagePage: 1,
+            usUsage: 6,
+            ..Default::default()
+        };
+        // SAFETY: estructura local con su tamaño.
+        unsafe { RegisterRawInputDevices(&[crudo], size_of::<RAWINPUTDEVICE>() as u32) }.unwrap();
         let espera = || sleep(Duration::from_millis(400));
         let tecla = |cual: VIRTUAL_KEY, extendida: bool, baja: bool| {
             // SAFETY: consulta sin punteros y un solo elemento bien formado.

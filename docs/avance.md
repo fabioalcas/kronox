@@ -304,10 +304,10 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 - **Se actualiza sola:** el servicio busca, comprueba la firma e instala cuando no hay sesiones. Las descargas están en el repositorio público `mi-remoto-descargas`.
 - **Aviso de versión nueva** (0.9.1): sale en la ventana, con el botón «Actualizar». Instalada no pide administrador.
 - **`.msi` más rápido** (0.9.1): ya no crea un punto de restauración de Windows, que en la prueba de la 0.8 ocupó 21 de 30 segundos.
-- **Atajos en pantalla completa:** Win, Alt + Tab, Win + D, Alt + F4 y demás van al otro equipo. Al salir se sueltan todas las teclas.
+- **Atajos en pantalla completa:** Win, Alt + Tab, Win + D, Alt + F4 y demás van al otro equipo. Al salir se sueltan todas las teclas. (No funcionó en la app completa hasta la 0.9.2.)
 
 ### Comprobado en el PC de Fabio
-- Los atajos, con teclas reales, al entrar y al salir de pantalla completa.
+- Los atajos, con teclas reales, pero solo en una ventana de prueba aparte.
 - 0.9 con 0.8 en los dos sentidos.
 - **Se actualizó sola de verdad** de la 0.9.0 a la 0.9.1, puesta con `.msi`: sin preguntar nada, 14 segundos desde que empezó el instalador hasta que la app volvió a abrirse. Conservó el número y los datos.
 - Pruebas automáticas: una novedad con la firma mala, cambiada o de otra llave no se acepta.
@@ -316,3 +316,25 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 - Quien entra con la clave a un PC con la app instalada puede contestar los avisos de permiso como si estuviera delante.
 - Ctrl + Alt + Supr no lo puede capturar ningún programa: se manda desde Acciones. Win + L puede bloquear también el PC propio.
 - De la 0.8 a la 0.9 hay que pasar a mano una última vez.
+
+## Fase 9: pantalla completa, resolución y repaso
+**Estado:** lista el 2026-12-27, versión 0.9.2. **Sin publicar**, por decisión de Fabio: la próxima publicación es la 1.0.
+
+### Hecho
+- **Atajos en pantalla completa, ahora de verdad.** En la 0.9.0 y la 0.9.1 no funcionaban: Win y Alt + Tab se quedaban en el PC propio. La biblioteca de ventanas se apuntaba al teclado «crudo» de Windows y, con eso, Windows no llamaba al gancho. La prueba de entonces no abría esa ventana y no lo vio.
+- **Salir de pantalla completa:** Ctrl + Alt + Enter, o el ratón en el borde de arriba, que saca la barra. Al entrar se enseña 4 segundos y lo explica.
+- **Resolución:** al conectar no se toca. Se adapta solo en pantalla completa y vuelve al salir o al desconectar.
+- **Botón «Actualizar» de la cinta:** si no hay publicada una versión más nueva que la del otro equipo, le lleva esta.
+
+### Repasado en el PC de Fabio, con dos copias
+- Teclas reales en la app completa: Win, Alt + Tab, Win + D, Ctrl + Esc y Win + E no salen de la sesión; al salir vuelven y no queda ninguna pulsada.
+- Resolución real en el segundo monitor: igual al conectar, cambia en pantalla completa, vuelve al salir y al desconectar.
+- Por número, por internet con los relés públicos, emparejar y volver sin clave, copiar una carpeta, pegar archivos con el Explorador, ficha, elegir pantalla, y 0.9.2 con 0.8 en los dos sentidos.
+- Terminal: la ventana y su motor. Con una cuenta de administrador de verdad, no.
+
+### Pendiente
+- Probar la 0.9.2 instalada entre dos PC, con el aviso de permiso y la pantalla de bloqueo.
+- Entre dos copias del mismo PC, el tráfico va directo: falta probar por internet desde otra casa.
+- Decidir la pantalla virtual (`docs/monitor-virtual.md`).
+- **Para después:** manual de uso con capturas de todas las funciones, explicadas.
+- La app Android (fase 10) y la v1.0 final.

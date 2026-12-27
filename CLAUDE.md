@@ -9,7 +9,7 @@ App propia de escritorio remoto de Fabio. Un solo programa para Windows que sirv
 - **Red (desde la fase 1):** iroh, que une equipos por su llave con QUIC, abre paso en los routers y usa relés de reserva. Si los equipos se ven por la red local o por Tailscale, iroh usa ese camino. Nada de BitTorrent.
 - **Directorio de números (fase 2):** Cloudflare Workers, plan gratuito. Solo traduce el número de 9 cifras a la llave del equipo.
 - **Video (fase 1):** captura con DXGI Desktop Duplication y H.264 por la tarjeta gráfica (Media Foundation: NVENC, AMF o Quick Sync) en modo de baja latencia: cada cuadro sale apenas se captura. La tarjeta gráfica no es obligatoria: si no hay o no sirve, el procesador hace la captura y el H.264 que ya trae Windows, a menos cuadros por segundo.
-- **Android (al final, fase 9):** pantalla en Kotlin y el mismo núcleo de Rust para red y cifrado.
+- **Android (al final, fase 10):** pantalla en Kotlin y el mismo núcleo de Rust para red y cifrado.
 
 ## Reglas de trabajo
 
@@ -93,7 +93,8 @@ La versión sin instalar no debe pedir permiso de administrador para el uso norm
 | 7 | Escritorio seguro y empresa (Fabio las llama «6 y 7»): Ctrl + Alt + Supr, pantalla de bloqueo, teclado en pantalla, .msi, ficha del equipo, terminal, número en el registro para GLPI. Para más adelante, solo si Fabio lo pide: código de 6 dígitos y relé propio | Fabio entra con el otro PC bloqueado, abre la terminal e instala con el .msi |
 | 8 | Arreglos y estética: instalar encima, versiones distintas, abrir rápido, estados de los botones, todo oscuro, cinta y aviso nuevos | Fabio instala encima sin desinstalar y se conecta a un PC con otra versión |
 | 8.1 | Versión 0.9 (lo pidió Fabio el 2026-12-27): ver los avisos de permiso sin pedir cuenta, actualizarse sola y atajos en pantalla completa | Fabio contesta un aviso de permiso desde lejos y un PC se actualiza sin tocarlo |
-| 9 | App Android (Fabio la dejó para el final): modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos, resolución para celular | Fabio usa el Explorador del PC solo con el dedo |
+| 9 | Pantalla completa que se queda con todas las teclas, resolución a demanda y repaso general (Fabio, 2026-12-27) | En pantalla completa Win y Alt + Tab van al otro PC, y al conectar no cambia su resolución |
+| 10 | App Android (Fabio la dejó para el final): modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos, resolución para celular | Fabio usa el Explorador del PC solo con el dedo |
 
 ## Modo administrador (fase 3)
 
@@ -127,6 +128,15 @@ Lo pidió Fabio el 2026-12-27. El detalle está en `docs/protocolo.md`, 4.1, y e
 - **La firma:** solo se instala lo firmado con la llave de Fabio, que está cifrada en su PC (`%LOCALAPPDATA%\MiRemoto-firma`). No se sube, no se cambia y no se borra: sin ella, los equipos no aceptan más versiones.
 - **Botón «Actualizar» en la cinta:** si el otro equipo está instalado y tiene la 0.9 o más, le pide que se actualice solo. Si no, lleva este `MiRemoto.exe` a las Descargas del otro equipo, con su permiso y anotado. No se abre solo. Si el viejo es este, abre la página de descargas. Nunca se acepta un programa que venga del equipo controlado.
 - **Las ventanas las dibuja el procesador**, no la tarjeta gráfica: abren antes y usan mucha menos memoria. El video de la sesión sí usa la tarjeta.
+
+## Pantalla completa y resolución (fase 9)
+
+Lo pidió Fabio el 2026-12-27. El detalle está en `docs/protocolo.md`, 7.3 y 8.
+
+- **Al conectar no se cambia nada** en la pantalla del otro equipo. Solo se adapta al entrar en pantalla completa, y vuelve al salir o al desconectar. En el menú «Resolución» se puede escoger a mano.
+- **Siempre hay salida sin teclado:** el ratón en el borde de arriba saca la barra.
+- **No se publica ninguna versión** hasta la 1.0, que aprueba Fabio. Mientras, 0.9.x solo compiladas en su PC.
+- **Pantalla virtual:** estudiada, sin programar. Ver `docs/monitor-virtual.md`.
 
 ## Archivos y portapapeles (fase 6)
 

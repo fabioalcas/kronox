@@ -180,9 +180,16 @@ pub fn cambiar(
         .iter()
         .find(|o| o.dispositivo == dispositivo)
         .map(|o| o.modo);
+    if pedido == Resolucion::Original && !estado.originales.is_empty() {
+        if estado.turno != turno {
+            return (tamano(antes), false);
+        }
+        // Todas: pudo cambiarse más de una pantalla en esta sesión.
+        let bien = reponer(&mut estado);
+        return (tamano(actual(&dispositivo).unwrap_or(antes)), bien);
+    }
     let elegido = match (pedido, monitor) {
-        (Resolucion::NoCambiar, _) => Some(antes),
-        (Resolucion::Original, _) => Some(original.unwrap_or(antes)),
+        (Resolucion::NoCambiar | Resolucion::Original, _) => Some(antes),
         (Resolucion::Fija(t), _) => elegir(&admitidos(&dispositivo), antes, t, true),
         (Resolucion::Igual, Some(t)) => elegir(&admitidos(&dispositivo), antes, t, false),
         (Resolucion::Igual, None) => None,

@@ -13,7 +13,13 @@ use std::{
 use windows::Win32::{
     Foundation::*,
     System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
-    UI::{Input::KeyboardAndMouse::GetAsyncKeyState, WindowsAndMessaging::*},
+    UI::{
+        Input::{
+            KeyboardAndMouse::GetAsyncKeyState, RAWINPUTDEVICE, RIDEV_REMOVE,
+            RegisterRawInputDevices,
+        },
+        WindowsAndMessaging::*,
+    },
 };
 
 /// Una tecla física que se bajó o se soltó.
@@ -132,6 +138,24 @@ impl Drop for Gancho {
     }
 }
 
+/// Con una ventana de este programa delante, Windows no llama al gancho si el
+/// programa también está apuntado al teclado «crudo». La biblioteca de ventanas
+/// se apunta sola, y aquí no se usa: se borra.
+fn dejar_teclado_crudo() {
+    let teclado = RAWINPUTDEVICE {
+        // Página 1, uso 6: teclados.
+        usUsagePage: 1,
+        usUsage: 6,
+        dwFlags: RIDEV_REMOVE,
+        hwndTarget: HWND::default(),
+    };
+    // SAFETY: estructura local con su tamaño. Si no estaba apuntado, Windows
+    // devuelve un error que no importa.
+    unsafe {
+        let _ = RegisterRawInputDevices(&[teclado], size_of::<RAWINPUTDEVICE>() as u32);
+    }
+}
+
 fn vivir(ventana: isize, avisar: Box<dyn Fn(Pulsacion)>, listo: &Sender<Resultado<u32>>) {
     let previas = (1..=0xFEu16)
         // SAFETY: consulta sin punteros.
@@ -145,6 +169,7 @@ fn vivir(ventana: isize, avisar: Box<dyn Fn(Pulsacion)>, listo: &Sender<Resultad
         },
         avisar,
     }));
+    dejar_teclado_crudo();
     // SAFETY: `recoger` tiene la forma que pide Windows y vive siempre. El
     // gancho se quita en este mismo hilo, al terminar.
     unsafe {

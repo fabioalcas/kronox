@@ -324,11 +324,15 @@ impl Datos {
         self.llaves.clear();
     }
 
+    /// Al conectar no se cambia nada: de lo elegido la otra vez solo vale no
+    /// tocarla tampoco en pantalla completa.
     pub fn resolucion_de(&self, destino: &str) -> Resolucion {
-        self.resoluciones
-            .iter()
-            .find(|(d, _)| d == destino)
-            .map_or_else(Resolucion::default, |(_, r)| *r)
+        let nunca = (destino.to_owned(), Resolucion::Original);
+        if self.resoluciones.contains(&nunca) {
+            Resolucion::Original
+        } else {
+            Resolucion::NoCambiar
+        }
     }
 
     pub fn guardar_resolucion(&mut self, destino: &str, resolucion: Resolucion) {
@@ -477,14 +481,16 @@ mod tests {
         }
         assert!(!datos.cabe(&[1; 32]) && datos.cabe(&[2; 32]));
 
-        assert_eq!(datos.resolucion_de("a"), Resolucion::Igual);
-        datos.guardar_llave("a", Some("llave"));
-        datos.guardar_resolucion("a", Resolucion::NoCambiar);
-        assert_eq!(datos.llave_de("a").as_deref(), Some("llave"));
         assert_eq!(datos.resolucion_de("a"), Resolucion::NoCambiar);
+        datos.guardar_llave("a", Some("llave"));
+        datos.guardar_resolucion("a", Resolucion::Igual);
+        assert_eq!(datos.resolucion_de("a"), Resolucion::NoCambiar);
+        datos.guardar_resolucion("a", Resolucion::Original);
+        assert_eq!(datos.llave_de("a").as_deref(), Some("llave"));
+        assert_eq!(datos.resolucion_de("a"), Resolucion::Original);
         datos.borrar("a");
         assert_eq!(datos.llave_de("a"), None);
-        assert_eq!(datos.resolucion_de("a"), Resolucion::Igual);
+        assert_eq!(datos.resolucion_de("a"), Resolucion::NoCambiar);
     }
 
     #[test]

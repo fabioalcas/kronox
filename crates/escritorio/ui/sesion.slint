@@ -75,7 +75,7 @@ export component BarraControl inherits Window {
     in property <[string]> pantallas;
     in property <int> pantalla;
     in property <int> altura;
-    // 0 igual a la mía, 1 1920 × 1080, 2 la original, 3 no cambiar.
+    // 0 no cambiar, 1 igual a la mía, 2 1920 × 1080, 3 nunca.
     in property <int> resolucion;
     callback elegir-resolucion(int);
     in property <int> calidad;
@@ -228,7 +228,7 @@ export component BarraControl inherits Window {
                 activo: !root.enviando;
                 destaca: true;
                 corto: root.minima;
-                ayuda: root.actualizar == 1 ? "Ese equipo tiene la versión " + root.version-otro + (root.ve-todo ? ". Pulsa para que se actualice solo" : ". Pulsa para mandarle la nueva") : "Ese equipo tiene la " + root.version-otro + ", más nueva que esta. Pulsa para bajarla";
+                ayuda: root.actualizar == 1 ? "Ese equipo tiene la versión " + root.version-otro + ". Pulsa para ponerlo al día" : "Ese equipo tiene la " + root.version-otro + ", más nueva que esta. Pulsa para bajarla";
                 etiqueta: "Actualizar. " + self.ayuda;
                 changed encima => { root.explicar(self.encima, self.ayuda); }
                 clicked => { root.hacer("actualizar"); }
@@ -305,7 +305,7 @@ export component BarraControl inherits Window {
                 }
                 menu-altura := ContextMenuArea {
                     Menu {
-                        for opcion[i] in ["Igual a mi pantalla", "1920 × 1080", "La original de ese equipo", "No cambiar"]: MenuItem {
+                        for opcion[i] in ["No cambiar (solo se adapta en pantalla completa)", "Igual a mi pantalla", "1920 × 1080", "No cambiar nunca, tampoco en pantalla completa"]: MenuItem {
                             title: opcion;
                             checkable: true;
                             checked: root.resolucion == i;

@@ -223,10 +223,10 @@ Sin instalar falta el servicio, así que antes del paso 1:
 Cambia de verdad el monitor del anfitrión. No es lo mismo que `ElegirAltura`, que solo encoge la imagen.
 
 - `MiMonitor { ancho: u16, alto: u16, escala: u16 }` del visor, al empezar y antes de cada `Resolucion(Igual)`: el monitor donde está su ventana, en puntos reales, y su escala en tanto por ciento. La escala es informativa: Windows no ofrece una forma oficial de cambiarla desde un programa.
-- `Resolucion(Igual | Fija { ancho, alto } | Original | NoCambiar)` del visor, al empezar y al elegir en la barra.
-  - `Igual`: el modo admitido más parecido a `MiMonitor`. Es lo que se usa la primera vez.
+- `Resolucion(Igual | Fija { ancho, alto } | Original | NoCambiar)` del visor. **Al conectar no se manda**: la pantalla se ve tal cual. Se manda al elegir en la barra, y sola en un caso: `Igual` al entrar en pantalla completa y `Original` al salir. Antes de la 0.9.2 se mandaba también al empezar.
+  - `Igual`: el modo admitido más parecido a `MiMonitor`.
   - `Fija`: solo ese tamaño exacto.
-  - `Original`: la que tenía antes de la sesión.
+  - `Original`: la que tenía antes de la sesión, en todas las pantallas que se cambiaron.
   - `NoCambiar`: deja la que hay.
 - `ResolucionPuesta { ancho, alto, bien }` del anfitrión, siempre: cómo quedó la pantalla. `bien` es falso si no se pudo o el monitor no lo admite; entonces se queda como estaba.
 - Vale para la pantalla que se ve. Si se elige otra con `ElegirPantalla`, se aplica también a esa.

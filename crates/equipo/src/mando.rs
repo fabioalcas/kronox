@@ -23,6 +23,11 @@ pub struct Mando {
 
 impl Mando {
     pub fn aplicar(&mut self, orden: Control) {
+        // En desarrollo, con los dos lados en el mismo PC, una tecla daría
+        // vueltas sin fin.
+        if cfg!(debug_assertions) && std::env::var_os("MIREMOTO_SIN_MANDO").is_some() {
+            return;
+        }
         match orden {
             Control::Mover { x, y } => {
                 let mut modo = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;

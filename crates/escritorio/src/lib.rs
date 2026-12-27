@@ -755,6 +755,15 @@ async fn buscar_novedad() -> Option<Option<String>> {
     Some(nueva.map(|n| n.version))
 }
 
+/// ¿Hay publicada una versión más nueva que esa? Sin internet aquí se supone
+/// que sí: el otro equipo quizá la tenga.
+async fn hay_publicada(que: &str) -> bool {
+    let Ok(novedades) = red::novedades::Novedades::nuevo() else {
+        return true;
+    };
+    novedades.buscar(que).await.map_or(true, |n| n.is_some())
+}
+
 /// Lo que tarda como mucho en cerrarse la app tras pulsar «Actualizar».
 const PLAZO_ACTUALIZAR: Duration = Duration::from_secs(4 * 60);
 
@@ -1879,7 +1888,7 @@ fn unir_barra(
 }
 
 /// Pone al día el equipo que tenga la versión más vieja.
-fn actualizar(barra: &BarraControl, panel: &Arc<Panel>, botonera: &Botonera) {
+fn actualizar(barra: &BarraControl, panel: &Arc<Panel>, botonera: &Arc<Botonera>) {
     if barra.get_actualizar() == entrar::ACTUALIZAR_ESTE {
         if administrador::instalada() {
             let b = barra.as_weak();
@@ -1899,15 +1908,21 @@ fn actualizar(barra: &BarraControl, panel: &Arc<Panel>, botonera: &Botonera) {
         });
         return;
     }
-    // Instalada y desde la 0.9, se actualiza ella sola.
-    if barra.get_ve_todo() {
-        barra.set_aviso("Pidiendo a ese equipo que se actualice…".into());
-        botonera.pulsar(Boton::Control(Control::Hacer(Accion::Actualizar)));
-        return;
-    }
     barra.set_enviando(true);
-    let (b, p) = (barra.as_weak(), panel.clone());
+    let sola = barra.get_ve_todo();
+    let suya = barra.get_version_otro().to_string();
+    let (b, p, botonera) = (barra.as_weak(), panel.clone(), botonera.clone());
     panel.lanzar(async move {
+        // Instalada y desde la 0.9, se actualiza ella sola, pero solo con lo
+        // que ya está publicado. Si no hay nada más nuevo, se le lleva esta.
+        if sola && hay_publicada(&suya).await {
+            botonera.pulsar(Boton::Control(Control::Hacer(Accion::Actualizar)));
+            let _ = b.upgrade_in_event_loop(|b| {
+                b.set_enviando(false);
+                b.set_aviso("Pidiendo a ese equipo que se actualice…".into());
+            });
+            return;
+        }
         let decir = |texto: String| {
             let _ = b.upgrade_in_event_loop(move |b| b.set_aviso(texto.into()));
         };

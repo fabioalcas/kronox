@@ -71,16 +71,29 @@ pub enum Recuerdo {
     Resolucion(Resolucion),
 }
 
+/// Cómo salir de pantalla completa, que se queda con todas las teclas.
+const SALIR: &str = "Para salir: Ctrl + Alt + Enter, o lleva el ratón arriba del todo.";
+
 /// Las opciones del menú, en su orden.
 pub const RESOLUCIONES: [Resolucion; 4] = [
+    Resolucion::NoCambiar,
     Resolucion::Igual,
     Resolucion::Fija(Tamano {
         ancho: 1920,
         alto: 1080,
     }),
     Resolucion::Original,
-    Resolucion::NoCambiar,
 ];
+
+/// Cómo debe estar la pantalla del otro equipo. Sola, solo se adapta en
+/// pantalla completa; `Original` es como la tiene su dueño.
+fn toca(elegida: Resolucion, completa: bool) -> Resolucion {
+    match elegida {
+        Resolucion::NoCambiar if completa => Resolucion::Igual,
+        Resolucion::NoCambiar => Resolucion::Original,
+        elegida => elegida,
+    }
+}
 
 fn lugar(resolucion: Resolucion) -> i32 {
     let lugar = RESOLUCIONES.iter().position(|r| *r == resolucion);
@@ -403,7 +416,7 @@ pub async fn mirar(
     let conexion = sesion.conexion.clone();
     // Resolución pedida y monitor propio.
     let nada = Tamano { ancho: 0, alto: 0 };
-    let pedida = Mutex::new((inicio.resolucion, nada));
+    let pedida = Mutex::new((Resolucion::Original, nada));
     let pedir_resolucion = |cual: Resolucion| {
         let mio = ventana.monitor().map(|(ancho, alto, escala)| {
             abrir(&pedida).1 = Tamano { ancho, alto };
@@ -432,11 +445,9 @@ pub async fn mirar(
         let mut desde = Instant::now();
         let mut lentos = 0;
         let emparejar = inicio.emparejar.then_some(Control::Emparejar);
-        let primeros: Vec<_> = emparejar
-            .into_iter()
-            .chain(pedir_resolucion(inicio.resolucion))
-            .collect();
-        for control in primeros {
+        let (mut elegida, mut completa) = (inicio.resolucion, false);
+        // Al conectar no se toca la pantalla del otro equipo.
+        if let Some(control) = emparejar {
             // Si se cortó, lo notan los de abajo.
             let _ = decir(&mut sesion.control, sesion.version, control).await;
         }
@@ -473,7 +484,20 @@ pub async fn mirar(
             let control = match suceso {
                 Suceso::Ventana(Aviso::Control(control)) => control,
                 Suceso::Ventana(Aviso::Completa(si)) => {
-                    barra.cambiar(move |b| b.set_completa(si));
+                    completa = si;
+                    barra.cambiar(move |b| {
+                        b.set_completa(si);
+                        if si {
+                            b.set_aviso(SALIR.into());
+                        }
+                    });
+                    let cual = toca(elegida, completa);
+                    if cual != abrir(&pedida).0 {
+                        let pedidos: Vec<_> = pedir_resolucion(cual).collect();
+                        for control in pedidos {
+                            let _ = decir(&mut sesion.control, sesion.version, control).await;
+                        }
+                    }
                     continue;
                 }
                 Suceso::Ventana(Aviso::Plegada(si)) => {
@@ -504,7 +528,9 @@ pub async fn mirar(
                         Boton::Control(control) => control,
                         Boton::Resolucion(cual) => {
                             recordar(Recuerdo::Resolucion(cual));
-                            let pedidos: Vec<_> = pedir_resolucion(cual).collect();
+                            elegida = cual;
+                            let pedidos: Vec<_> =
+                                pedir_resolucion(toca(elegida, completa)).collect();
                             for control in pedidos {
                                 let _ = decir(&mut sesion.control, sesion.version, control).await;
                             }
@@ -657,14 +683,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sola_solo_cambia_en_pantalla_completa() {
+        use Resolucion::*;
+        assert_eq!(toca(NoCambiar, false), Original);
+        assert_eq!(toca(NoCambiar, true), Igual);
+        assert_eq!(toca(Original, true), Original);
+        for completa in [false, true] {
+            assert_eq!(toca(Igual, completa), Igual);
+            assert_eq!(toca(RESOLUCIONES[2], completa), RESOLUCIONES[2]);
+        }
+    }
+
+    #[test]
     fn avisa_solo_si_la_pantalla_no_quedo_como_se_pidio() {
         let t = |ancho, alto| Tamano { ancho, alto };
         let (mio, otra) = (t(2560, 1600), t(1920, 1200));
         let aviso = |r, quedo, bien| aviso_resolucion(r, mio, quedo, bien).is_some();
         assert!(!aviso(Resolucion::Igual, mio, true));
         assert!(aviso(Resolucion::Igual, otra, true));
-        assert!(aviso(RESOLUCIONES[1], otra, false));
-        assert!(!aviso(RESOLUCIONES[1], t(1920, 1080), true));
+        assert!(aviso(RESOLUCIONES[2], otra, false));
+        assert!(!aviso(RESOLUCIONES[2], t(1920, 1080), true));
         assert!(!aviso(Resolucion::NoCambiar, otra, true));
         assert!(aviso(Resolucion::Original, otra, false));
     }
