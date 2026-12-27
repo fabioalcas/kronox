@@ -42,11 +42,19 @@ pub fn disponible() -> bool {
     propio.is_ok_and(|mut f| matches!(buscar(&mut f), Ok(Some(_))))
 }
 
+/// Nombre del instalador en una carpeta temporal y junto al programa instalado.
+pub const ASISTENTE: &str = "MiRemoto-Instalador.exe";
+
+/// Separa un `MiRemoto.exe` bajado, ya comprobado.
+pub fn separar(bajado: &Path, carpeta: &Path) -> Resultado<()> {
+    separar_de(&mut File::open(bajado)?, carpeta).map(drop)
+}
+
 /// Deja en la carpeta el programa solo y el instalador. Dice dónde está este.
-fn separar(todo: &mut (impl Read + Seek), carpeta: &Path) -> Resultado<PathBuf> {
+fn separar_de(todo: &mut (impl Read + Seek), carpeta: &Path) -> Resultado<PathBuf> {
     let largo = buscar(todo)?.ok_or("Esta copia no trae el instalador.")?;
     let programa = todo.stream_position()?;
-    let ruta = carpeta.join("MiRemoto-Instalador.exe");
+    let ruta = carpeta.join(ASISTENTE);
     std::io::copy(
         &mut todo.by_ref().take(largo),
         &mut File::create_new(&ruta)?,
@@ -64,7 +72,7 @@ fn sacar() -> Resultado<PathBuf> {
     getrandom::fill(&mut azar)?;
     let carpeta = std::env::temp_dir().join(format!("MiRemoto-{:016x}", u64::from_le_bytes(azar)));
     fs::create_dir(&carpeta)?;
-    separar(&mut propio, &carpeta).inspect_err(|_| {
+    separar_de(&mut propio, &carpeta).inspect_err(|_| {
         let _ = fs::remove_dir_all(&carpeta);
     })
 }
@@ -80,9 +88,6 @@ pub fn actualizar() -> Resultado<()> {
     Ok(equipo::abrir_con(&sacar()?, parametros)?)
 }
 
-/// Nombre con que el instalador se deja al lado del programa instalado.
-const AL_LADO: &str = "MiRemoto-Instalador.exe";
-
 /// Vuelve a armar `MiRemoto.exe`, el que se baja, para llevarlo a otro equipo:
 /// el programa instalado con su instalador pegado.
 pub fn completo() -> Resultado<PathBuf> {
@@ -95,7 +100,7 @@ pub fn completo() -> Resultado<PathBuf> {
         return Ok(ruta);
     }
     let mut programa = File::open(&propio)?;
-    let mut instalador = File::open(propio.with_file_name(AL_LADO))?;
+    let mut instalador = File::open(propio.with_file_name(ASISTENTE))?;
     juntar(&mut programa, &mut instalador, &mut File::create(&ruta)?)?;
     Ok(ruta)
 }
@@ -130,7 +135,7 @@ mod tests {
         assert_eq!(leido, "instalador");
         let carpeta = std::env::temp_dir().join(format!("miremoto-separar-{}", std::process::id()));
         fs::create_dir(&carpeta).unwrap();
-        let ruta = separar(&mut Cursor::new(&bytes), &carpeta).unwrap();
+        let ruta = separar_de(&mut Cursor::new(&bytes), &carpeta).unwrap();
         let programa = fs::read(carpeta.join("MiRemoto-Programa.exe")).unwrap();
         let instalador = fs::read(ruta).unwrap();
         fs::remove_dir_all(&carpeta).unwrap();

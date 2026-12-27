@@ -3,7 +3,8 @@
 
 use crate::{
     caudal::SIN_CONFIRMAR,
-    motor::{self, Puertas},
+    motor::{self, Permisos, Puertas},
+    renovar::Renovador,
     terminal,
 };
 use equipo::{
@@ -35,6 +36,8 @@ const MAXIMO: usize = MAXIMO_VIDEO + 64;
 /// Para qué se piden los permisos de administrador.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Uso {
+    /// Sin cuenta: solo ver y manejar la pantalla.
+    Ver,
     Pantalla,
     Terminal,
 }
@@ -42,13 +45,14 @@ pub enum Uso {
 impl Uso {
     fn nombre(self) -> &'static str {
         match self {
+            Self::Ver => "ver",
             Self::Pantalla => "pantalla",
             Self::Terminal => "terminal",
         }
     }
 
     fn leer(texto: &str) -> Option<Self> {
-        [Self::Pantalla, Self::Terminal]
+        [Self::Ver, Self::Pantalla, Self::Terminal]
             .into_iter()
             .find(|u| u.nombre() == texto)
     }
@@ -64,6 +68,17 @@ enum Peticion {
     Numero {
         numero: u32,
         emparejado: bool,
+    },
+    /// Ver y manejar todo durante una sesión, sin cuenta. Solo instalada.
+    Ver {
+        quien: String,
+    },
+    /// Esta app está libre y se puede cerrar para actualizarla. Con `ya`, se
+    /// busca y se instala sin esperar a nadie.
+    Actualizar {
+        ya: bool,
+        /// ¿Está su ventana a la vista?
+        ventana: bool,
     },
 }
 
@@ -127,9 +142,11 @@ async fn leer<T: DeserializeOwned>(
 pub fn ser_servicio() {
     let _ = servicio::correr(|| {
         let Ok(motor) = Runtime::new() else { return };
+        let renovador = Renovador::default();
         motor.block_on(async {
             tokio::select! {
-                () = atender_pedidos() => {}
+                () = atender_pedidos(&renovador) => {}
+                () = renovador.vivir() => {}
                 () = servicio::parada() => {}
             }
         });
@@ -177,7 +194,7 @@ async fn atender_uno(app: u32) {
         let Ok(siguiente) = servicio::crear_tubo(&nombre, false) else {
             return;
         };
-        let respuesta = resolver(&mut tubo, Some(app), &mut concedidos).await;
+        let respuesta = resolver(&mut tubo, Some(app), &mut concedidos, None).await;
         responder(tubo, respuesta).await;
         tubo = siguiente;
         // Mientras dure el ayudante puede llegar un Ctrl + Alt + Supr.
@@ -196,7 +213,7 @@ async fn atender_uno(app: u32) {
 }
 
 /// De uno en uno.
-async fn atender_pedidos() {
+async fn atender_pedidos(renovador: &Renovador) {
     let mut concedidos = vec![];
     let mut siguiente = servicio::crear_tubo(TUBO, true);
     loop {
@@ -212,7 +229,7 @@ async fn atender_pedidos() {
             continue;
         }
         concedidos.retain(|c: &Concedido| c.ayudante.sigue());
-        let respuesta = resolver(&mut tubo, None, &mut concedidos).await;
+        let respuesta = resolver(&mut tubo, None, &mut concedidos, Some(renovador)).await;
         responder(tubo, respuesta).await;
     }
 }
@@ -239,6 +256,7 @@ async fn resolver(
     tubo: &mut NamedPipeServer,
     app: Option<u32>,
     concedidos: &mut Vec<Concedido>,
+    renovador: Option<&Renovador>,
 ) -> Result<Respuesta, EstadoAdmin> {
     let cliente = servicio::cliente(tubo)
         .filter(|c| app.map_or_else(|| c.es_mi_remoto(), |app| c.proceso == app))
@@ -248,10 +266,26 @@ async fn resolver(
         .ok()
         .flatten()
         .ok_or(EstadoAdmin::Fallo)?;
-    let pedido = match peticion {
-        Peticion::Entrar(pedido) => pedido,
+    let (tubo, proceso) = match peticion {
+        Peticion::Entrar(pedido) => conceder(pedido, cliente).await?,
+        // El temporal siempre exige una cuenta.
+        Peticion::Ver { quien } if app.is_none() => {
+            anotar(
+                "La sesión puede ver y manejar ventanas de administrador.",
+                "ninguna: la app está instalada",
+                &quien,
+            )?;
+            lanzar(Uso::Ver, cliente, None)?
+        }
+        Peticion::Ver { .. } => return Err(EstadoAdmin::Fallo),
+        Peticion::Actualizar { ya, ventana } => {
+            if let Some(renovador) = renovador {
+                renovador.libre(cliente, ya, ventana);
+            }
+            return Ok(Respuesta::Hecho(renovador.is_some()));
+        }
         Peticion::CtrlAltSupr => {
-            // Quien ya demostró una cuenta de administrador, y nadie más.
+            // Solo durante una sesión que ya se anotó.
             let puede = concedidos.iter().any(|c| c.app == cliente);
             let bien = puede && servicio::ctrl_alt_supr(cliente.sesion).is_ok();
             return Ok(Respuesta::Hecho(bien));
@@ -264,7 +298,6 @@ async fn resolver(
             return Ok(Respuesta::Hecho(bien));
         }
     };
-    let (tubo, proceso) = conceder(pedido, cliente).await?;
     if let (Some(viva), Some(ayudante)) =
         (Vigilado::nuevo(cliente.proceso), Vigilado::nuevo(proceso))
     {
@@ -310,13 +343,22 @@ async fn conceder(
         FalloCuenta::NoEsAdministrador => EstadoAdmin::NoEsAdministrador,
         FalloCuenta::Otro => EstadoAdmin::Fallo,
     })?;
+    lanzar(uso, cliente, Some(&administrador))
+}
+
+/// Abre el ayudante con un tubo de nombre al azar.
+fn lanzar(
+    uso: Uso,
+    cliente: servicio::Cliente,
+    administrador: Option<&Administrador>,
+) -> Result<(String, u32), EstadoAdmin> {
     let mut azar = [0; 16];
     getrandom::fill(&mut azar).map_err(|_| EstadoAdmin::Fallo)?;
     let tubo = format!(
         r"\\.\pipe\MiRemoto.Ayudante.{:032x}",
         u128::from_le_bytes(azar)
     );
-    let proceso = servicio::lanzar_ayudante(&tubo, cliente, &administrador, uso.nombre())
+    let proceso = servicio::lanzar_ayudante(&tubo, cliente, administrador, uso.nombre())
         .map_err(|_| EstadoAdmin::Fallo)?;
     Ok((tubo, proceso))
 }
@@ -359,12 +401,19 @@ pub fn ser_ayudante(mut argumentos: impl Iterator<Item = String>) {
             }
         };
         let trabajo = async {
-            match uso {
-                Uso::Pantalla => servir(tubo, |p| motor::trabajar(p, Some(administrador))).await,
-                Uso::Terminal => {
-                    let abrir = || Terminal::abrir(Some(&administrador));
+            match (uso, administrador) {
+                (Uso::Ver, None) => {
+                    servir(tubo, |p| motor::trabajar(p, Permisos::Sistema)).await;
+                }
+                (Uso::Pantalla, Some(cuenta)) => {
+                    let permisos = Permisos::Administrador(cuenta);
+                    servir(tubo, |p| motor::trabajar(p, permisos)).await;
+                }
+                (Uso::Terminal, Some(cuenta)) => {
+                    let abrir = || Terminal::abrir(Some(&cuenta));
                     servir(tubo, |p| terminal::trabajar(p, abrir)).await;
                 }
+                _ => {}
             }
         };
         tokio::select! {
@@ -469,7 +518,34 @@ pub async fn pedir(
         clave,
         quien,
     });
-    match preguntar(&tubo, proceso, &pedido).await {
+    abrir_ayudante(&tubo, proceso, &pedido).await
+}
+
+/// Pide al servicio instalado ver y manejar todo durante esta sesión. No hace
+/// falta ninguna cuenta: lo decidió quien instaló la app.
+pub async fn ver(quien: String) -> Result<Ayudante, EstadoAdmin> {
+    let proceso = servicio::proceso().ok_or(EstadoAdmin::SinServicio)?;
+    abrir_ayudante(TUBO, proceso, &Peticion::Ver { quien }).await
+}
+
+/// Dice al servicio que esta app se puede cerrar para actualizarla.
+pub async fn actualizar(ya: bool, ventana: bool) -> bool {
+    let Some(proceso) = servicio::proceso() else {
+        return false;
+    };
+    let peticion = Peticion::Actualizar { ya, ventana };
+    matches!(
+        preguntar(TUBO, proceso, &peticion).await,
+        Some(Respuesta::Hecho(true))
+    )
+}
+
+async fn abrir_ayudante(
+    tubo: &str,
+    proceso: u32,
+    peticion: &Peticion,
+) -> Result<Ayudante, EstadoAdmin> {
+    match preguntar(tubo, proceso, peticion).await {
         Some(Respuesta::Listo { tubo, proceso }) => llamar(&tubo, proceso)
             .await
             .map(Ayudante)

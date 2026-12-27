@@ -83,6 +83,8 @@ export component BarraControl inherits Window {
     in property <bool> plegada;
     // Ya se entró con una cuenta de administrador.
     in property <bool> administrador;
+    // La app está instalada allí: se ve y se maneja todo sin dar una cuenta.
+    in property <bool> ve-todo;
     // Delante hay una ventana de administrador y el ratón no responde.
     // Nombre del programa; vacío si no pasa nada.
     in property <string> tapado;
@@ -226,7 +228,7 @@ export component BarraControl inherits Window {
                 activo: !root.enviando;
                 destaca: true;
                 corto: root.minima;
-                ayuda: root.actualizar == 1 ? "Ese equipo tiene la versión " + root.version-otro + ". Pulsa para mandarle la nueva" : "Ese equipo tiene la " + root.version-otro + ", más nueva que esta. Pulsa para bajarla";
+                ayuda: root.actualizar == 1 ? "Ese equipo tiene la versión " + root.version-otro + (root.ve-todo ? ". Pulsa para que se actualice solo" : ". Pulsa para mandarle la nueva") : "Ese equipo tiene la " + root.version-otro + ", más nueva que esta. Pulsa para bajarla";
                 etiqueta: "Actualizar. " + self.ayuda;
                 changed encima => { root.explicar(self.encima, self.ayuda); }
                 clicked => { root.hacer("actualizar"); }
@@ -338,14 +340,14 @@ export component BarraControl inherits Window {
                 }
                 menu-acciones := ContextMenuArea {
                     Menu {
-                        MenuItem {
+                        if !root.ve-todo: MenuItem {
                             title: root.administrador ? "Ya entraste como administrador" : "Entrar como administrador…";
                             enabled: !root.administrador;
                             activated => { root.hacer("administrador"); }
                         }
                         MenuItem {
                             title: "Símbolo del sistema como administrador";
-                            enabled: root.administrador;
+                            enabled: root.administrador || root.ve-todo;
                             activated => { root.hacer("consola"); }
                         }
                         MenuSeparator { }
@@ -366,7 +368,7 @@ export component BarraControl inherits Window {
                             activated => { root.hacer("bloquear"); }
                         }
                         MenuItem {
-                            title: root.administrador ? "Enviar Ctrl + Alt + Supr" : "Enviar Ctrl + Alt + Supr (como administrador)…";
+                            title: root.administrador || root.ve-todo ? "Enviar Ctrl + Alt + Supr" : "Enviar Ctrl + Alt + Supr (como administrador)…";
                             activated => { root.hacer("ctrl-alt-supr"); }
                         }
                     }

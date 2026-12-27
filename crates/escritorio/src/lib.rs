@@ -11,6 +11,7 @@ mod entrar;
 mod instalar;
 mod motor;
 mod recibir;
+mod renovar;
 mod teclado;
 mod terminal;
 mod vecindario;
@@ -40,7 +41,10 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::{
     collections::HashMap,
     error::Error,
-    sync::{Arc, Mutex, MutexGuard, OnceLock},
+    sync::{
+        Arc, Mutex, MutexGuard, OnceLock,
+        atomic::{AtomicU32, Ordering::Relaxed},
+    },
     time::Duration,
 };
 use terminal::Consola;
@@ -141,6 +145,17 @@ pub struct Compartido {
     publicar: Notify,
     ventana: Weak<VentanaPrincipal>,
     icono: Mutex<Option<std::sync::Weak<Bandeja>>>,
+    /// Sesiones en marcha, en cualquiera de los dos sentidos.
+    ocupado: AtomicU32,
+}
+
+/// Mientras exista, la app no se puede cerrar para actualizarla.
+struct Ocupado(Arc<Compartido>);
+
+impl Drop for Ocupado {
+    fn drop(&mut self) {
+        self.0.ocupado.fetch_sub(1, Relaxed);
+    }
 }
 
 /// Un hilo que falló con el candado puesto no deja la app inservible.
@@ -303,6 +318,21 @@ impl Compartido {
     }
 
     /// Números de «Mis equipos», para preguntar si están en línea.
+    /// Hay una sesión en marcha hasta que se suelte.
+    pub fn ocupar(self: &Arc<Self>) -> impl Send + Sync + 'static + use<> {
+        self.ocupado.fetch_add(1, Relaxed);
+        Ocupado(self.clone())
+    }
+
+    /// ¿Se ve ahora la ventana principal?
+    pub async fn a_la_vista(&self) -> bool {
+        let (responde, respuesta) = tokio::sync::oneshot::channel();
+        let preguntar = self.ventana.upgrade_in_event_loop(move |v| {
+            let _ = responde.send(v.window().is_visible() && !v.window().is_minimized());
+        });
+        preguntar.is_ok() && respuesta.await.unwrap_or(false)
+    }
+
     fn numeros(&self) -> Vec<NumeroEquipo> {
         let numero = |destino: &str| match Destino::leer(destino) {
             Ok(Destino::Numero(numero)) => Some(numero),
@@ -375,6 +405,7 @@ pub fn arrancar() {
         Some("--servicio") => return elevado::ser_servicio(),
         Some(permiso::SERVICIO) => return elevado::ser_servicio_temporal(argumentos.next()),
         Some("--ayudante") => return elevado::ser_ayudante(argumentos),
+        Some("--vigilante") => return renovar::vigilar(argumentos.next()),
         _ => {}
     }
     if let Some(codigo) = permiso::de_argumentos(std::env::args().skip(1)) {
@@ -447,6 +478,7 @@ fn abrir_app() -> Result<(), Fallo> {
         publicar: Notify::new(),
         ventana: ventana.as_weak(),
         icono: Mutex::default(),
+        ocupado: 0.into(),
     });
     let motor = Arc::new(Runtime::new()?);
     let red: Arc<OnceCell<Red>> = Arc::default();
@@ -640,6 +672,22 @@ async fn vivir(compartido: Arc<Compartido>, recepcion: Arc<Recepcion>, red: Arc<
         () = anunciar(&compartido, red) => {}
         () = vigilar(&compartido, red) => {}
         () = publicar(&compartido) => {}
+        () = dejarse_actualizar(&compartido) => {}
+    }
+}
+
+/// Cada minuto sin sesiones, dice al servicio que se puede cerrar y volver a
+/// abrir. Ver docs/protocolo.md, 4.2.
+async fn dejarse_actualizar(compartido: &Compartido) {
+    if !administrador::instalada() {
+        return std::future::pending().await;
+    }
+    loop {
+        tokio::time::sleep(LATIDO).await;
+        if compartido.ocupado.load(Relaxed) == 0 {
+            let ventana = compartido.a_la_vista().await;
+            elevado::actualizar(false, ventana).await;
+        }
     }
 }
 
@@ -777,7 +825,7 @@ async fn vigilar(compartido: &Compartido, red: &Red) {
     loop {
         let numeros = compartido.numeros();
         if !numeros.is_empty()
-            && a_la_vista(compartido).await
+            && compartido.a_la_vista().await
             && let Some(directorio) = red.directorio()
         {
             let estados = match directorio.buscar(&numeros).await {
@@ -797,14 +845,6 @@ async fn vigilar(compartido: &Compartido, red: &Red) {
             () = compartido.preguntar.notified() => {}
         }
     }
-}
-
-async fn a_la_vista(compartido: &Compartido) -> bool {
-    let (responde, respuesta) = tokio::sync::oneshot::channel();
-    let _ = compartido.ventana.upgrade_in_event_loop(move |v| {
-        let _ = responde.send(v.window().is_visible() && !v.window().is_minimized());
-    });
-    respuesta.await.unwrap_or(false)
 }
 
 fn rele(texto: &str) -> Rele {
@@ -1213,7 +1253,9 @@ impl Conector {
         }
         let yo = self.clone();
         self.compartido.mensaje("Conectando…", true);
+        let ocupado = self.compartido.ocupar();
         let tarea = self.motor.spawn(async move {
+            let _ocupado = ocupado;
             let mut fin = yo.conectar(&destino, &forma, para).await;
             if para == Para::Archivos && matches!(fin, Ok(true)) {
                 fin = yo.volver(&destino).await;
@@ -1700,11 +1742,16 @@ fn unir_barra(
             }
             "escritorio" => accion(Accion::Escritorio),
             "consola" => accion(Accion::Consola),
-            "ctrl-alt-supr" if v.upgrade().is_some_and(|v| v.get_administrador()) => {
+            "ctrl-alt-supr"
+                if v.upgrade()
+                    .is_some_and(|v| v.get_administrador() || v.get_ve_todo()) =>
+            {
                 accion(Accion::CtrlAltSupr)
             }
             "administrador" | "ctrl-alt-supr" => {
-                if let (Some(v), Some(a)) = (v.upgrade(), a.upgrade()) {
+                if let (Some(v), Some(a)) = (v.upgrade(), a.upgrade())
+                    && !v.get_ve_todo()
+                {
                     let mensaje = match que.as_str() {
                         "ctrl-alt-supr" => {
                             "Windows solo admite Ctrl + Alt + Supr después de entrar así."
@@ -1724,7 +1771,7 @@ fn unir_barra(
             "archivos" => return p.mostrar(),
             "actualizar" => {
                 if let Some(v) = v.upgrade() {
-                    actualizar(&v, &p);
+                    actualizar(&v, &p, &b);
                 }
                 return;
             }
@@ -1733,16 +1780,31 @@ fn unir_barra(
     });
 }
 
-/// Donde se baja la última versión.
-const DESCARGAS: &str = "https://github.com/fabioalcas/mi-remoto/releases/latest";
-
 /// Pone al día el equipo que tenga la versión más vieja.
-fn actualizar(barra: &BarraControl, panel: &Arc<Panel>) {
+fn actualizar(barra: &BarraControl, panel: &Arc<Panel>, botonera: &Botonera) {
     if barra.get_actualizar() == entrar::ACTUALIZAR_ESTE {
-        barra.set_aviso(match equipo::abrir_pagina(DESCARGAS) {
+        if administrador::instalada() {
+            let b = barra.as_weak();
+            panel.lanzar(async move {
+                let texto = if elevado::actualizar(true, false).await {
+                    "Buscando la versión nueva. Se instala sola y la sesión se corta: vuelve a entrar después."
+                } else {
+                    "El servicio de Mi Remoto no contestó en este equipo."
+                };
+                let _ = b.upgrade_in_event_loop(move |b| b.set_aviso(texto.into()));
+            });
+            return;
+        }
+        barra.set_aviso(match equipo::abrir_pagina(red::novedades::DESCARGAS) {
             Ok(()) => "Baja MiRemoto.exe de la página que se abrió y pulsa Actualizar.".into(),
             Err(_) => "No se pudo abrir el navegador.".into(),
         });
+        return;
+    }
+    // Instalada y desde la 0.9, se actualiza ella sola.
+    if barra.get_ve_todo() {
+        barra.set_aviso("Pidiendo a ese equipo que se actualice…".into());
+        botonera.pulsar(Boton::Control(Control::Hacer(Accion::Actualizar)));
         return;
     }
     barra.set_enviando(true);

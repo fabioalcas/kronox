@@ -162,6 +162,56 @@ pub fn instalada() -> bool {
     })
 }
 
+/// ¿La puso el paquete de la empresa (.msi)?
+pub fn con_msi() -> bool {
+    leer_texto("Msi").is_some_and(|v| !v.is_empty())
+}
+
+/// ¿Se actualiza sola? Un administrador puede apagarlo. Ver
+/// docs/protocolo.md, 4.2.
+pub fn se_actualiza() -> bool {
+    leer_numero("Actualizar") != Some(0)
+}
+
+/// ¿Puso el .msi un acceso directo en el escritorio?
+pub fn con_icono() -> bool {
+    leer_texto("MsiIcono").is_some()
+}
+
+/// ¿Está puesto para abrirse al iniciar sesión?
+pub fn arranca_sola() -> bool {
+    leer_texto_de(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "MiRemoto").is_some()
+}
+
+/// Notas que el servicio deja a la versión que lo releva.
+pub enum Nota {
+    /// Sesiones de Windows donde hay que volver a abrir la app.
+    Reabrir,
+    /// Versión que se intentó poner y cuántas veces.
+    Intentos,
+}
+
+impl Nota {
+    fn nombre(self) -> &'static str {
+        match self {
+            Self::Reabrir => "Reabrir",
+            Self::Intentos => "Intentos",
+        }
+    }
+
+    pub fn leer(self) -> String {
+        leer_texto(self.nombre()).unwrap_or_default()
+    }
+
+    pub fn escribir(self, texto: &str) -> Resultado<()> {
+        escribir_texto(AJUSTES, self.nombre(), texto, REG_SZ)
+    }
+
+    pub fn borrar(self) {
+        borrar(self.nombre());
+    }
+}
+
 /// Dónde está la copia instalada y su versión, si hay alguna.
 pub fn puesta() -> Option<(PathBuf, String)> {
     let programa = PathBuf::from(leer_texto("Instalado").filter(|p| !p.is_empty())?);
@@ -285,6 +335,8 @@ fn desinstalar() -> Resultado<()> {
     for nombre in ["Numero", "Equipo", "Emparejado", "Version"] {
         borrar(nombre);
     }
+    // Restos de la última actualización.
+    let _ = std::fs::remove_dir_all(ruta()?.with_file_name("Actualizar"));
     cerrar_red_local()?;
     quitado
 }
@@ -386,13 +438,17 @@ fn leer_numero_de(clave: &str, nombre: &str) -> Option<u32> {
 }
 
 fn leer_texto(nombre: &str) -> Option<String> {
+    leer_texto_de(AJUSTES, nombre)
+}
+
+fn leer_texto_de(clave: &str, nombre: &str) -> Option<String> {
     let mut texto = [0u16; 1024];
     let mut largo = size_of_val(&texto) as u32;
     // SAFETY: `largo` es el tamaño real de `texto` en bytes.
     let estado = unsafe {
         RegGetValueW(
             HKEY_LOCAL_MACHINE,
-            &HSTRING::from(AJUSTES),
+            &HSTRING::from(clave),
             &HSTRING::from(nombre),
             RRF_RT_REG_SZ,
             None,

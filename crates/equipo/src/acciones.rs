@@ -25,9 +25,21 @@ pub fn hacer(accion: Accion) -> Resultado<()> {
         // SAFETY: llamada sin argumentos.
         Accion::Bloquear => unsafe { LockWorkStation() },
         Accion::Escritorio => crate::frente::mostrar_escritorio(),
-        // Solo existen en modo administrador.
-        Accion::Consola | Accion::CtrlAltSupr => Err(E_FAIL.into()),
+        // Las hacen el ayudante o el servicio.
+        Accion::Consola | Accion::CtrlAltSupr | Accion::Actualizar => Err(E_FAIL.into()),
     }
+}
+
+/// Abre un programa de Windows para trabajar como administrador. Si hace falta,
+/// Windows pregunta, y aquí se espera la respuesta.
+pub fn abrir_elevado(accion: Accion) -> Resultado<()> {
+    let (verbo, programa) = match accion {
+        // Él mismo pide los permisos que esa persona pueda tener.
+        Accion::AdministradorTareas => (w!("open"), "Taskmgr.exe"),
+        Accion::Consola => (w!("runas"), "cmd.exe"),
+        _ => return Err(E_FAIL.into()),
+    };
+    ejecutar(verbo, Path::new(&de_sistema(programa)), "")
 }
 
 fn de_sistema(programa: &str) -> String {
@@ -52,15 +64,19 @@ pub fn abrir_pagina(direccion: &'static str) -> Resultado<()> {
 
 /// Lo mismo, con parámetros.
 pub fn abrir_con(programa: &Path, parametros: &str) -> Resultado<()> {
+    ejecutar(w!("open"), programa, parametros)
+}
+
+fn ejecutar(verbo: PCWSTR, programa: &Path, parametros: &str) -> Resultado<()> {
     let (programa, parametros) = (
         HSTRING::from(programa.as_os_str()),
         HSTRING::from(parametros),
     );
-    // SAFETY: los textos viven toda la llamada.
+    // SAFETY: los textos viven toda la llamada y el verbo es constante.
     let resultado = unsafe {
         ShellExecuteW(
             None,
-            w!("open"),
+            verbo,
             &programa,
             &parametros,
             PCWSTR::null(),

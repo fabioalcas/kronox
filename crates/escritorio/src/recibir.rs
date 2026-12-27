@@ -6,7 +6,7 @@ use crate::{
     compartir::{Compartir, Lado},
     datos::{self, Emparejado},
     elevado::{self, Ayudante, Uso},
-    motor::{self, Puertas},
+    motor::{self, Permisos, Puertas},
     ventana::{AvisoEntrada, BarraSesion},
 };
 use equipo::{
@@ -47,6 +47,10 @@ pub struct Recepcion {
     /// ¿La sesión que empieza lleva aviso?
     pub con_aviso: AtomicBool,
 }
+
+/// Cada cuánto se vuelve a pedir ayuda al servicio, y cuántas veces.
+const OTRA_VEZ: Duration = Duration::from_secs(5);
+const INTENTOS: u32 = 20;
 
 fn quien(v: &Visitante) -> String {
     format!("{} ({})", v.usuario, v.equipo)
@@ -164,6 +168,7 @@ impl Portero for Recepcion {
     }
 
     async fn sesion(&self, sesion: SesionAnfitrion) -> Motivo {
+        let _ocupado = self.compartido.ocupar();
         let inicio = Instant::now();
         let visitante = sesion.visitante.clone();
         let con_aviso = self.con_aviso.load(Relaxed);
@@ -261,11 +266,29 @@ struct Final {
 
 const MUY_BREVE: &str = "muy breve para saberlo";
 
-/// Quien trabaja ahora: el motor de esta app o el ayudante administrador.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Quien {
+    /// El motor de esta app: no ve las ventanas de administrador.
+    App,
+    /// El ayudante del servicio instalado: ve todo.
+    Servicio,
+    /// Un ayudante con una cuenta de administrador.
+    Administrador,
+}
+
+/// Quien trabaja ahora.
 struct Trabajo {
     ordenes: mpsc::UnboundedSender<Control>,
     tarea: JoinHandle<Option<String>>,
-    administrador: bool,
+    quien: Quien,
+}
+
+impl Trabajo {
+    /// Termina, y suelta las teclas, antes de que empiece otro.
+    async fn terminar(self) {
+        drop(self.ordenes);
+        let _ = self.tarea.await;
+    }
 }
 
 /// Por dónde salen los mensajes y el video, trabaje quien trabaje.
@@ -276,7 +299,7 @@ struct Salidas {
 
 impl Salidas {
     /// Pone a trabajar a uno y le repite lo que el visor ya había elegido.
-    fn empezar(&self, ayudante: Option<Ayudante>, elegido: &Elegido) -> Trabajo {
+    fn empezar(&self, quien: Quien, ayudante: Option<Ayudante>, elegido: &Elegido) -> Trabajo {
         let (mandar, ordenes) = mpsc::unbounded_channel();
         for orden in elegido.0.iter().flatten() {
             let _ = mandar.send(orden.clone());
@@ -286,15 +309,14 @@ impl Salidas {
             respuestas: self.respuestas.clone(),
             cuadros: self.cuadros.clone(),
         };
-        let administrador = ayudante.is_some();
         let tarea = match ayudante {
             Some(ayudante) => tokio::spawn(elevado::puente(ayudante, puertas)),
-            None => tokio::spawn(motor::trabajar(puertas, None)),
+            None => tokio::spawn(motor::trabajar(puertas, Permisos::Persona)),
         };
         Trabajo {
             ordenes: mandar,
             tarea,
-            administrador,
+            quien,
         }
     }
 }
@@ -376,7 +398,8 @@ impl Recepcion {
         };
         self.poner_barra(visitante, true);
         decir(EstadoAdmin::Activo);
-        let mut trabajo = salidas.empezar(Some(ayudante), &Elegido::default());
+        let mut trabajo =
+            salidas.empezar(Quien::Administrador, Some(ayudante), &Elegido::default());
         loop {
             tokio::select! {
                 orden = llegan.recv() => {
@@ -416,16 +439,19 @@ impl Recepcion {
         hecho.await.ok().flatten()
     }
 
-    fn poner_barra(&self, visitante: &Visitante, administrador: bool) {
+    fn poner_barra(&self, visitante: &Visitante, con_cuenta: bool) {
         let hace = match visitante.para {
-            Para::Terminal if administrador => "usa una terminal de administrador",
+            Para::Terminal if con_cuenta => "usa una terminal de administrador",
             Para::Terminal => "quiere abrir una terminal",
             Para::Archivos => "está copiando archivos",
             Para::Ficha => "mira los datos de este equipo",
-            Para::Pantalla if administrador => "está conectado como administrador",
+            Para::Pantalla if con_cuenta => "está conectado como administrador",
             Para::Pantalla => "está conectado",
         };
         let detalle = match visitante.para {
+            Para::Pantalla if administrador::instalada() => {
+                "Ve y maneja tu pantalla, también los avisos de permiso"
+            }
             Para::Pantalla => "Ve tu pantalla y puede usar el ratón y el teclado",
             Para::Archivos => "Puede ver tus carpetas y copiar archivos",
             Para::Ficha => "No ve tu pantalla",
@@ -609,28 +635,78 @@ impl Recepcion {
                 .send(Control::EstadoAdministrador(estado));
         };
         let mut elegido = Elegido::default();
-        let mut trabajo = salidas.empezar(None, &elegido);
+        let ficha_completa = format!("{}\n{}", ficha(visitante), modo(con_aviso));
+        // Instalada, el servicio ve todo desde el principio, sin pedir cuenta.
+        let instalada = administrador::instalada();
+        let (ve, mut ven) = mpsc::unbounded_channel();
+        let mut faltan = INTENTOS;
+        let pedir_ver = |espera: Duration| {
+            let (ve, quien) = (ve.clone(), ficha_completa.clone());
+            tokio::spawn(async move {
+                tokio::time::sleep(espera).await;
+                let _ = ve.send(elevado::ver(quien).await.ok());
+            });
+        };
+        let ve_todo = |si| {
+            let _ = salidas.respuestas.send(Control::VeTodo(si));
+        };
+        let ayudante = if instalada {
+            // Sin respuesta pronto, se empieza con lo que hay.
+            let pedir = elevado::ver(ficha_completa.clone());
+            let plazo = Duration::from_secs(6);
+            tokio::time::timeout(plazo, pedir)
+                .await
+                .ok()
+                .and_then(Result::ok)
+        } else {
+            None
+        };
+        let mut trabajo = if ayudante.is_some() {
+            ve_todo(true);
+            salidas.empezar(Quien::Servicio, ayudante, &elegido)
+        } else {
+            if instalada {
+                pedir_ver(OTRA_VEZ);
+            }
+            salidas.empezar(Quien::App, None, &elegido)
+        };
         let (listo, mut listos) = mpsc::unbounded_channel();
         let mut pidiendo = false;
         loop {
             tokio::select! {
                 orden = llegan.recv() => match orden? {
                     Control::Administrador { usuario, clave } => {
-                        if trabajo.administrador {
+                        if trabajo.quien == Quien::Administrador {
                             decir(EstadoAdmin::Activo);
                         } else if !pidiendo {
                             pidiendo = true;
-                            let quien = format!("{}\n{}", ficha(visitante), modo(con_aviso));
+                            let quien = ficha_completa.clone();
                             salidas.pedir(Uso::Pantalla, usuario, clave, quien, &listo);
                         }
                     }
                     Control::Hacer(accion @ Accion::CtrlAltSupr) => {
-                        let puede = trabajo.administrador;
+                        let puede = trabajo.quien != Quien::App;
                         let respuestas = salidas.respuestas.clone();
                         tokio::spawn(async move {
                             let bien = puede && elevado::ctrl_alt_supr().await;
                             let _ = respuestas.send(Control::Hecho { accion, bien });
                         });
+                    }
+                    Control::Hacer(accion @ Accion::Actualizar) => {
+                        let compartido = self.compartido.clone();
+                        let respuestas = salidas.respuestas.clone();
+                        tokio::spawn(async move {
+                            let ventana = compartido.a_la_vista().await;
+                            let bien = instalada && elevado::actualizar(true, ventana).await;
+                            let _ = respuestas.send(Control::Hecho { accion, bien });
+                        });
+                    }
+                    // Los abre la app, con los permisos de la persona. Si hace
+                    // falta, Windows pregunta, y desde lejos ya se ve.
+                    Control::Hacer(accion @ (Accion::AdministradorTareas | Accion::Consola))
+                        if trabajo.quien == Quien::Servicio =>
+                    {
+                        std::thread::spawn(move || equipo::abrir_elevado(accion));
                     }
                     // Lo hace siempre la app, que es de la persona: Windows
                     // solo deja bloquear a quien tiene la sesión abierta.
@@ -646,12 +722,9 @@ impl Recepcion {
                     pidiendo = false;
                     match resultado {
                         Ok(ayudante) => {
-                            // Primero termina uno, que suelta las teclas, y
-                            // luego empieza el otro.
-                            let Trabajo { ordenes, tarea, .. } = trabajo;
-                            drop(ordenes);
-                            let _ = tarea.await;
-                            trabajo = salidas.empezar(Some(ayudante), &elegido);
+                            trabajo.terminar().await;
+                            trabajo =
+                                salidas.empezar(Quien::Administrador, Some(ayudante), &elegido);
                             if con_aviso {
                                 self.poner_barra(visitante, true);
                             }
@@ -660,16 +733,38 @@ impl Recepcion {
                         Err(estado) => decir(estado),
                     }
                 }
+                Some(ayudante) = ven.recv() => match ayudante {
+                    // Mientras tanto pudo entrar con una cuenta: vale más.
+                    Some(ayudante) if trabajo.quien == Quien::App => {
+                        trabajo.terminar().await;
+                        trabajo = salidas.empezar(Quien::Servicio, Some(ayudante), &elegido);
+                        ve_todo(true);
+                    }
+                    None if trabajo.quien == Quien::App && faltan > 0 => {
+                        faltan -= 1;
+                        pedir_ver(OTRA_VEZ);
+                    }
+                    _ => {}
+                },
                 fin = &mut trabajo.tarea => {
-                    if !trabajo.administrador {
+                    let antes = trabajo.quien;
+                    if antes == Quien::App {
                         return fin.ok().flatten();
                     }
-                    // El ayudante se cerró: se sigue como antes.
-                    trabajo = salidas.empezar(None, &elegido);
-                    if con_aviso {
-                        self.poner_barra(visitante, false);
+                    // El ayudante se cerró: se sigue como sin él.
+                    trabajo = salidas.empezar(Quien::App, None, &elegido);
+                    if antes == Quien::Administrador {
+                        if con_aviso {
+                            self.poner_barra(visitante, false);
+                        }
+                        decir(EstadoAdmin::Terminado);
+                    } else {
+                        ve_todo(false);
                     }
-                    decir(EstadoAdmin::Terminado);
+                    if instalada && faltan > 0 {
+                        faltan -= 1;
+                        pedir_ver(OTRA_VEZ);
+                    }
                 }
             }
         }

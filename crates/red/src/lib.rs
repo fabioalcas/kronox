@@ -6,6 +6,7 @@ mod anfitrion;
 mod canal;
 mod direcciones;
 mod directorio;
+pub mod novedades;
 mod presentacion;
 mod visor;
 

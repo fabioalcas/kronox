@@ -6,7 +6,7 @@ use crate::{
 };
 use equipo::ventana::{Asa, Aviso, sin_boton};
 use nucleo::mensajes::{
-    Control, Cuadro, EstadoAdmin, FichaEquipo, MAXIMO_VIDEO, Motivo, Protegida, Resolucion,
+    Accion, Control, Cuadro, EstadoAdmin, FichaEquipo, MAXIMO_VIDEO, Motivo, Protegida, Resolucion,
     Secreto, Tamano, limpiar,
 };
 use red::{ErrorRed, SesionVisor, decir, oir, recibir};
@@ -273,6 +273,7 @@ async fn mostrar(barra: &Barra<'_>, nombre: &str, inicio: &Preferencias) -> Opti
         b.set_completa(false);
         b.set_plegada(false);
         b.set_administrador(false);
+        b.set_ve_todo(false);
         b.set_protegida(0);
         b.set_tapado(Default::default());
         b.set_actualizar(0);
@@ -574,8 +575,28 @@ pub async fn mirar(
                         }
                     });
                 }
+                Ok(Control::Hecho {
+                    accion: Accion::Actualizar,
+                    bien,
+                }) => barra.cambiar(move |b| {
+                    b.set_aviso(
+                        if bien {
+                            "Ese equipo busca la versión nueva y la instala solo. La sesión se cortará un momento."
+                        } else {
+                            "Ese equipo no pudo pedir la actualización a su servicio."
+                        }
+                        .into(),
+                    );
+                }),
                 Ok(Control::Hecho { bien: false, .. }) => barra.cambiar(|b| {
                     b.set_aviso("Windows no dejó enviar Ctrl + Alt + Supr en ese equipo.".into());
+                }),
+                Ok(Control::VeTodo(si)) => barra.cambiar(move |b| {
+                    b.set_ve_todo(si);
+                    if si {
+                        b.set_protegida(0);
+                        b.set_tapado(Default::default());
+                    }
                 }),
                 Ok(Control::Emparejado(llave)) => {
                     let aviso = match llave {

@@ -4,7 +4,7 @@
 use crate::acceso::{Prueba, Reto};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION_PROTOCOLO: u8 = 12;
+pub const VERSION_PROTOCOLO: u8 = 13;
 /// La más vieja con la que se entiende. Ver docs/protocolo.md, 4.1.
 pub const VERSION_MINIMA: u8 = 10;
 /// Desde esta, los dos lados se dicen la versión y ya no hay que probar.
@@ -139,8 +139,10 @@ pub enum Accion {
     Consola,
     /// Mostrar el escritorio.
     Escritorio,
-    /// Solo en modo administrador.
+    /// Hace falta el servicio de Windows.
     CtrlAltSupr,
+    /// Que el anfitrión se ponga al día él solo. Desde la 13.
+    Actualizar,
 }
 
 /// Pantalla de Windows que un programa normal no puede ver ni usar.
@@ -290,7 +292,7 @@ pub enum Control {
     Tapado(Option<String>),
     /// Windows muestra una pantalla protegida. Con `None` ya no.
     Protegida(Option<Protegida>),
-    /// Si se pudo hacer lo que se pidió. Solo para `CtrlAltSupr`.
+    /// Si se pudo hacer lo que se pidió: `CtrlAltSupr` o `Actualizar`.
     Hecho {
         accion: Accion,
         bien: bool,
@@ -311,6 +313,8 @@ pub enum Control {
         protocolo: u8,
         app: String,
     },
+    /// El anfitrión ve y maneja todo sin pedir una cuenta. Desde la 13.
+    VeTodo(bool),
 }
 
 impl Accion {
@@ -322,7 +326,7 @@ impl Accion {
             Self::AdministradorTareas | Self::Bloquear => Some(self),
             Self::Consola => Some(Self::Escritorio),
             Self::Escritorio => Some(Self::CtrlAltSupr),
-            Self::CtrlAltSupr => None,
+            Self::CtrlAltSupr | Self::Actualizar => None,
         }
     }
 
@@ -333,6 +337,7 @@ impl Accion {
             Self::Consola => None,
             Self::Escritorio => Some(Self::Consola),
             Self::CtrlAltSupr => Some(Self::Escritorio),
+            Self::Actualizar => None,
         }
     }
 }
@@ -342,6 +347,12 @@ impl Control {
     pub fn para(self, version: u8) -> Option<Self> {
         match self {
             Self::Version { .. } if version < VERSION_ABIERTA => None,
+            Self::VeTodo(_)
+            | Self::Hacer(Accion::Actualizar)
+            | Self::Hecho {
+                accion: Accion::Actualizar,
+                ..
+            } if version < 13 => None,
             Self::Hacer(accion) if version == 10 => accion.para_la_10().map(Self::Hacer),
             Self::Protegida(_)
             | Self::Hecho { .. }
@@ -508,5 +519,22 @@ mod tests {
         assert_eq!(limpiar("Portátil de casa"), "Portátil de casa");
         assert_eq!(limpiar("\u{0}\n"), "Sin nombre");
         assert_eq!(limpiar(&"a".repeat(500)).len(), 40);
+    }
+
+    #[test]
+    fn lo_de_la_13_no_llega_a_las_de_antes() {
+        for nuevo in [
+            Control::VeTodo(true),
+            Control::Hacer(Accion::Actualizar),
+            Control::Hecho {
+                accion: Accion::Actualizar,
+                bien: true,
+            },
+        ] {
+            for version in 10..13 {
+                assert_eq!(nuevo.clone().para(version), None);
+            }
+            assert_eq!(nuevo.clone().para(13), Some(nuevo));
+        }
     }
 }

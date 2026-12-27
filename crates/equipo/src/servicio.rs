@@ -25,6 +25,7 @@ use windows::{
             *,
         },
         System::{
+            Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock},
             LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
             Pipes::{
                 GetNamedPipeClientProcessId, GetNamedPipeClientSessionId,
@@ -34,7 +35,10 @@ use windows::{
                 HKEY_LOCAL_MACHINE, REG_DWORD, RRF_RT_REG_DWORD, RegDeleteKeyValueW, RegGetValueW,
                 RegSetKeyValueW,
             },
-            RemoteDesktop::{WTSEnumerateProcessesW, WTSFreeMemory, WTSGetActiveConsoleSessionId},
+            RemoteDesktop::{
+                WTSEnumerateProcessesW, WTSFreeMemory, WTSGetActiveConsoleSessionId,
+                WTSQueryUserToken,
+            },
             Services::*,
             StationsAndDesktops::*,
             Threading::*,
@@ -176,7 +180,7 @@ pub(crate) fn instalar(programa: &str) -> Resultado<()> {
     let _ = parar();
     let gestor = gestor(SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)?;
     let orden = HSTRING::from(format!("\"{programa}\" --servicio"));
-    let nombre = w!("Mi Remoto: modo administrador");
+    let nombre = w!("Mi Remoto");
     // SAFETY: los textos viven toda la llamada y las asas se cierran solas.
     unsafe {
         let servicio = match OpenServiceW(gestor.0, SERVICIO, SERVICE_ALL_ACCESS) {
@@ -214,7 +218,7 @@ pub(crate) fn instalar(programa: &str) -> Resultado<()> {
             )?),
         };
         let mut texto: Vec<u16> =
-            "Permite manejar ventanas de administrador, la pantalla de bloqueo y la terminal durante una sesión, tras comprobar una cuenta de administrador.\0"
+            "Permite ver y manejar ventanas de administrador, la pantalla de bloqueo y la terminal durante una sesión, y mantiene la app al día.\0"
                 .encode_utf16()
                 .collect();
         let descripcion = SERVICE_DESCRIPTIONW {
@@ -227,6 +231,60 @@ pub(crate) fn instalar(programa: &str) -> Resultado<()> {
         );
         StartServiceW(servicio.0, None)
     }
+}
+
+/// Enciende el servicio instalado, si está apagado. Necesita administrador.
+pub fn encender() -> Resultado<()> {
+    let gestor = gestor(SC_MANAGER_CONNECT)?;
+    // SAFETY: asas válidas, que se cierran solas.
+    unsafe {
+        let servicio = Gestor(OpenServiceW(gestor.0, SERVICIO, SERVICE_START)?);
+        StartServiceW(servicio.0, None)
+    }
+}
+
+/// Abre la app instalada en la pantalla de una persona y con sus permisos
+/// normales. Solo funciona en el servicio.
+pub fn abrir_app(sesion: u32, argumento: &str) -> Resultado<()> {
+    let programa = std::env::current_exe().map_err(|_| E_FAIL)?;
+    let mut orden: Vec<u16> = format!("\"{}\" {argumento}\0", programa.display())
+        .encode_utf16()
+        .collect();
+    let programa = HSTRING::from(programa.as_os_str());
+    let mut escritorio: Vec<u16> = "winsta0\\default\0".encode_utf16().collect();
+    let inicio = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        lpDesktop: PWSTR(escritorio.as_mut_ptr()),
+        ..Default::default()
+    };
+    let mut nuevo = PROCESS_INFORMATION::default();
+    // SAFETY: los textos viven toda la llamada, las asas se cierran solas y las
+    // variables de la persona se liberan una vez.
+    unsafe {
+        let mut persona = HANDLE::default();
+        WTSQueryUserToken(sesion, &mut persona)?;
+        let persona = propia(persona);
+        // Sin esto heredaría las carpetas del sistema, no las de la persona.
+        let mut variables = std::ptr::null_mut();
+        CreateEnvironmentBlock(&mut variables, Some(asa(&persona)), false)?;
+        let creado = CreateProcessAsUserW(
+            Some(asa(&persona)),
+            &programa,
+            Some(PWSTR(orden.as_mut_ptr())),
+            None,
+            None,
+            false,
+            CREATE_UNICODE_ENVIRONMENT,
+            Some(variables),
+            None,
+            &inicio,
+            &mut nuevo,
+        );
+        let _ = DestroyEnvironmentBlock(variables);
+        creado?;
+        drop((propia(nuevo.hProcess), propia(nuevo.hThread)));
+    }
+    Ok(())
 }
 
 /// Lo para y espera a que termine, hasta 10 segundos.
@@ -292,7 +350,7 @@ pub fn crear_tubo(nombre: &str, primero: bool) -> io::Result<NamedPipeServer> {
 }
 
 /// Quién llama por un tubo.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Cliente {
     pub proceso: u32,
     pub sesion: u32,
@@ -348,30 +406,40 @@ fn ruta_de(proceso: u32) -> Option<String> {
 /// otras sesiones de Windows: una directiva instala desde otra sesión y no
 /// puede pedírselo a su ventana.
 pub(crate) fn cerrar_copias() {
-    let (mut lista, mut cuantos) = (std::ptr::null_mut(), 0);
-    // SAFETY: Windows reserva la lista, dice cuántos hay y se libera aquí. Las
-    // asas se cierran solas.
-    unsafe {
-        if WTSEnumerateProcessesW(None, 0, 1, &mut lista, &mut cuantos).is_err() {
-            return;
-        }
-        for proceso in std::slice::from_raw_parts(lista, cuantos as usize) {
-            let cual = Cliente {
-                proceso: proceso.ProcessId,
-                sesion: proceso.SessionId,
-            };
-            if cual.proceso == std::process::id() || !cual.es_mi_remoto() {
-                continue;
-            }
-            if let Ok(abierto) =
-                OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, cual.proceso)
-            {
+    for copia in copias() {
+        // SAFETY: sin punteros; el asa se cierra sola.
+        unsafe {
+            if let Ok(abierto) = OpenProcess(
+                PROCESS_TERMINATE | PROCESS_SYNCHRONIZE,
+                false,
+                copia.proceso,
+            ) {
                 let abierto = propia(abierto);
                 let _ = TerminateProcess(asa(&abierto), 0);
                 WaitForSingleObject(asa(&abierto), 5000);
             }
         }
+    }
+}
+
+/// Las demás copias abiertas de este mismo programa, en cualquier sesión.
+pub fn copias() -> Vec<Cliente> {
+    let (mut lista, mut cuantos) = (std::ptr::null_mut(), 0);
+    // SAFETY: Windows reserva la lista, dice cuántos hay y se libera aquí.
+    unsafe {
+        if WTSEnumerateProcessesW(None, 0, 1, &mut lista, &mut cuantos).is_err() {
+            return vec![];
+        }
+        let halladas = std::slice::from_raw_parts(lista, cuantos as usize)
+            .iter()
+            .map(|p| Cliente {
+                proceso: p.ProcessId,
+                sesion: p.SessionId,
+            })
+            .filter(|c| c.proceso != std::process::id() && c.es_mi_remoto())
+            .collect();
         WTSFreeMemory(lista.cast());
+        halladas
     }
 }
 
@@ -630,10 +698,11 @@ pub fn ctrl_alt_supr(sesion: u32) -> Resultado<()> {
 // ---------- El ayudante ----------
 
 /// Abre el ayudante en la sesión del cliente. Devuelve su número de proceso.
+/// Sin cuenta solo ve y maneja la pantalla: no puede abrir programas.
 pub fn lanzar_ayudante(
     tubo: &str,
     cliente: Cliente,
-    administrador: &Administrador,
+    administrador: Option<&Administrador>,
     para: &str,
 ) -> Resultado<u32> {
     let programa = std::env::current_exe().map_err(|_| E_FAIL)?;
@@ -657,13 +726,13 @@ pub fn lanzar_ayudante(
         let ficha = propia(ficha);
         poner_sesion(&ficha, cliente.sesion)?;
 
-        let cuenta = asa(&administrador.0);
+        let cuenta = administrador.map(|a| asa(&a.0));
         let mut orden: Vec<u16> = format!(
             "\"{}\" --ayudante {para} {tubo} {} {} {}\0",
             programa.to_string_lossy(),
             cliente.proceso,
             std::process::id(),
-            cuenta.0 as usize
+            cuenta.map_or(0, |c| c.0 as usize)
         )
         .encode_utf16()
         .collect();
@@ -673,21 +742,25 @@ pub fn lanzar_ayudante(
             ..Default::default()
         };
         let mut nuevo = PROCESS_INFORMATION::default();
-        SetHandleInformation(cuenta, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT)?;
+        if let Some(cuenta) = cuenta {
+            SetHandleInformation(cuenta, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT)?;
+        }
         let creado = CreateProcessAsUserW(
             Some(asa(&ficha)),
             &programa,
             Some(PWSTR(orden.as_mut_ptr())),
             None,
             None,
-            true,
+            cuenta.is_some(),
             CREATE_NO_WINDOW,
             None,
             None,
             &inicio,
             &mut nuevo,
         );
-        let _ = SetHandleInformation(cuenta, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0));
+        if let Some(cuenta) = cuenta {
+            let _ = SetHandleInformation(cuenta, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0));
+        }
         creado?;
         drop((propia(nuevo.hProcess), propia(nuevo.hThread)));
         Ok(nuevo.dwProcessId)
@@ -695,10 +768,10 @@ pub fn lanzar_ayudante(
 }
 
 /// Lo que recibe el ayudante: su tubo, el único proceso que puede usarlo y la
-/// cuenta heredada del servicio.
+/// cuenta heredada del servicio, si se dio una.
 pub fn ser_ayudante(
     mut argumentos: impl Iterator<Item = String>,
-) -> Option<(NamedPipeServer, u32, Vigilado, Administrador)> {
+) -> Option<(NamedPipeServer, u32, Vigilado, Option<Administrador>)> {
     let tubo = argumentos.next()?;
     let proceso = argumentos.next()?.parse().ok()?;
     let servicio = Vigilado::nuevo(argumentos.next()?.parse().ok()?)?;
@@ -708,11 +781,15 @@ pub fn ser_ayudante(
     // existe antes de quedársela; el servicio la heredó para nosotros.
     let cuenta = unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        SetHandleInformation(cuenta, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0)).ok()?;
-        propia(cuenta)
+        if cuenta.0.is_null() {
+            None
+        } else {
+            SetHandleInformation(cuenta, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0)).ok()?;
+            Some(Administrador(propia(cuenta)))
+        }
     };
     let tubo = crear_tubo(&tubo, true).ok()?;
-    Some((tubo, proceso, servicio, Administrador(cuenta)))
+    Some((tubo, proceso, servicio, cuenta))
 }
 
 /// Escritorio que usa este hilo, para cerrarlo al cambiar a otro.

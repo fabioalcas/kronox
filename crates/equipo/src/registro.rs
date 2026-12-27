@@ -21,6 +21,7 @@ pub enum Anotacion {
     Administrador = 6,
     Emparejamiento = 7,
     Archivos = 8,
+    Actualiza = 9,
 }
 
 /// Si falla, no debe empezar ninguna sesión.

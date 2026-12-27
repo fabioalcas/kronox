@@ -1,8 +1,10 @@
 //! Ventana del que mira: dibuja cada cuadro apenas llega y recoge el ratón y
-//! el teclado mientras tiene el foco. No usa ganchos globales de teclado.
+//! el teclado mientras tiene el foco. En pantalla completa se queda también con
+//! los atajos de Windows. Ver `ganchos`.
 
 use crate::{
     Resultado,
+    ganchos::{Gancho, Pulsacion},
     video::{Convertidor, Decodificador, Grafica, Multimedia, PintorSimple},
 };
 use nucleo::mensajes::{BotonRaton, Control, Cuadro, Motivo};
@@ -61,6 +63,8 @@ enum Orden {
     Plegar(bool),
     Completa,
     Enfocar,
+    /// Recogida antes que Windows, en pantalla completa.
+    Tecla(Pulsacion),
     Cerrar,
 }
 
@@ -120,17 +124,21 @@ impl Asa {
     }
 
     fn mandar(&self, orden: Orden) {
-        if self.ordenes.send(orden).is_ok() {
-            // SAFETY: se puede avisar desde cualquier hilo. Si la ventana ya
-            // no existe, Windows devuelve un error y no pasa nada.
-            unsafe {
-                let _ = PostMessageW(
-                    Some(HWND(self.ventana as *mut _)),
-                    HAY_ALGO,
-                    WPARAM(0),
-                    LPARAM(0),
-                );
-            }
+        mandar(&self.ordenes, self.ventana, orden);
+    }
+}
+
+fn mandar(ordenes: &Sender<Orden>, ventana: isize, orden: Orden) {
+    if ordenes.send(orden).is_ok() {
+        // SAFETY: se puede avisar desde cualquier hilo. Si la ventana ya no
+        // existe, Windows devuelve un error y no pasa nada.
+        unsafe {
+            let _ = PostMessageW(
+                Some(HWND(ventana as *mut _)),
+                HAY_ALGO,
+                WPARAM(0),
+                LPARAM(0),
+            );
         }
     }
 }
@@ -194,11 +202,15 @@ pub fn abrir(
 ) -> Resultado<Asa> {
     let (ordenes, llegan) = channel();
     let (lista, espera) = channel();
+    let propias = ordenes.clone();
     std::thread::Builder::new()
         .name("visor".into())
         .spawn(move || {
             let preparar = || -> Resultado<(Multimedia, Visor)> {
-                Ok((Multimedia::encender()?, Visor::nuevo(&titulo, tamano)?))
+                Ok((
+                    Multimedia::encender()?,
+                    Visor::nuevo(&titulo, tamano, propias)?,
+                ))
             };
             match preparar() {
                 Ok((_multimedia, mut visor)) => {
@@ -221,6 +233,8 @@ thread_local! {
     // Avisos que Windows entrega por `atender`, para tratarlos en `vivir`.
     static CERRAR: Cell<bool> = const { Cell::new(false) };
     static SIN_FOCO: Cell<bool> = const { Cell::new(false) };
+    /// ¿Tiene ahora el teclado?
+    static CON_FOCO: Cell<bool> = const { Cell::new(false) };
     static OTRO_TAMANO: Cell<bool> = const { Cell::new(false) };
     // Ventana de la barra (0 si no hay) y si está plegada.
     static BARRA: Cell<(isize, bool)> = const { Cell::new((0, false)) };
@@ -285,7 +299,11 @@ fn colocar_barra(ventana: HWND) {
 extern "system" fn atender(ventana: HWND, aviso: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match aviso {
         WM_CLOSE => CERRAR.set(true),
-        WM_KILLFOCUS => SIN_FOCO.set(true),
+        WM_KILLFOCUS => {
+            SIN_FOCO.set(true);
+            CON_FOCO.set(false);
+        }
+        WM_SETFOCUS => CON_FOCO.set(true),
         WM_SIZE => {
             OTRO_TAMANO.set(true);
             colocar_barra(ventana);
@@ -450,10 +468,13 @@ struct Visor {
     botones: u32,
     /// Tamaño y lugar de antes de la pantalla completa.
     antes: Option<WINDOWPLACEMENT>,
+    ordenes: Sender<Orden>,
+    /// Puesto solo en pantalla completa y con el teclado.
+    gancho: Option<Gancho>,
 }
 
 impl Visor {
-    fn nuevo(titulo: &str, video: (u32, u32)) -> Resultado<Self> {
+    fn nuevo(titulo: &str, video: (u32, u32), ordenes: Sender<Orden>) -> Resultado<Self> {
         // SAFETY: los textos y estructuras viven toda la llamada. Registrar la
         // clase otra vez falla sin daño: se usa la que ya existe.
         unsafe {
@@ -486,6 +507,7 @@ impl Visor {
             )?;
             crate::tema::titulo(ventana.0 as isize);
             CERRAR.set(false);
+            CON_FOCO.set(false);
             BARRA.set((0, false));
             // Repasa el lugar de la barra: al cambiar de pantalla cambia la escala.
             SetTimer(Some(ventana), 1, 250, None);
@@ -495,6 +517,8 @@ impl Visor {
                 video,
                 botones: 0,
                 antes: None,
+                ordenes,
+                gancho: None,
             };
             visor.acomodar()?;
             let _ = ShowWindow(ventana, SW_SHOW);
@@ -543,6 +567,7 @@ impl Visor {
         while unsafe { GetMessageW(&mut aviso, None, 0, 0) }.0 > 0 {
             if SIN_FOCO.take() {
                 self.botones = 0;
+                self.ajustar_gancho();
                 avisar(Aviso::Control(Control::SoltarTodo));
             }
             if aviso.message == HAY_ALGO {
@@ -559,6 +584,25 @@ impl Visor {
                     DispatchMessageW(&aviso);
                 }
             }
+            self.ajustar_gancho();
+        }
+    }
+
+    /// Los atajos de Windows son del otro equipo solo en pantalla completa y
+    /// con el teclado aquí. Si no, vuelven a este PC enseguida.
+    fn ajustar_gancho(&mut self) {
+        let quiere = self.antes.is_some() && CON_FOCO.get();
+        if quiere == self.gancho.is_some() {
+            return;
+        }
+        self.gancho = None;
+        if quiere {
+            let (ordenes, ventana) = (self.ordenes.clone(), self.ventana.0 as isize);
+            // Si Windows no lo permite, el teclado sigue como sin él.
+            self.gancho = Gancho::poner(self.ventana, move |tecla| {
+                mandar(&ordenes, ventana, Orden::Tecla(tecla));
+            })
+            .ok();
         }
     }
 
@@ -605,6 +649,13 @@ impl Visor {
                     // SAFETY: ventana propia.
                     unsafe {
                         let _ = SetForegroundWindow(self.ventana);
+                    }
+                    continue;
+                }
+                Orden::Tecla(tecla) => {
+                    // Si el teclado ya se fue, se soltó todo: que no quede pegada.
+                    if CON_FOCO.get() {
+                        self.tecla(tecla, avisar);
                     }
                     continue;
                 }
@@ -699,33 +750,51 @@ impl Visor {
                 let con_dos = unsafe {
                     GetKeyState(VK_CONTROL.0.into()) < 0 && GetKeyState(VK_MENU.0.into()) < 0
                 };
-                let tecla = aviso.wParam.0;
-                if con_dos && tecla == usize::from(VK_HOME.0) {
-                    // Lleva el teclado a la barra, para usarla sin ratón.
-                    if pulsada && BARRA.get().0 != 0 {
-                        avisar(Control::SoltarTodo);
-                        self.plegar(false, ventana);
-                        // SAFETY: ventana de este mismo programa.
-                        unsafe {
-                            let _ = SetForegroundWindow(HWND(BARRA.get().0 as *mut _));
-                        }
-                    }
-                } else if con_dos && tecla == usize::from(VK_RETURN.0) {
-                    if pulsada && aviso.lParam.0 >> 30 & 1 == 0 {
-                        avisar(Control::SoltarTodo);
-                        self.pantalla_completa(ventana);
-                    }
-                } else if codigo != 0 {
-                    avisar(Control::Tecla {
-                        codigo,
-                        extendida,
-                        pulsada,
-                    });
-                }
+                let tecla = Pulsacion {
+                    virtual_: aviso.wParam.0 as u16,
+                    codigo,
+                    extendida,
+                    pulsada,
+                    repetida: aviso.lParam.0 >> 30 & 1 == 1,
+                    con_dos,
+                };
+                self.tecla(tecla, ventana);
             }
             _ => return false,
         }
         true
+    }
+
+    /// Los atajos de la sesión se quedan aquí. Lo demás va al otro equipo.
+    fn tecla(&mut self, tecla: Pulsacion, avisar: &impl Fn(Aviso)) {
+        let Pulsacion {
+            codigo,
+            extendida,
+            pulsada,
+            ..
+        } = tecla;
+        if tecla.con_dos && tecla.virtual_ == VK_HOME.0 {
+            // Lleva el teclado a la barra, para usarla sin ratón.
+            if pulsada && BARRA.get().0 != 0 {
+                avisar(Aviso::Control(Control::SoltarTodo));
+                self.plegar(false, avisar);
+                // SAFETY: ventana de este mismo programa.
+                unsafe {
+                    let _ = SetForegroundWindow(HWND(BARRA.get().0 as *mut _));
+                }
+            }
+        } else if tecla.con_dos && tecla.virtual_ == VK_RETURN.0 {
+            if pulsada && !tecla.repetida {
+                avisar(Aviso::Control(Control::SoltarTodo));
+                self.pantalla_completa(avisar);
+            }
+        } else if codigo != 0 {
+            avisar(Aviso::Control(Control::Tecla {
+                codigo,
+                extendida,
+                pulsada,
+            }));
+        }
     }
 
     fn mover(&self, lugar: POINT, avisar: &impl Fn(Control)) {
@@ -801,6 +870,9 @@ impl Visor {
                 );
             }
         }
+        // Al cambiar, ninguna tecla debe quedar pulsada en el otro equipo.
+        self.ajustar_gancho();
+        avisar(Aviso::Control(Control::SoltarTodo));
         // En pantalla completa la barra estorba: se pliega sola.
         let completa = self.antes.is_some();
         avisar(Aviso::Completa(completa));
@@ -810,6 +882,7 @@ impl Visor {
 
 impl Drop for Visor {
     fn drop(&mut self) {
+        self.gancho = None;
         let barra = BARRA.replace((0, false)).0;
         // SAFETY: ventana propia, destruida una sola vez y en su hilo. Antes
         // se suelta la barra: si no, Windows la destruiría con ella.
@@ -891,6 +964,99 @@ mod tests {
         assert_eq!((r.left, r.top, r.right, r.bottom), (0, 60, 1920, 1140));
         let r = encajar((1000, 1000), (2000, 1000));
         assert_eq!((r.left, r.top, r.right, r.bottom), (500, 0, 1500, 1000));
+    }
+
+    /// Con teclas de verdad: abre una ventana y pulsa Win, Alt + Tab, Win + R…
+    #[test]
+    #[ignore = "ocupa la pantalla y el teclado dos segundos"]
+    fn los_atajos_son_de_la_sesion_solo_en_pantalla_completa() {
+        use std::{thread::sleep, time::Duration};
+        use windows::Win32::UI::Input::KeyboardAndMouse::*;
+
+        let (avisar, avisos) = channel();
+        let asa = abrir("Prueba de atajos".into(), (1280, 720), move |aviso| {
+            let _ = avisar.send(aviso);
+        })
+        .unwrap();
+        let espera = || sleep(Duration::from_millis(400));
+        let tecla = |cual: VIRTUAL_KEY, extendida: bool, baja: bool| {
+            // SAFETY: consulta sin punteros y un solo elemento bien formado.
+            unsafe {
+                let mut accion = KEYBD_EVENT_FLAGS::default();
+                if extendida {
+                    accion |= KEYEVENTF_EXTENDEDKEY;
+                }
+                if !baja {
+                    accion |= KEYEVENTF_KEYUP;
+                }
+                let entrada = INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 {
+                        ki: KEYBDINPUT {
+                            wVk: cual,
+                            wScan: MapVirtualKeyW(cual.0.into(), MAPVK_VK_TO_VSC) as u16,
+                            dwFlags: accion,
+                            ..Default::default()
+                        },
+                    },
+                };
+                SendInput(&[entrada], size_of::<INPUT>() as i32);
+            }
+            sleep(Duration::from_millis(30));
+        };
+        // SAFETY: consulta sin argumentos.
+        let delante = || unsafe { GetForegroundWindow() }.0 as isize;
+        let llegaron = || -> Vec<(u16, bool)> {
+            avisos
+                .try_iter()
+                .filter_map(|a| match a {
+                    Aviso::Control(Control::Tecla {
+                        codigo, pulsada, ..
+                    }) => Some((codigo, pulsada)),
+                    Aviso::Control(Control::SoltarTodo) => Some((0, false)),
+                    _ => None,
+                })
+                .collect()
+        };
+        espera();
+        asa.pantalla_completa();
+        espera();
+        assert_eq!(delante(), asa.ventana, "la ventana no quedó delante");
+        llegaron();
+        for (modo, otra) in [
+            (VK_LMENU, VK_TAB),
+            (VK_LMENU, VK_F4),
+            (VK_LCONTROL, VK_ESCAPE),
+            (VK_LWIN, VK_D),
+            (VK_LWIN, VK_E),
+            (VK_LWIN, VK_R),
+        ] {
+            let ext = modo == VK_LWIN;
+            tecla(modo, ext, true);
+            tecla(otra, false, true);
+            tecla(otra, false, false);
+            tecla(modo, ext, false);
+            espera();
+            let teclas = llegaron();
+            assert_eq!(teclas.len(), 4, "{modo:?} + {otra:?}: {teclas:?}");
+            assert_eq!(delante(), asa.ventana, "{modo:?} + {otra:?} salió de aquí");
+        }
+        // Con una tecla pulsada, salir de pantalla completa la suelta allí.
+        tecla(VK_LSHIFT, false, true);
+        asa.pantalla_completa();
+        espera();
+        tecla(VK_LSHIFT, false, false);
+        espera();
+        assert!(llegaron().contains(&(0, false)), "no se soltó");
+        // Y los atajos vuelven a ser de este PC.
+        tecla(VK_LWIN, true, true);
+        tecla(VK_LWIN, true, false);
+        espera();
+        let mio = delante() != asa.ventana;
+        tecla(VK_LWIN, true, true);
+        tecla(VK_LWIN, true, false);
+        espera();
+        assert!(mio, "el menú Inicio no se abrió");
     }
 
     #[test]

@@ -13,6 +13,7 @@ pub mod bandeja;
 mod carpetas;
 pub mod ficha;
 pub mod frente;
+mod ganchos;
 pub mod mando;
 mod pantallas;
 pub mod permiso;
@@ -27,7 +28,7 @@ pub mod terminal;
 pub mod ventana;
 pub mod video;
 
-pub use acciones::{abrir, abrir_con, abrir_pagina, hacer};
+pub use acciones::{abrir, abrir_con, abrir_elevado, abrir_pagina, hacer};
 pub use carpetas::lugares;
 pub use pantallas::{Pantalla, pantallas};
 pub use windows::core::Error as ErrorWindows;

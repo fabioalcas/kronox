@@ -79,7 +79,8 @@ Dos equipos se conectan aunque no tengan la misma versión de la app.
 | 9 o menos | 0.5 y anteriores | no se entienden: hay que actualizar |
 | 10 | 0.6 | pantalla, ratón, teclado, archivos, portapapeles y modo administrador. Sin ficha, terminal, Ctrl + Alt + Supr ni aviso de pantalla protegida |
 | 11 | 0.7 | todo |
-| 12 | 0.8 en adelante | todo |
+| 12 | 0.8 | todo |
+| 13 | 0.9 en adelante | todo, y además ver las ventanas de administrador sin cuenta (`VeTodo`) y pedir la actualización (`Hacer(Actualizar)`) |
 
 - **ALPN:** el anfitrión anuncia `miremoto/2` y `miremoto/1`. El visor ofrece los dos y se usa el más nuevo que tengan en común. Las versiones 10 y 11 solo conocen `miremoto/1` y exigen que el saludo traiga justo su número.
 - **Visor nuevo, anfitrión viejo:** por `miremoto/1` el visor saluda como 11. Si le contestan `Rechazo(VersionDistinta)`, cuelga, llama otra vez y saluda como 10. Si tampoco vale, el otro es demasiado viejo. Ese rechazo llega antes de la clave y no cuenta como fallo.
@@ -89,7 +90,20 @@ Dos equipos se conectan aunque no tengan la misma versión de la app.
 - **Con la 10** cambian dos listas. `Hacer` era `AdministradorTareas, Bloquear, TecladoPantalla, Consola, Escritorio`, y `Falla` tenía `SinAviso` en segundo lugar. Quien es más nuevo traduce al enviar y al recibir. El motivo de un archivo suelto dentro de una copia no se traduce: con la 0.6 puede salir otro.
 - **La clave, el permiso y el registro no cambian** con la versión. Ninguna versión vieja se salta un paso.
 
-**Actualizar al otro.** Si el anfitrión es más viejo, la barra del visor muestra «Actualizar». Al pulsarlo, copia su propio `MiRemoto.exe` a la carpeta Descargas del anfitrión como cualquier archivo (7.4): con el permiso del dueño y anotado. No se abre solo: alguien lo abre allí y Windows pide el permiso de administrador. Si el más viejo es el visor, el botón abre en el navegador la página de descargas. **Nunca** se acepta un programa que venga del equipo controlado.
+**Actualizar al otro.** Si el anfitrión es más viejo, la barra del visor muestra «Actualizar». Si es 13 o más y está instalado, se manda `Hacer(Actualizar)` y su servicio se actualiza solo (4.2). `Hecho { accion: Actualizar, bien }` dice si el servicio recibió el pedido. Con los demás, copia su propio `MiRemoto.exe` a la carpeta Descargas del anfitrión como cualquier archivo (7.4): con el permiso del dueño y anotado. No se abre solo: alguien lo abre allí y Windows pide el permiso de administrador. Si el más viejo es el visor, el botón abre en el navegador la página de descargas. **Nunca** se acepta un programa que venga del equipo controlado.
+
+### 4.2 Actualización automática
+Solo con la app instalada. La hace su servicio, sin preguntar a nadie. Nada de esto viaja entre los dos equipos de una sesión.
+
+- **De dónde:** el repositorio público `mi-remoto-descargas` de GitHub, siempre por HTTPS. Solo se baja; no se manda ningún dato del equipo.
+- **`novedad.bin`:** 64 bytes de firma Ed25519 y detrás, en postcard, `Novedad { version: texto, exe: Archivo, msi: Archivo }`, con `Archivo { largo: u64, huella: [u8; 32] }` (SHA-256). La firma cubre el texto `miremoto-novedad-1\n` seguido de esos bytes.
+- **La llave que firma** no está en el repositorio ni en GitHub: vive cifrada en el PC de Fabio. La pública va dentro del programa. Quien entre a la cuenta de GitHub no puede instalar nada en los equipos.
+- **Se acepta solo si** la firma es buena, la versión es **mayor** que la puesta y el archivo tiene el largo y la huella que dice la novedad. Nunca se vuelve a una versión anterior.
+- **Cuándo mira:** a los pocos minutos de encender, y luego cada 6 horas. También con `Hacer(Actualizar)` y con el botón «Actualizar» del propio equipo.
+- **Cuándo instala:** cuando ninguna copia abierta está en una sesión, ni controlando ni siendo controlada. La app se lo dice al servicio por el tubo local (`Actualizar { ya, ventana }`) cada minuto que está libre. Con `ya` no se espera: la sesión se corta y se puede volver a entrar.
+- **Cómo:** se guarda en `Archivos de programa\Mi Remoto\Actualizar`, donde solo escribe un administrador. Se usa el `.exe` o el `.msi`, según cómo se instaló. Un vigilante aparte espera a que termine y, si el servicio quedó apagado, lo enciende. Al volver, el servicio abre la app donde estaba abierta.
+- **Registro:** Id 9, antes de instalar. Si no se puede anotar, no se actualiza. Tras 3 intentos fallidos con la misma versión, se espera a la siguiente.
+- **Apagarla:** un administrador pone `Actualizar` (DWORD) en 0 en `HKLM\SOFTWARE\MiRemoto`.
 
 ## 5. Contraseña (SRP-6a)
 La clave nunca viaja. Grupo de 2048 bits de RFC 5054 y SHA-256, con la librería `srp`. La entrada de SRP no es la clave sino `Argon2id(clave, sal)` (19 MiB, 2 vueltas), para que un verificador robado cueste más de adivinar.
@@ -161,19 +175,29 @@ Mensajes de control que usa la barra del visor.
 - `ElegirPantalla { cual: u8 }` del visor. Si no existe, se queda la que está. El ratón se aplica siempre sobre la pantalla elegida.
 - `ElegirAltura { maximo: u16 }` del visor: altura máxima de la **imagen**; 0 es la original. No cambia la resolución del otro PC.
 - `Calidad(Automatica | Nitida | Fluida)`. Nítida: de 8 a 40 Mbit/s. Fluida: de 0,5 a 5 Mbit/s y altura máxima de 1080. Automática: de 0,5 a 40, según la red.
-- `Tapado(Some(programa) | None)` del anfitrión, solo al cambiar: delante hay una ventana de un programa con más permisos. Fuera del modo administrador, Windows no deja usar ahí el ratón ni el teclado; el visor lo explica en la barra. Si lo que tapa no se reconoce a simple vista, o quedó delante al minimizar Mi Remoto, el anfitrión muestra el escritorio solo.
-- `Protegida(Some(Bloqueo | Permiso) | None)` del anfitrión, solo al cambiar: Windows muestra la pantalla de bloqueo o un aviso de permiso (UAC), que un programa normal no puede ver. El visor lo explica y, con `Bloqueo`, ofrece entrar como administrador. En modo administrador no se manda, porque ahí sí se ve.
-- `Hacer(AdministradorTareas | Bloquear | Consola | Escritorio | CtrlAltSupr)`. `Escritorio` equivale al botón «Mostrar escritorio» de Windows y sirve para salir de una ventana de administrador. Se abren con los permisos del usuario. En modo administrador (7.2), `AdministradorTareas` y `Consola` se abren con la cuenta que se dio; fuera de él, `Consola` no hace nada. Solo en ese modo se puede desbloquear desde lejos.
-- `Hacer(CtrlAltSupr)` solo vale en modo administrador. Windows se lo permite nada más que a un servicio, así que la app se lo pide al suyo. Contesta `Hecho { accion, bien }`. `bien` es falso si no se está en ese modo, si la empresa lo prohibió en una directiva o si la persona está por Escritorio remoto.
+- `Tapado(Some(programa) | None)` del anfitrión, solo al cambiar: delante hay una ventana de un programa con más permisos. Sin instalar y fuera del modo administrador, Windows no deja usar ahí el ratón ni el teclado; el visor lo explica en la barra. Si lo que tapa no se reconoce a simple vista, o quedó delante al minimizar Mi Remoto, el anfitrión muestra el escritorio solo.
+- `Protegida(Some(Bloqueo | Permiso) | None)` del anfitrión, solo al cambiar: Windows muestra la pantalla de bloqueo o un aviso de permiso (UAC), que un programa normal no puede ver. El visor lo explica y, con `Bloqueo`, ofrece entrar como administrador. No se manda si el anfitrión ve todo (`VeTodo`) o está en modo administrador.
+- `VeTodo(sí | no)` del anfitrión, solo al cambiar: la app está instalada y su servicio ya deja ver y manejar todo, sin pedir una cuenta. El visor quita entonces «Entrar como administrador».
+- `Hacer(AdministradorTareas | Bloquear | Consola | Escritorio | CtrlAltSupr | Actualizar)`. `Escritorio` equivale al botón «Mostrar escritorio» de Windows y sirve para salir de una ventana de administrador. Se abren con los permisos del usuario. En modo administrador (7.2), `AdministradorTareas` y `Consola` se abren con la cuenta que se dio; con `VeTodo` y sin cuenta, se abren desde la app de la persona y Windows pide su permiso, que ya se puede contestar desde lejos; en los demás casos, `Consola` no hace nada.
+- `Hacer(CtrlAltSupr)` solo vale en modo administrador o con `VeTodo`. Windows se lo permite nada más que a un servicio, así que la app se lo pide al suyo. Contesta `Hecho { accion, bien }`. `bien` es falso si no se está en ese modo, si la empresa lo prohibió en una directiva o si la persona está por Escritorio remoto.
 - **Teclado en pantalla:** lo dibuja el visor y manda mensajes `Tecla` (punto 8). El de Windows no obedece clics que llegan de lejos sin permisos de administrador.
 
 ### 7.2 Modo administrador
-Windows no deja que un programa normal maneje ventanas de administrador. Lo hace un servicio, y solo después de comprobar unas credenciales de administrador.
+Windows no deja que un programa normal maneje ventanas de administrador. Lo hace un servicio.
+
+**Con la app instalada no se pide ninguna cuenta** (lo decidió Fabio el 2026-12-27). Al empezar cada sesión con pantalla, la app manda `Ver { quien }` por el tubo local. El servicio comprueba que quien llama es el programa instalado, lo anota y abre el ayudante de los pasos 3 y 4, sin ninguna cuenta. Con eso se ven y se manejan las ventanas de administrador, los avisos de permiso (UAC) y la pantalla de bloqueo.
+
+- **El permiso de Windows no se salta:** el aviso sale igual y alguien tiene que contestarlo, delante o desde lejos. Si pide una contraseña, hay que saberla. La pantalla de bloqueo sigue pidiendo la suya.
+- El ayudante sin cuenta no abre programas. Lo que se pide en Acciones lo abre la app, con los permisos de la persona.
+- Si el servicio no contesta, la sesión sigue como en un equipo sin instalar, y se vuelve a probar cada 5 segundos.
+- Los visores de la 12 o anteriores no conocen `VeTodo`: ven igual esas ventanas, y su menú conserva la opción, que también funciona.
+
+**Sin instalar** hace falta una cuenta de administrador, como sigue.
 
 - Visor → `Administrador { usuario, clave }`. `usuario` puede ser `usuario`, `EQUIPO\usuario`, `DOMINIO\usuario` o `usuario@dominio`. Viaja por el mismo canal cifrado; no se guarda ni se anota la clave.
 - Anfitrión → `EstadoAdministrador(Activo | Terminado | ClaveIncorrecta | NoEsAdministrador | SinServicio | SinRegistro | Fallo | EsperaPermiso | Rechazado)`. `EsperaPermiso` no es el final: avisa que Windows está preguntando en el anfitrión.
 
-Con la app instalada, dentro del anfitrión y sin salir del PC:
+Dentro del anfitrión y sin salir del PC (así también para la terminal, 7.6, que pide siempre una cuenta):
 
 1. La app abre el tubo local `MiRemoto.Administrador`. Antes de escribir nada comprueba con Windows que al otro lado está el proceso del servicio.
 2. Envía `Entrar(Pedido { uso, usuario, clave, quien })`, con `uso` Pantalla o Terminal. El servicio comprueba que quien llama es el programa instalado, pide a Windows que compruebe la cuenta y que sea de administrador, y lo anota. Atiende los pedidos de uno en uno; tras un fallo espera 2 segundos. Los bloqueos por intentos son los que tenga puestos Windows.
@@ -182,7 +206,7 @@ Con la app instalada, dentro del anfitrión y sin salir del PC:
 
 Por el mismo tubo la app puede mandar otras dos cosas:
 
-- `CtrlAltSupr`: el servicio lo hace solo si esa misma app tiene un ayudante en marcha, es decir, si ya se dio una cuenta de administrador. Si Windows no lo tiene permitido, el servicio lo permite un instante y lo deja como estaba. Si una directiva lo prohíbe, la respeta.
+- `CtrlAltSupr`: el servicio lo hace solo si esa misma app tiene un ayudante en marcha, es decir, durante una sesión. Si Windows no lo tiene permitido, el servicio lo permite un instante y lo deja como estaba. Si una directiva lo prohíbe, la respeta.
 - `Numero { numero, emparejado }`: el servicio instalado escribe el número en el registro de Windows para el inventario de la empresa (`docs/glpi.md`). Nunca va la contraseña.
 
 El tubo no se ve desde la red. No se abre ningún puerto.
@@ -273,6 +297,7 @@ Solo del visor al anfitrión, por control, y solo con la sesión aceptada.
 - `Boton { cual: Izquierdo | Derecho | Medio | Atras | Adelante, pulsado }`
 - `Rueda { vertical: i16, horizontal: i16 }`
 - `Tecla { codigo: u16, extendida: bool, pulsada: bool }`: código físico de la tecla; las letras salen según el teclado del anfitrión.
+- **Atajos de Windows:** en pantalla completa y con el teclado en la ventana de la sesión, el visor recoge todas las teclas antes que Windows y las manda como `Tecla`: Win, Alt + Tab, Alt + F4, Ctrl + Esc… Al salir de pantalla completa o perder el foco deja de recogerlas al momento y manda `SoltarTodo`. No se guardan. Se quedan en el visor `Ctrl + Alt + Enter`, `Ctrl + Alt + Inicio` y `Ctrl + Alt + Supr`, que Windows no entrega a ningún programa; `Win + L` puede bloquear también el visor.
 - `SoltarTodo`: al perder el foco. Al terminar la sesión, el anfitrión también suelta lo que quedó pulsado.
 
 Las teclas se aplican y se olvidan. No se guardan ni se registran.
@@ -295,6 +320,7 @@ En el Visor de eventos de Windows, con el origen `MiRemoto`: en el registro gene
 | 5 | se activó o desactivó el acceso desatendido |
 | 6 | alguien pidió el modo administrador: quién, desde dónde, con qué cuenta y si se activó. También cuando es para la terminal |
 | 7 | se emparejó un equipo o se quitó: quién, desde dónde y su llave pública |
+| 9 | se actualizó la app: de qué versión a cuál |
 | 8 | se copian archivos: quién, desde dónde, con o sin aviso, en qué sentido y qué archivos o carpetas; y al terminar, cuántos. Del texto del portapapeles, solo el sentido y cuántas letras |
 
 El inicio se escribe **antes** de enviar la primera imagen; si no se puede escribir, no hay sesión.
@@ -305,8 +331,9 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 - Quien sepa el número puede llamar y ver, sin la clave, las direcciones del equipo: iroh las intercambia para buscar un camino directo. No le sirve para entrar.
 - El plan gratuito del directorio admite 100 000 peticiones al día: unos 60 equipos abiertos todo el día. Si alguien lo satura, deja de responder hasta el día siguiente; los equipos guardados siguen funcionando.
 - Los relés públicos de iroh son gratuitos y sin garantía. Para uso serio conviene uno propio.
-- Fuera del modo administrador, la app no ve la pantalla de bloqueo ni los avisos de UAC, y no controla ventanas de administrador.
-- En modo administrador, la clave y los mensajes pasan por la app, que corre con los permisos de la persona que usa ese PC. Un programa malicioso que ya esté funcionando con esa misma cuenta podría intentar aprovecharlo. Conviene usarlo solo en equipos de confianza.
+- Sin instalar y fuera del modo administrador, la app no ve la pantalla de bloqueo ni los avisos de UAC, y no controla ventanas de administrador.
+- El servicio se fía de la app instalada, que corre con los permisos de la persona que usa ese PC. Un programa malicioso que ya esté funcionando con esa misma cuenta podría aprovecharla para contestar él mismo un aviso de permiso. Cada uso queda en el registro.
+- Con la app instalada, quien entre con cualquiera de las claves puede contestar los avisos de permiso como si estuviera delante.
 - Tiene que estar abierta para recibir conexiones. Si el PC se reinició y nadie ha iniciado sesión en Windows, no contesta.
 - Se ve una pantalla cada vez.
 
@@ -317,6 +344,7 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 | Fecha | Cambio |
 | --- | --- |
 | 2026-12-26 | Esqueleto inicial |
+| 2026-12-27 | Versión 13: `VeTodo`, `Hacer(Actualizar)`, actualización automática y atajos de Windows en pantalla completa |
 | 2026-12-27 | Versión 12: ALPN `miremoto/2`, `Version`, y se entiende con la 10 y la 11 |
 | 2026-12-27 | Versión 11: ficha del equipo, terminal, Ctrl + Alt + Supr, aviso de pantalla protegida, y archivos y portapapeles también sin aviso |
 | 2026-12-27 | Versión 10: archivos, portapapeles y sesiones solo para archivos |

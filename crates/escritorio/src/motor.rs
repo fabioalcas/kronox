@@ -23,6 +23,16 @@ use tokio::sync::mpsc;
 /// Cuadros extra al quedar quieta la pantalla, para que se vea nítida.
 const REPASOS: u32 = 15;
 
+/// Con qué permisos trabaja.
+pub enum Permisos {
+    /// Los de la persona que usa el PC.
+    Persona,
+    /// Ve y maneja todo, pero no abre programas.
+    Sistema,
+    /// Lo mismo, y abre programas con esa cuenta.
+    Administrador(Administrador),
+}
+
 /// Por dónde habla el motor con quien lo usa.
 pub struct Puertas {
     /// Lo que manda el visor. Al cerrarse, el motor termina.
@@ -141,14 +151,14 @@ fn mover(privilegiado: bool, llegan: &std::sync::mpsc::Receiver<Mover>) {
 }
 
 /// Trabaja hasta que se cierren las órdenes. Si no hubo video, dice por qué.
-pub async fn trabajar(puertas: Puertas, administrador: Option<Administrador>) -> Option<String> {
+pub async fn trabajar(puertas: Puertas, permisos: Permisos) -> Option<String> {
     let Puertas {
         mut ordenes,
         respuestas,
         cuadros,
     } = puertas;
-    let privilegiado = administrador.is_some();
-    let administrador = administrador.map(Arc::new);
+    let privilegiado = !matches!(permisos, Permisos::Persona);
+    let permisos = Arc::new(permisos);
     let mut lista = equipo::pantallas();
     let flujo = Arc::new(Flujo {
         caudal: Caudal::nuevo(Instant::now()).into(),
@@ -194,13 +204,20 @@ pub async fn trabajar(puertas: Puertas, administrador: Option<Administrador>) ->
                     flujo.cambiar(|v| v.calidad = calidad);
                 }
                 Control::Hacer(accion) => {
-                    let administrador = administrador.clone();
+                    let permisos = permisos.clone();
                     // Abrir un programa puede tardar: el ratón no espera.
                     std::thread::spawn(move || {
-                        let _ = match (administrador, accion) {
-                            (Some(a), Accion::AdministradorTareas) => a.abrir("Taskmgr.exe"),
-                            (Some(a), Accion::Consola) => a.abrir("cmd.exe"),
-                            (_, accion) => equipo::hacer(accion),
+                        let _ = match (&*permisos, accion) {
+                            (Permisos::Administrador(a), Accion::AdministradorTareas) => {
+                                a.abrir("Taskmgr.exe")
+                            }
+                            (Permisos::Administrador(a), Accion::Consola) => a.abrir("cmd.exe"),
+                            // Sin cuenta, el sistema no abre nada: lo hace la
+                            // app, con los permisos de la persona.
+                            (Permisos::Persona, _) | (_, Accion::Escritorio) => {
+                                equipo::hacer(accion)
+                            }
+                            _ => Ok(()),
                         };
                     });
                 }
