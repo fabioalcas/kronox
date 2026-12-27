@@ -2,7 +2,7 @@
 
 Aquí se describe todo mensaje que viaja entre equipos **antes** de programarlo.
 
-Versión del protocolo: **3** (la misma en las fases 1 y 2: entre equipos no cambia ningún mensaje). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
+Versión del protocolo: **4** (fase 3). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
 
 ## 1. Objetivos y límites
 - Ver y controlar otro Windows por internet, por la red local o por Tailscale.
@@ -50,6 +50,7 @@ Al entrar a un equipo, el visor guarda su llave en «Mis equipos». Desde entonc
 Puerto fijo **47820**, UDP para iroh y TCP para la presentación. Solo se atienden direcciones privadas (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10), de Tailscale (100.64/10) y del propio equipo.
 
 - **Por número (red local):** el anfitrión se anuncia por mDNS con el servicio `miremoto` y el dato `número;nombre del equipo`. El nombre solo ayuda a reconocerlo. El visor busca ese número.
+- **Equipos de Tailscale:** al abrir la app y al pulsar refrescar, el visor pide a Tailscale su lista de equipos con Windows en línea y hace a cada uno la pregunta del punto siguiente. Solo aparecen los que contestan.
 - **Por dirección (red local o Tailscale):** mDNS no cruza Tailscale. El visor abre TCP a `dirección:47820`, el anfitrión responde con una `Presentacion` y cierra. No lee nada de quien llama.
 
 `Presentacion` (45 bytes fijos): `"MIREMOTO"` (8), versión (u8), llave pública (32), número (u32, primero el byte mayor).
@@ -63,10 +64,13 @@ QUIC con TLS 1.3 por iroh, ALPN `miremoto/1`. Todo va cifrado de punta a punta.
 | --- | --- | --- | --- |
 | Control (bidireccional) | los dos | 10 | saludo, clave o permiso, aprobación, ratón, teclado, avisos |
 | Video (unidireccional) | anfitrión → visor | 0 | cuadros H.264 |
+| Túnel (bidireccional, uno por conexión) | lo abre el visor | 0 | un mensaje de entrada y luego bytes tal cual |
 
 El video se abre solo después de `Resultado::Aceptado`. Así un clic nunca espera detrás de una imagen.
 
 **Formato:** largo (u32, primero el byte menor) y luego el mensaje en `postcard`. Máximos: 4 KiB antes de aceptar la sesión, 64 KiB en control y 8 MiB en video. Un mensaje más grande o que no se entienda cierra la conexión.
+
+**Para qué se entra:** hay dos clases de sesión, y cada una es una conexión aparte. Justo después de `Saludo` o `PedirPermiso`, el visor envía `Para(Ver | Tunel)`. Una sesión `Ver` no puede abrir túneles y una sesión `Tunel` no recibe video ni mueve el ratón. Cabe una de cada clase a la vez. Las negociaciones se siguen atendiendo de una en una.
 
 ## 5. Contraseña (SRP-6a)
 La clave nunca viaja. Grupo de 2048 bits de RFC 5054 y SHA-256, con la librería `srp`. La entrada de SRP no es la clave sino `Argon2id(clave, sal)` (19 MiB, 2 vueltas), para que un verificador robado cueste más de adivinar.
@@ -104,7 +108,8 @@ En los dos casos:
 - Anfitrión → `Resultado::Aceptado { ancho, alto }` o `Resultado::Rechazado { motivo }`.
 - El desatendido solo vale con la clave **permanente**. Con la temporal se aplica el modo normal.
 - Si no se puede escribir en el registro de Windows, no se acepta ninguna conexión.
-- Una sola sesión a la vez.
+- Una sola sesión de cada clase a la vez.
+- Si piden un túnel, la pregunta lo dice: «quiere usar la red de este equipo».
 
 ## 7. Video
 `Cuadro { numero: u32, completo: bool, ancho: u16, alto: u16, datos }`, con H.264 en formato Annex B, sin cuadros B.
@@ -115,6 +120,30 @@ En los dos casos:
 - El visor pide `CuadroCompleto` si no puede decodificar.
 - Sin cambios en pantalla no se envía nada.
 - Al empezar se prueba primero la tarjeta gráfica y luego el procesador, por turnos, hasta que uno dé una imagen. Tras 10 rondas sin ninguna, se avisa y se cierra.
+
+### 7.1 Barra de sesión
+Mensajes de control que usa la barra del visor. Solo valen en una sesión `Ver`.
+
+- `Ping { marca: u32 }` del visor, cada segundo. El anfitrión contesta `Pong { marca }` enseguida. El visor muestra el promedio de los últimos 5. Los cuadros por segundo los cuenta el visor al dibujar.
+- `Pantallas { lista: [{ ancho: u16, alto: u16 }], elegida: u8 }` del anfitrión: al empezar y cada vez que cambian. La primera es la principal. Como máximo 16.
+- `ElegirPantalla { cual: u8 }` del visor. Si no existe, se queda la que está. El ratón se aplica siempre sobre la pantalla elegida.
+- `ElegirAltura { maximo: u16 }` del visor: altura máxima de la **imagen**; 0 es la original. No cambia la resolución del otro PC.
+- `Calidad(Automatica | Nitida | Fluida)`. Nítida: de 8 a 40 Mbit/s. Fluida: de 1 a 5 Mbit/s y altura máxima de 1080. Automática: de 1 a 40, según la red.
+- `Hacer(AdministradorTareas | Bloquear | TecladoPantalla)`. Se abren con los permisos del usuario, nunca con los de administrador. Tras `Bloquear` no se puede desbloquear desde lejos.
+- **Ctrl + Alt + Supr** no viaja: Windows solo se lo permite a un servicio del sistema, y esa pantalla no se podría ver ni usar.
+
+### 7.2 Túnel TCP
+Como el `-L` de SSH. El visor escucha en `127.0.0.1:puerto` de su PC, nunca en la red. Por cada programa que se conecta ahí:
+
+1. El visor abre un canal nuevo en la sesión `Tunel` y envía `AbrirTunel { destino: texto, puerto: u16 }`. `destino` es una IP o un nombre de hasta 253 letras que resuelve el **anfitrión**.
+2. El anfitrión lo anota en el registro (una vez por destino y sesión), se conecta por TCP con un plazo de 10 segundos y responde `Tunel::Listo` o `Tunel::Fallo(NoResponde | Invalido | SinRegistro)`.
+3. Desde ahí van los bytes sin tocar, en los dos sentidos, hasta que un lado termina.
+
+- Por la misma sesión van varios túneles, con destinos distintos. Como máximo 128 conexiones a la vez.
+- El anfitrión ve en una barra quién usa su red y hacia dónde, y la puede cortar. Con acceso desatendido no hay barra, pero sí registro.
+- Sin puerta de entrada nueva: en el anfitrión todo son conexiones de salida, con los permisos del usuario. No hace falta administrador.
+- Cualquier programa del PC del visor puede usar el puerto local mientras el túnel esté abierto.
+- Por el control solo viaja `Adios`.
 
 ## 8. Ratón y teclado
 Solo del visor al anfitrión, por control, y solo con la sesión aceptada.
@@ -143,6 +172,7 @@ En el Visor de eventos de Windows, con el origen `MiRemoto`: en el registro gene
 | 3 | conexión rechazada o sin respuesta |
 | 4 | clave incorrecta |
 | 5 | se activó o desactivó el acceso desatendido |
+| 6 | se usó un túnel: quién y hacia qué destino |
 
 El inicio se escribe **antes** de enviar la primera imagen; si no se puede escribir, no hay sesión.
 
@@ -152,9 +182,10 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 - Quien sepa el número puede llamar y ver, sin la clave, las direcciones del equipo: iroh las intercambia para buscar un camino directo. No le sirve para entrar.
 - El plan gratuito del directorio admite 100 000 peticiones al día: unos 60 equipos abiertos todo el día. Si alguien lo satura, deja de responder hasta el día siguiente; los equipos guardados siguen funcionando.
 - Los relés públicos de iroh son gratuitos y sin garantía. Para uso serio conviene uno propio.
-- La app corre como el usuario, no como servicio: no ve la pantalla de bloqueo ni los avisos de UAC, y no controla ventanas de administrador. Se resuelve en la fase 3.
+- La app corre como el usuario, no como servicio: no ve la pantalla de bloqueo ni los avisos de UAC, y no controla ventanas de administrador. Necesita un servicio de Windows, que aún no existe.
 - Tiene que estar abierta para recibir conexiones.
-- Se ve la pantalla principal; varias pantallas quedan para después.
+- Se ve una pantalla cada vez.
+- El túnel lleva solo TCP. No sirve para UDP ni para `ping`.
 
 ## 12. Pendiente
 - Emparejamiento y resolución (fase 5). Archivos y portapapeles (fase 6).
@@ -166,4 +197,5 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 | 2026-12-26 | Versión 1: fase 1 completa |
 | 2026-12-26 | Versión 2: `PedirPermiso`; con la clave se entra sin preguntar; video sin tarjeta gráfica |
 | 2026-12-26 | Versión 3: `FalloVideo`; si la tarjeta falla después de arrancar, sigue el procesador |
+| 2026-12-26 | Versión 4: `Para`, túnel TCP, latencia, elegir pantalla, altura y calidad, y acciones |
 | 2026-12-26 | Fase 2: directorio, relés, llave recordada y registro general de Windows |

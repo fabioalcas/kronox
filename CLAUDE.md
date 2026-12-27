@@ -67,7 +67,9 @@ La versión sin instalar no debe pedir permiso de administrador para el uso norm
 
 ## Interfaz: fácil, rápida, bonita y sobria
 
-- **Una pantalla principal:** arriba «Tu equipo» con el número y la clave temporal, cada uno con botón Copiar. Al centro, un campo grande «Conectar a» con su botón. Abajo, «Mis equipos» (tarjetas con nombre, punto verde si está en línea, última conexión) y «En esta red».
+- **Dos columnas** (es nuestra app «Mi Remoto», no una copia de otra):
+  - **Columna izquierda, «Tu equipo»:** el nombre del equipo y un punto verde con «Listo para recibir conexiones». «Número de este equipo» en grande (formato 359 345 555) con botón Copiar y la línea «Funciona en esta red y desde Internet». «Contraseña temporal» en grande con botón Copiar y botón Regenerar, y la línea «Cambia al reiniciar el equipo. También vale la permanente». «Dirección en esta red» con su botón Copiar. Abajo del todo, el botón Ajustes con su engranaje.
+  - **Columna derecha, «Conectar a otro equipo»:** un campo grande «Número, nombre o dirección del equipo» con los botones Conectar y Archivos. Debajo, «Tus equipos» con las tarjetas (nombre, punto verde y número, un icono de carpeta y un menú «…» con Renombrar, Grupo, Borrar). Más abajo, «En esta red y en Tailscale» con un botón de refrescar y, si no hay, el texto «No hay más equipos con Mi Remoto abierto».
 - **Estilo:** sigue el tema claro u oscuro de Windows. Un solo color de acento, un azul sobrio. Fuente Segoe UI Variable. Espaciado en múltiplos de 8 px, esquinas redondeadas de 8 px. Sin sombras fuertes, sin degradados, sin animaciones exageradas.
 - **Uso:** textos en español, cortos y claros. Cualquier acción en dos clics o menos. Se puede usar entera con el teclado. Contraste suficiente para leer bien (nivel AA).
 - **Rendimiento:** la ventana abre en menos de 1 segundo y en reposo usa menos del 1 % del procesador.
@@ -80,11 +82,16 @@ La versión sin instalar no debe pedir permiso de administrador para el uso norm
 | 0 | Base del proyecto, ventana principal de muestra, compilación automática en GitHub | Fabio baja el .exe desde Releases y la ventana abre |
 | 1 | Ver y controlar otro PC por red local o Tailscale; el otro lado acepta | Fabio controla su PC de la oficina desde la suya |
 | 2 | Por internet sin Tailscale: directorio en Cloudflare (número ligado a la llave, TTL, rate limiting, sin IPs), relés de iroh configurables, Mis equipos con renombrar/agrupar/borrar; permisos al mínimo (salida sin firewall, registro general de Windows) | Fabio entra a un PC en otra casa sin Tailscale |
-| 3 | Instalador Siguiente-Siguiente, arranque con Windows, versión Soporte rápido | Un usuario lo instala sin ayuda |
+| 3 | Interfaz de dos columnas como la captura; instalador Siguiente-Siguiente, arranque con Windows, versión Soporte rápido; túnel TCP | Un usuario lo instala sin ayuda y Fabio abre un túnel a un puerto remoto |
 | 4 | App Android: modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos | Fabio usa el Explorador del PC solo con el dedo |
 | 5 | Recordar la clave emparejando equipos; resolución automática (2K, celular) | Entra sin clave a un equipo emparejado y la resolución se ajusta sola |
 | 6 | Archivos y portapapeles en los dos sentidos, también desde el celular | Envía una foto del celular al PC y la recibe |
 | 7 | Seguridad y empresa: código de 6 dígitos, registro de conexiones, relé propio, .msi, ficha del equipo, terminal, GLPI | Lista definida con Fabio al llegar |
+
+## Túnel TCP y acceso a la red (fases 3 y 7)
+
+- **Túnel TCP (fase 3):** en Ajustes o en el menú de un equipo, «Abrir túnel»: elige un destino en la red del PC remoto (por ejemplo `10.20.10.140:3389`) y un puerto local (por ejemplo `13389`). La app abre ese puerto en «localhost» y lo que llegue ahí viaja por el túnel de iroh hasta el PC remoto, que lo conecta a ese destino. No necesita adaptador virtual ni permiso de administrador. Es como el `-L` de SSH.
+- **Acceso a toda la subred (opcional, fase 7):** pasar todas las IPs `10.20.*.*` como un Subnet Router de Tailscale necesita un adaptador de red virtual (tipo wintun) y administrador. No se programa salvo que Fabio lo pida a propósito; para llegar a uno o pocos servicios, el túnel TCP ya alcanza.
 
 ## Al terminar cada fase
 
