@@ -1,22 +1,79 @@
 import { Tema } from "tema.slint";
-import { Boton, Campo, Casilla, EquipoEmparejado, Opcion, Pagina, Parrafo, Tarjeta, Titulo } from "piezas.slint";
+import { Boton, Campo, Casilla, EquipoEmparejado, Opcion, Pagina, Parrafo, Pulsable, Tarjeta, Titulo } from "piezas.slint";
+
+// La «i» que abre y cierra una explicación.
+component Info inherits Pulsable {
+    in property <bool> abierta;
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: root.abierta ? Tema.acento : Tema.borde-campo;
+    background: self.encima ? Tema.encima : transparent;
+    accessible-expandable: true;
+    accessible-expanded: root.abierta;
+    accessible-action-expand => { root.clicked(); }
+    Text {
+        text: "i";
+        color: Tema.texto;
+        font-size: 14px;
+        font-weight: 600;
+    }
+}
 
 // Dirección de un servidor, con su botón Guardar.
 component Servidor inherits VerticalLayout {
     in property <string> nombre;
     in property <string> detalle;
     in property <string> ejemplo;
+    in property <string> explica;
+    in property <string> empresas;
     in property <string> valor;
     callback guardar(string) -> string;
     property <string> mensaje;
+    property <bool> abierta;
     spacing: 8px;
-    Text {
-        text: root.nombre;
-        color: Tema.texto;
-        font-size: 14px;
-        font-weight: 600;
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        Text {
+            vertical-alignment: center;
+            text: root.nombre;
+            color: Tema.texto;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        Info {
+            etiqueta: "Qué es: " + root.nombre;
+            abierta: root.abierta;
+            clicked => { root.abierta = !root.abierta; }
+        }
     }
     Parrafo { text: root.detalle; }
+    if root.abierta: Rectangle {
+        background: Tema.encima;
+        border-radius: Tema.radio;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            Parrafo {
+                text: root.explica;
+                color: Tema.texto;
+                accessible-role: text;
+            }
+            Text {
+                text: "Para empresas";
+                color: Tema.texto;
+                font-size: 14px;
+                font-weight: 600;
+            }
+            Parrafo {
+                text: root.empresas;
+                color: Tema.texto;
+                accessible-role: text;
+            }
+        }
+    }
     HorizontalLayout {
         spacing: 16px;
         campo := Campo {
@@ -30,7 +87,13 @@ component Servidor inherits VerticalLayout {
             height: 48px;
             text: "Guardar";
             etiqueta: "Guardar " + root.nombre;
-            clicked => { root.mensaje = root.guardar(campo.text); }
+            clicked => {
+                root.mensaje = root.guardar(campo.text);
+                if (root.mensaje.starts-with("Guardado")) {
+                    // La predeterminada no se enseña, aunque la escriban.
+                    campo.text = root.valor;
+                }
+            }
         }
     }
     if root.mensaje != "": Parrafo {
@@ -360,14 +423,18 @@ export component PantallaAjustes inherits FocusScope {
                         Servidor {
                             nombre: "Directorio";
                             detalle: "Traduce los números de 9 cifras. Usa el mismo en todos tus equipos.";
-                            ejemplo: "https://tu-directorio.workers.dev";
+                            ejemplo: "Servidor predeterminado de KRONOX";
+                            explica: "Es como una guía telefónica: dice a qué equipo corresponde cada número. Guarda el número, la llave pública del equipo y cuándo se vio por última vez. Por él no pasan ni tu pantalla, ni tus archivos, ni tus contraseñas.";
+                            empresas: "El predeterminado va bien para empezar y para pocos equipos. Si tienes muchos o no quieres depender de nadie, el personal técnico puede montar uno propio en Cloudflare. Escríbelo aquí en todos los equipos: con directorios distintos no se encuentran por el número. Para volver al predeterminado, borra el campo y pulsa Guardar.";
                             valor: root.directorio;
                             guardar(url) => { root.guardar-directorio(url) }
                         }
                         Servidor {
                             nombre: "Relé";
                             detalle: "Ayuda a unir dos equipos. Vacío: los públicos de iroh. Usa el mismo en todos tus equipos.";
-                            ejemplo: "Relés públicos";
+                            ejemplo: "Relés públicos de iroh";
+                            explica: "KRONOX intenta unir los dos equipos directo. Cuando sus redes no lo permiten, el relé pasa los datos de uno a otro. Van cifrados: el relé no puede leerlos.";
+                            empresas: "Los públicos son gratuitos, pero pueden ir lentos y nadie garantiza que funcionen siempre. Si dependes de KRONOX para trabajar, el personal técnico puede montar uno propio con Docker, en un servidor cercano a tus equipos. Pon el mismo en todos. Para volver a los públicos, borra el campo y pulsa Guardar.";
                             valor: root.rele;
                             guardar(url) => { root.guardar-rele(url) }
                         }

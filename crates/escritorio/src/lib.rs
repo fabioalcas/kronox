@@ -696,7 +696,7 @@ async fn vivir(compartido: Arc<Compartido>, recepcion: Arc<Recepcion>, red: Arc<
         compartido.mensaje(aviso, false);
     }
     let red = red.get_or_init(async || nueva).await;
-    let url = leer_url(&compartido.datos().directorio).ok();
+    let url = leer_url(&compartido.datos().directorio()).ok();
     if let Err(error) = red.poner_directorio(url) {
         compartido.mensaje(error.to_string(), false);
     }
@@ -1058,7 +1058,7 @@ fn mostrar_estado(ventana: &VentanaPrincipal, compartido: &Compartido) -> Result
     ventana.set_dejar_archivos(!datos.sin_archivos);
     ventana.set_desatendido(administrador::desatendido_activo());
     ventana.set_rele(datos.rele.as_str().into());
-    ventana.set_directorio(datos.directorio.as_str().into());
+    ventana.set_directorio(datos.directorio_propio().into());
     Ok(())
 }
 
@@ -1231,6 +1231,9 @@ fn unir_internet(
         if c.cambiar(|d| d.rele.clone_from(&texto)).is_err() {
             return FALLO.into();
         }
+        if let Some(ventana) = c.ventana.upgrade() {
+            ventana.set_rele(texto.as_str().into());
+        }
         let publicos = texto.is_empty();
         let r = r.clone();
         m.spawn(async move {
@@ -1246,16 +1249,24 @@ fn unir_internet(
     });
     let (c, r) = (compartido.clone(), red.clone());
     ventana.on_guardar_directorio(move |texto| {
-        let url = match texto.trim() {
-            "" => None,
+        let texto = match texto.trim() {
+            "" => String::new(),
             otro => match leer_url(otro) {
-                Ok(url) => Some(url),
+                Ok(url) => url.to_string(),
                 Err(error) => return error.into(),
             },
         };
-        let guardar = url.as_ref().map(ToString::to_string).unwrap_or_default();
-        if c.cambiar(|d| d.directorio = guardar).is_err() {
+        if c.cambiar(|d| d.poner_directorio(&texto)).is_err() {
             return FALLO.into();
+        }
+        let (url, propio) = {
+            let datos = c.datos();
+            let url = leer_url(&datos.directorio()).ok();
+            (url, datos.directorio_propio().to_owned())
+        };
+        let de_fabrica = propio.is_empty();
+        if let Some(ventana) = c.ventana.upgrade() {
+            ventana.set_directorio(propio.into());
         }
         if let Some(red) = r.get()
             && let Err(error) = red.poner_directorio(url)
@@ -1264,7 +1275,12 @@ fn unir_internet(
         }
         c.registrar.notify_one();
         c.preguntar.notify_one();
-        "Guardado. En la pantalla principal verás si funciona.".into()
+        if de_fabrica {
+            "Guardado: se usa el servidor predeterminado de KRONOX.".into()
+        } else {
+            "Guardado. Pon el mismo en los otros equipos. En la pantalla principal verás si funciona."
+                .into()
+        }
     });
 }
 

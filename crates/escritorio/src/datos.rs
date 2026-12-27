@@ -32,7 +32,9 @@ pub struct Datos {
     claves: Vec<(String, String)>,
     /// Dirección del relé propio. Vacío: los públicos.
     pub rele: String,
-    pub directorio: String,
+    /// Siempre la dirección entera, también la predeterminada: así la entiende
+    /// una versión anterior. Vacío, de versiones viejas, es la predeterminada.
+    directorio: String,
     /// Contraseña temporal y en qué arranque de Windows se creó. Lo nuevo va
     /// al final: así los datos de la versión 3 en adelante se leen añadiendo
     /// un «no hay» por cada campo que les falta.
@@ -61,6 +63,15 @@ pub struct Emparejado {
 
 /// Directorio con el que viene la app. Se cambia en Ajustes.
 const DIRECTORIO: &str = "https://mi-remoto-directorio.fabioalcas.workers.dev/";
+
+fn predeterminado() -> String {
+    // Solo en desarrollo: las pruebas no tocan el directorio de verdad.
+    #[cfg(debug_assertions)]
+    if let Ok(otro) = std::env::var("MIREMOTO_PREDETERMINADO") {
+        return otro;
+    }
+    DIRECTORIO.into()
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Grupo {
@@ -127,7 +138,7 @@ impl From<DatosV2> for Datos {
             equipos: v.recientes.into_iter().map(guardado).collect(),
             claves: v.claves,
             rele: String::new(),
-            directorio: DIRECTORIO.into(),
+            directorio: predeterminado(),
             temporal: None,
             emparejados: vec![],
             llaves: vec![],
@@ -235,7 +246,7 @@ impl Datos {
                     claves: vec![],
                     equipos: vec![],
                     rele: String::new(),
-                    directorio: DIRECTORIO.into(),
+                    directorio: predeterminado(),
                     temporal: None,
                     emparejados: vec![],
                     llaves: vec![],
@@ -268,6 +279,34 @@ impl Datos {
 
     pub fn numero(&self) -> Resultado<NumeroEquipo> {
         Ok(NumeroEquipo::try_from(self.numero)?)
+    }
+
+    /// La dirección que se usa.
+    pub fn directorio(&self) -> String {
+        if self.directorio.is_empty() {
+            predeterminado()
+        } else {
+            self.directorio.clone()
+        }
+    }
+
+    /// La que puso alguien en Ajustes. Vacío: se usa la predeterminada, que
+    /// nunca se enseña.
+    pub fn directorio_propio(&self) -> &str {
+        if self.directorio == predeterminado() {
+            ""
+        } else {
+            &self.directorio
+        }
+    }
+
+    /// Vacío vuelve a la predeterminada.
+    pub fn poner_directorio(&mut self, url: &str) {
+        self.directorio = if url.is_empty() {
+            predeterminado()
+        } else {
+            url.to_owned()
+        };
     }
 
     pub fn cambiar_numero(&mut self, numero: NumeroEquipo) {
@@ -463,6 +502,24 @@ mod tests {
         assert_eq!((datos.numero, datos.preguntar_siempre), (123_456_789, true));
         assert_eq!(datos.equipo("a").unwrap().ultima, 5);
         assert_eq!(datos.clave_de("a").as_deref(), Some("uno"));
+    }
+
+    #[test]
+    fn la_direccion_predeterminada_se_usa_pero_no_se_ensena() {
+        let mut datos = datos();
+        assert_eq!(datos.directorio(), DIRECTORIO);
+        assert_eq!(datos.directorio_propio(), "");
+        datos.poner_directorio("https://otro.ejemplo.com/");
+        assert_eq!(datos.directorio(), "https://otro.ejemplo.com/");
+        assert_eq!(datos.directorio_propio(), "https://otro.ejemplo.com/");
+        datos.poner_directorio("");
+        // Escrita entera: una versión anterior no entendería el vacío.
+        assert_eq!(datos.directorio, DIRECTORIO);
+        assert_eq!(datos.directorio_propio(), "");
+        // Quien lo dejó vacío antes de la 0.9.9.
+        datos.directorio.clear();
+        assert_eq!(datos.directorio(), DIRECTORIO);
+        assert_eq!(datos.directorio_propio(), "");
     }
 
     #[test]
