@@ -2,7 +2,7 @@
 
 Aquí se describe todo mensaje que viaja entre equipos **antes** de programarlo.
 
-Versión del protocolo: **7** (fase 5). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
+Versión del protocolo: **8** (fase 5). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
 
 ## 1. Objetivos y límites
 - Ver y controlar otro Windows por internet, por la red local o por Tailscale.
@@ -137,7 +137,8 @@ Mensajes de control que usa la barra del visor.
 - `ElegirPantalla { cual: u8 }` del visor. Si no existe, se queda la que está. El ratón se aplica siempre sobre la pantalla elegida.
 - `ElegirAltura { maximo: u16 }` del visor: altura máxima de la **imagen**; 0 es la original. No cambia la resolución del otro PC.
 - `Calidad(Automatica | Nitida | Fluida)`. Nítida: de 8 a 40 Mbit/s. Fluida: de 0,5 a 5 Mbit/s y altura máxima de 1080. Automática: de 0,5 a 40, según la red.
-- `Hacer(AdministradorTareas | Bloquear | TecladoPantalla | Consola)`. Se abren con los permisos del usuario. En modo administrador (7.2), `AdministradorTareas` y `Consola` se abren con la cuenta que se dio; fuera de él, `Consola` no hace nada. Solo en ese modo se puede desbloquear desde lejos.
+- `Tapado(bool)` del anfitrión, solo al cambiar: hay delante una ventana de administrador. Fuera del modo administrador, Windows no deja usar ahí el ratón ni el teclado; el visor lo explica en la barra. Si lo que tapa no se ve, el anfitrión lo quita solo.
+- `Hacer(AdministradorTareas | Bloquear | TecladoPantalla | Consola | Escritorio)`. `Escritorio` equivale al botón «Mostrar escritorio» de Windows y sirve para salir de una ventana de administrador. Se abren con los permisos del usuario. En modo administrador (7.2), `AdministradorTareas` y `Consola` se abren con la cuenta que se dio; fuera de él, `Consola` no hace nada. Solo en ese modo se puede desbloquear desde lejos.
 - **Ctrl + Alt + Supr** no viaja: Windows solo se lo permite a un servicio del sistema, y esa pantalla no se podría ver ni usar.
 
 ### 7.2 Modo administrador
@@ -226,6 +227,7 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 | Fecha | Cambio |
 | --- | --- |
 | 2026-12-26 | Esqueleto inicial |
+| 2026-12-27 | Versión 8: `Tapado` y `Hacer(Escritorio)` |
 | 2026-12-26 | Versión 7: emparejar equipos y resolución del anfitrión |
 | 2026-12-26 | Versión 1: fase 1 completa |
 | 2026-12-26 | Versión 2: `PedirPermiso`; con la clave se entra sin preguntar; video sin tarjeta gráfica |

@@ -177,12 +177,25 @@ impl Compartido {
         }
     }
 
+    /// Quita de en medio la ventana principal, si está a la vista.
+    pub fn minimizar(&self) {
+        let _ = self.ventana.upgrade_in_event_loop(|v| {
+            if let Some(asa) = asa(v.window())
+                && v.window().is_visible()
+                && !v.window().is_minimized()
+            {
+                equipo::frente::minimizar(asa);
+            }
+        });
+    }
+
     /// Muestra la ventana principal delante de las demás.
     fn mostrar_ventana(&self) {
         let _ = self.ventana.upgrade_in_event_loop(|v| {
             v.window().set_minimized(false);
             let _ = v.show();
             if let Some(asa) = asa(v.window()) {
+                equipo::frente::cuidar(asa);
                 equipo::ventana::traer(asa);
             }
         });
@@ -1327,6 +1340,7 @@ fn unir_barra(barra: &BarraControl, admin: &VentanaAdmin, botonera: &Arc<Botoner
             "tareas" => accion(Accion::AdministradorTareas),
             "bloquear" => accion(Accion::Bloquear),
             "teclado" => accion(Accion::TecladoPantalla),
+            "escritorio" => accion(Accion::Escritorio),
             "consola" => accion(Accion::Consola),
             "administrador" => {
                 if let (Some(v), Some(a)) = (v.upgrade(), a.upgrade()) {

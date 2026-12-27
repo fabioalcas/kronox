@@ -60,11 +60,13 @@ export component BarraControl inherits Window {
     in property <bool> plegada;
     // Ya se entró con una cuenta de administrador.
     in property <bool> administrador;
+    // Delante hay una ventana de administrador y el ratón no responde.
+    in property <bool> tapado;
     in-out property <string> aviso;
     callback elegir-pantalla(int);
     callback elegir-altura(int);
     callback elegir-calidad(int);
-    // Una de: completa, plegar, tareas, bloquear, teclado, administrador, consola, archivos, volver, desconectar.
+    // Una de: completa, plegar, escritorio, tareas, bloquear, teclado, administrador, consola, archivos, volver, desconectar.
     callback hacer(string);
     property <string> latencia: ms < 0 ? "… ms" : ms + " ms";
     property <string> cuadros: fps + " FPS";
@@ -117,7 +119,7 @@ export component BarraControl inherits Window {
             Text {
                 horizontal-stretch: 1;
                 vertical-alignment: center;
-                text: root.aviso != "" ? root.aviso : root.nombre + (root.administrador ? " · administrador" : "");
+                text: root.aviso != "" ? root.aviso : root.tapado ? "Ventana de administrador delante. Para salir: Acciones → Mostrar escritorio" : root.nombre + (root.administrador ? " · administrador" : "");
                 color: Tema.texto-suave;
                 font-size: 14px;
                 overflow: elide;
@@ -223,6 +225,10 @@ export component BarraControl inherits Window {
                             activated => { root.hacer("consola"); }
                         }
                         MenuSeparator { }
+                        MenuItem {
+                            title: "Mostrar escritorio";
+                            activated => { root.hacer("escritorio"); }
+                        }
                         MenuItem {
                             title: "Administrador de tareas";
                             activated => { root.hacer("tareas"); }

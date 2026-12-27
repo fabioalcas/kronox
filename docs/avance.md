@@ -170,13 +170,19 @@
 - Cambio real en la pantalla de la laptop: de 2560 × 1600 a 2560 × 1440 al elegir esa pantalla, y a 1920 × 1080 desde el menú. El video sigue en cerca de un segundo.
 - Vuelve a 2560 × 1600 al desconectar, a los 14 segundos de matar el programa que controla, y al cerrarse de golpe el que se deja ver.
 
+### Versión 0.5.1: el ratón se perdía al minimizar (2026-12-27)
+- **Fallo:** controlando un PC con la app sin instalar, al minimizar allí Mi Remoto ya no respondía el ratón. Con «Entrar como administrador» sí, y con «Mostrar escritorio» también. Es la protección de Windows: queda delante algo con más permisos, aunque no se vea.
+- **Cambio:** al conectarse alguien, Mi Remoto se minimiza solo, instalado o no (con el acceso desatendido no se toca). Al minimizar deja delante una ventana normal o el escritorio. Si aun así algo invisible bloquea el ratón, lo detecta y muestra el escritorio.
+- Si es una ventana de administrador a la vista, la barra lo explica. «Mostrar escritorio» está en Acciones.
+- **Comprobado con dos copias:** se minimiza sola, el ratón sigue tras minimizarla a mano desde lejos, y «Mostrar escritorio» funciona. El bloqueo original no se pudo reproducir en el PC de Fabio: falta que lo confirme en el otro equipo.
+
 ### Pendiente
 - Probar en `pc-pruebas`: Windows no deja entrar ahí desde este PC para abrir el programa.
 - Pasar una contraseña guardada con la versión anterior a emparejado: sin prueba con datos reales.
 - Desconectar con la pantalla bloqueada: el programa insiste hasta reponer la resolución, pero no se probó.
 
 ### Límites
-- Los dos equipos necesitan la versión 0.5.0.
+- Los dos equipos necesitan la misma versión.
 - La escala (125 %, 150 %) se envía, pero no se cambia: Windows no ofrece una forma oficial.
 - Cambiar la contraseña permanente no quita los emparejados. Ajustes lo recuerda.
 - Sin instalar no se empareja: ahí solo vale la contraseña temporal.

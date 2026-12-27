@@ -10,6 +10,7 @@
 mod acciones;
 pub mod administrador;
 pub mod bandeja;
+pub mod frente;
 pub mod mando;
 mod pantallas;
 pub mod permiso;

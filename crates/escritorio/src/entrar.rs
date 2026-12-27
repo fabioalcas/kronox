@@ -197,6 +197,9 @@ impl Barra<'_> {
         let activo = estado == EstadoAdmin::Activo;
         self.cambiar(move |b| {
             b.set_administrador(activo);
+            if activo {
+                b.set_tapado(false);
+            }
             if matches!(estado, EstadoAdmin::Activo | EstadoAdmin::Terminado) {
                 b.set_aviso(texto.into());
             }
@@ -229,6 +232,7 @@ async fn mostrar(barra: &Barra<'_>, nombre: &str, inicio: &Preferencias) -> Opti
         b.set_completa(false);
         b.set_plegada(false);
         b.set_administrador(false);
+        b.set_tapado(false);
         b.set_aviso(nota.into());
         let _ = b.show();
         let cual = asa(b.window());
@@ -417,6 +421,7 @@ pub async fn mirar(
                         b.set_pantalla(elegida.into());
                     });
                 }
+                Ok(Control::Tapado(si)) => barra.cambiar(move |b| b.set_tapado(si)),
                 Ok(Control::Emparejado(llave)) => {
                     let aviso = match llave {
                         Some(Secreto(llave)) => {

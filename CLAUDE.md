@@ -110,6 +110,7 @@ Fabio lo pidió el 2026-12-26, junto con quitar el túnel TCP. No hay túneles n
 Lo pidió Fabio el 2026-12-26: se baja un único `MiRemoto.exe`, y sirve para todo.
 
 - **Sin instalar:** la pantalla de soporte. Muestra el número y la contraseña temporal, solo deja entrar, nunca entra sin aviso y se cierra al terminar. Trae el botón «Instalar en este equipo».
+- **Durante una sesión** (lo pidió Fabio el 2026-12-27): en el PC controlado, Mi Remoto se minimiza solo al conectarse alguien, instalado o no. Queda la barra «Fulano está conectado».
 - **Instalado:** la app completa, con conectar a otros, «Tus equipos» y Ajustes. Conserva el número que tenía sin instalar.
 
 ## Icono junto al reloj (fase 3)

@@ -5,6 +5,7 @@
 use crate::{abrir, caudal::Caudal};
 use equipo::{
     Pantalla,
+    frente::{self, Frente},
     mando::Mando,
     servicio::{Administrador, seguir_escritorio},
     video::{Camara, Fallo, Medio, Multimedia},
@@ -214,10 +215,28 @@ pub async fn trabajar(puertas: Puertas, administrador: Option<Administrador>) ->
             }
         }
     };
+    let (mut dicho, mut visto) = (Frente::Libre, Frente::Libre);
+    // Avisa cuando Windows no deja usar el ratón, y lo recupera si puede.
+    let mut mirar_frente = || {
+        if privilegiado {
+            return;
+        }
+        // Dos veces seguidas: al cambiar de ventana hay instantes raros.
+        let ahora = frente::estado();
+        if std::mem::replace(&mut visto, ahora) != ahora || dicho == ahora {
+            return;
+        }
+        dicho = ahora;
+        if ahora == Frente::Oculto {
+            std::thread::spawn(frente::recuperar);
+        }
+        let _ = respuestas.send(Control::Tapado(ahora == Frente::Administrador));
+    };
     // Conectar, quitar o cambiar una pantalla a mitad de la sesión.
     let vigilar = async {
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
+            mirar_frente();
             let nuevas = equipo::pantallas();
             if nuevas == lista {
                 continue;

@@ -159,6 +159,9 @@ impl Portero for Recepcion {
         if con_aviso {
             self.poner_barra(&visitante, false);
         }
+        if con_aviso {
+            self.compartido.minimizar();
+        }
         let (motivo, fallo, camino) = self.atender(sesion, con_aviso).await;
         // Pase lo que pase, la pantalla queda como estaba.
         let _ = tokio::task::spawn_blocking(resolucion::volver).await;

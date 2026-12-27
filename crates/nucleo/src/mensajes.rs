@@ -4,7 +4,7 @@
 use crate::acceso::{Prueba, Reto};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const VERSION_PROTOCOLO: u8 = 7;
+pub const VERSION_PROTOCOLO: u8 = 8;
 pub const ALPN: &[u8] = b"miremoto/1";
 pub const ETIQUETA_CANAL: &[u8] = b"EXPORTER-miremoto-srp";
 pub const PUERTO: u16 = 47820;
@@ -112,6 +112,8 @@ pub enum Accion {
     TecladoPantalla,
     /// Símbolo del sistema, solo en modo administrador.
     Consola,
+    /// Mostrar el escritorio.
+    Escritorio,
 }
 
 /// Qué resolución se quiere en la pantalla del anfitrión.
@@ -227,6 +229,8 @@ pub enum Control {
         alto: u16,
         bien: bool,
     },
+    /// Delante hay una ventana de administrador: el ratón no responde.
+    Tapado(bool),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

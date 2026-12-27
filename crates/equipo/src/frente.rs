@@ -1,0 +1,255 @@
+//! Qué ventana está delante en este PC.
+//!
+//! Windows no deja que un programa normal mueva el ratón mientras delante haya
+//! una ventana de administrador, aunque no se vea. Aquí no se evita esa
+//! protección: solo se procura que al minimizar quede delante algo normal.
+
+use crate::Resultado;
+use windows::Win32::{
+    Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
+    Security::{
+        GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL,
+        TOKEN_QUERY, TokenIntegrityLevel,
+    },
+    System::{
+        Com::{
+            CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+            CoUninitialize,
+        },
+        StationsAndDesktops::{
+            CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_SWITCHDESKTOP, OpenInputDesktop,
+        },
+        Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
+    },
+    UI::{
+        Shell::{DefSubclassProc, IShellDispatch4, SetWindowSubclass, Shell},
+        WindowsAndMessaging::*,
+    },
+};
+use windows::core::BOOL;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Frente {
+    /// Se puede usar el ratón.
+    Libre,
+    /// Lo tapa algo que no se ve: hay que recuperarlo.
+    Oculto,
+    /// Hay una ventana de administrador a la vista.
+    Administrador,
+}
+
+/// Nivel de permisos de un proceso. `None` si Windows no deja ni mirarlo.
+fn nivel(proceso: u32) -> Option<u32> {
+    // SAFETY: cada asa se comprueba y se cierra una vez. `datos` está alineado
+    // y tiene sitio de sobra para la etiqueta, que Windows escribe con su SID
+    // dentro; sus punteros valen mientras viva `datos`.
+    unsafe {
+        let asa = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, proceso).ok()?;
+        let mut permiso = HANDLE::default();
+        let abierto = OpenProcessToken(asa, TOKEN_QUERY, &mut permiso);
+        let _ = CloseHandle(asa);
+        abierto.ok()?;
+        let (mut datos, mut largo) = ([0u64; 16], 0);
+        let leido = GetTokenInformation(
+            permiso,
+            TokenIntegrityLevel,
+            Some(datos.as_mut_ptr().cast()),
+            size_of_val(&datos) as u32,
+            &mut largo,
+        );
+        let _ = CloseHandle(permiso);
+        leido.ok()?;
+        let sid = (*datos.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid;
+        let ultima = u32::from(*GetSidSubAuthorityCount(sid)).checked_sub(1)?;
+        Some(*GetSidSubAuthority(sid, ultima))
+    }
+}
+
+fn proceso_de(ventana: HWND) -> u32 {
+    let mut proceso = 0;
+    // SAFETY: `proceso` es local; si la ventana ya no existe queda en cero.
+    unsafe { GetWindowThreadProcessId(ventana, Some(&mut proceso)) };
+    proceso
+}
+
+/// ¿Es de un programa con más permisos que este?
+fn con_mas_permisos(ventana: HWND) -> bool {
+    let proceso = proceso_de(ventana);
+    proceso != std::process::id() && nivel(proceso) > nivel(std::process::id())
+        || nivel(proceso).is_none()
+}
+
+fn se_ve(ventana: HWND) -> bool {
+    let (mut zona, mut tapada) = (RECT::default(), 0u32);
+    // SAFETY: consultas con variables locales y su tamaño.
+    unsafe {
+        let _ = GetWindowRect(ventana, &mut zona);
+        let _ = DwmGetWindowAttribute(
+            ventana,
+            DWMWA_CLOAKED,
+            (&raw mut tapada).cast(),
+            size_of::<u32>() as u32,
+        );
+        IsWindowVisible(ventana).as_bool()
+            && !IsIconic(ventana).as_bool()
+            && tapada == 0
+            && zona.right - zona.left > 1
+            && zona.bottom - zona.top > 1
+    }
+}
+
+/// `false` con la pantalla de permisos o de bloqueo delante.
+fn escritorio_normal() -> bool {
+    // SAFETY: el asa se cierra enseguida.
+    unsafe {
+        OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_SWITCHDESKTOP)
+            .and_then(|e| CloseDesktop(e))
+            .is_ok()
+    }
+}
+
+pub fn estado() -> Frente {
+    if !escritorio_normal() {
+        return Frente::Libre;
+    }
+    // SAFETY: consulta sin punteros.
+    let ventana = unsafe { GetForegroundWindow() };
+    if ventana.is_invalid() {
+        return Frente::Oculto;
+    }
+    match (con_mas_permisos(ventana), se_ve(ventana)) {
+        (false, _) => Frente::Libre,
+        (true, true) => Frente::Administrador,
+        (true, false) => Frente::Oculto,
+    }
+}
+
+/// Pone delante la siguiente ventana normal o, si no hay, el escritorio.
+fn ceder() {
+    extern "system" fn mirar(ventana: HWND, hallada: LPARAM) -> BOOL {
+        // SAFETY: consultas sobre la ventana que da Windows. `hallada` es la
+        // variable local de abajo, viva durante toda la enumeración.
+        unsafe {
+            let estilo = GetWindowLongPtrW(ventana, GWL_EXSTYLE) as u32;
+            let chica = (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE).0;
+            let sirve = estilo & chica == 0
+                && GetWindowTextLengthW(ventana) > 0
+                && se_ve(ventana)
+                && proceso_de(ventana) != std::process::id()
+                && !con_mas_permisos(ventana);
+            if sirve {
+                *(hallada.0 as *mut HWND) = ventana;
+            }
+            (!sirve).into()
+        }
+    }
+    let mut hallada = HWND::default();
+    // SAFETY: la enumeración termina antes de volver. Activar una ventana que
+    // ya no existe solo devuelve que no se pudo.
+    unsafe {
+        let _ = EnumWindows(Some(mirar), LPARAM(&raw mut hallada as isize));
+        if hallada.is_invalid() {
+            hallada = GetShellWindow();
+        }
+        let _ = SetForegroundWindow(hallada);
+    }
+}
+
+extern "system" fn al_minimizar(
+    ventana: HWND,
+    aviso: u32,
+    w: WPARAM,
+    l: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    // SAFETY: solo consultas; el mensaje sigue su camino sin cambios.
+    unsafe {
+        if aviso == WM_SYSCOMMAND
+            && w.0 & 0xFFF0 == SC_MINIMIZE as usize
+            && proceso_de(GetForegroundWindow()) == std::process::id()
+        {
+            // Si no, Windows elige: puede poner delante algo que no se ve.
+            ceder();
+        }
+        DefSubclassProc(ventana, aviso, w, l)
+    }
+}
+
+/// Desde ahora, al minimizar esta ventana queda delante algo normal. Hay que
+/// llamarla desde el hilo de la ventana; repetirlo no hace nada.
+pub fn cuidar(ventana: isize) {
+    // SAFETY: ventana propia, en su hilo. La función es fija y Windows la
+    // suelta al destruir la ventana.
+    unsafe {
+        let _ = SetWindowSubclass(HWND(ventana as *mut _), Some(al_minimizar), 1, 0);
+    }
+}
+
+/// Minimiza como si se pulsara su botón. Desde el hilo de la ventana.
+pub fn minimizar(ventana: isize) {
+    cuidar(ventana);
+    // SAFETY: ventana propia; el mensaje no lleva punteros.
+    unsafe {
+        SendMessageW(
+            HWND(ventana as *mut _),
+            WM_SYSCOMMAND,
+            Some(WPARAM(SC_MINIMIZE as usize)),
+            None,
+        );
+    }
+}
+
+/// Lo mismo que el botón «Mostrar escritorio» de Windows.
+pub fn mostrar_escritorio() -> Resultado<()> {
+    let hilo = std::thread::spawn(|| {
+        // SAFETY: COM se enciende y se apaga en este hilo, y el objeto se
+        // suelta antes.
+        unsafe {
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+            let hecho = CoCreateInstance(&Shell, None, CLSCTX_INPROC_SERVER)
+                .and_then(|s: IShellDispatch4| s.ToggleDesktop());
+            CoUninitialize();
+            hecho
+        }
+    });
+    hilo.join()
+        .unwrap_or_else(|_| Err(windows::Win32::Foundation::E_FAIL.into()))
+}
+
+/// Quita de delante lo que no se ve. Primero por las buenas; si Windows no
+/// deja, como si la persona pulsara «Mostrar escritorio».
+pub fn recuperar() {
+    // SAFETY: llamadas sin punteros.
+    unsafe {
+        let _ = SetForegroundWindow(GetShellWindow());
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    if estado() == Frente::Oculto {
+        let _ = mostrar_escritorio();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distingue_los_permisos() {
+        let mio = nivel(std::process::id());
+        assert!(mio.is_some());
+        // «System»: ningún programa normal puede mirarlo.
+        assert!(nivel(4).is_none_or(|n| Some(n) > mio));
+        assert!(nivel(0).is_none());
+    }
+
+    #[test]
+    fn el_escritorio_es_normal() {
+        // SAFETY: consulta sin punteros.
+        let escritorio = unsafe { GetShellWindow() };
+        if !escritorio.is_invalid() {
+            assert!(!con_mas_permisos(escritorio));
+        }
+    }
+}
