@@ -92,13 +92,15 @@ La versión sin instalar no debe pedir permiso de administrador para el uso norm
 | 6 | Archivos y portapapeles en los dos sentidos (Fabio la llama «fase 5»; lo del celular va con la app Android) | Copia un archivo y una carpeta de ida y vuelta, y sigue tras un corte |
 | 7 | Escritorio seguro y empresa (Fabio las llama «6 y 7»): Ctrl + Alt + Supr, pantalla de bloqueo, teclado en pantalla, .msi, ficha del equipo, terminal, número en el registro para GLPI. Para más adelante, solo si Fabio lo pide: código de 6 dígitos y relé propio | Fabio entra con el otro PC bloqueado, abre la terminal e instala con el .msi |
 | 8 | Arreglos y estética: instalar encima, versiones distintas, abrir rápido, estados de los botones, todo oscuro, cinta y aviso nuevos | Fabio instala encima sin desinstalar y se conecta a un PC con otra versión |
+| 8.1 | Versión 0.9 (lo pidió Fabio el 2026-12-27): ver los avisos de permiso sin pedir cuenta, actualizarse sola y atajos en pantalla completa | Fabio contesta un aviso de permiso desde lejos y un PC se actualiza sin tocarlo |
 | 9 | App Android (Fabio la dejó para el final): modo táctil, mouse virtual y Bluetooth, pantalla completa, atajos, resolución para celular | Fabio usa el Explorador del PC solo con el dedo |
 
 ## Modo administrador (fase 3)
 
 Fabio lo pidió el 2026-12-26, junto con quitar el túnel TCP. No hay túneles ni acceso a la red del otro equipo salvo que Fabio lo vuelva a pedir.
 
-- **Instalada:** el instalador crea un servicio de Windows y no hace falta que nadie acepte nada más.
+- **Instalada** (lo decidió Fabio el 2026-12-27): el servicio deja ver y manejar todo desde el principio, sin escribir ninguna cuenta: ventanas de administrador, avisos de permiso (UAC) y pantalla de bloqueo. En Acciones no sale «Entrar como administrador». El aviso de Windows sale igual, nunca se salta; se contesta desde lejos. Si pide contraseña, hay que saberla. Queda en el registro.
+- **Lo que sigue es para la versión sin instalar.**
 - **Sin instalar y en Soporte rápido** (lo pidió Fabio el 2026-12-26): con la misma cuenta, Windows pregunta en el otro PC y la persona pulsa «Sí» una vez. Eso no se salta nunca. Se usa un servicio temporal, que desaparece al terminar la sesión.
 - **Dentro de una sesión ya aceptada**, en Acciones → «Entrar como administrador», quien controla escribe un usuario y una contraseña de administrador **del otro PC**. Windows los comprueba. Sin ellos no se hace nada.
 - Con eso se ven y manejan las ventanas de administrador, los avisos de permiso (UAC) y la pantalla de bloqueo, y se abren el Administrador de tareas y el Símbolo del sistema como administrador.
@@ -120,7 +122,10 @@ Lo pidió Fabio el 2026-12-27. El detalle está en `docs/protocolo.md`, 4.1, y e
 
 - **Nunca hay que desinstalar para actualizar.** El `.exe` y el `.msi` se ponen encima de lo que haya, también el uno sobre el otro, y conservan número, contraseñas, ajustes y acceso desatendido.
 - **Dos equipos con versiones distintas se conectan.** Desde la 12 el protocolo solo crece por el final. No se quita ni se mueve nada.
-- **Botón «Actualizar» en la cinta:** lleva este `MiRemoto.exe` a las Descargas del otro equipo, con su permiso y anotado. No se abre solo. Si el viejo es este, abre la página de descargas. Nunca se acepta un programa que venga del equipo controlado.
+- **Se actualiza sola** (lo pidió Fabio el 2026-12-27): instalada, su servicio mira cada 6 horas y pone la versión nueva sin preguntar ni pedir administrador, cuando no hay ninguna sesión. Queda en el registro (Id 9). Un administrador puede apagarlo.
+- **De dónde:** el repositorio público `mi-remoto-descargas`, que Fabio aprobó. Solo lleva programas hechos, nunca código. El código sigue privado.
+- **La firma:** solo se instala lo firmado con la llave de Fabio, que está cifrada en su PC (`%LOCALAPPDATA%\MiRemoto-firma`). No se sube, no se cambia y no se borra: sin ella, los equipos no aceptan más versiones.
+- **Botón «Actualizar» en la cinta:** si el otro equipo está instalado y tiene la 0.9 o más, le pide que se actualice solo. Si no, lleva este `MiRemoto.exe` a las Descargas del otro equipo, con su permiso y anotado. No se abre solo. Si el viejo es este, abre la página de descargas. Nunca se acepta un programa que venga del equipo controlado.
 - **Las ventanas las dibuja el procesador**, no la tarjeta gráfica: abren antes y usan mucha menos memoria. El video de la sesión sí usa la tarjeta.
 
 ## Archivos y portapapeles (fase 6)
@@ -137,7 +142,8 @@ Lo pidió Fabio el 2026-12-27. El detalle está en `docs/protocolo.md`, 7.4.
 
 Lo pidió Fabio el 2026-12-27. El detalle está en `docs/protocolo.md`, 7.1, 7.2, 7.5 y 7.6.
 
-- **Pantalla de bloqueo, avisos de permiso y Ctrl + Alt + Supr:** solo en modo administrador, con una cuenta de administrador del otro PC.
+- **Pantalla de bloqueo, avisos de permiso y Ctrl + Alt + Supr:** instalada, sin cuenta. Sin instalar, con una cuenta de administrador del otro PC.
+- **Atajos de Windows:** en pantalla completa (Win, Alt + Tab, Win + D…) van solo al otro equipo. Al salir o cambiar de ventana vuelven a este. No se guardan ni se anotan teclas.
 - **Teclado en pantalla:** es propio y se dibuja en el equipo que controla. El de Windows no obedece clics que llegan de lejos.
 - **Terminal:** pide siempre una cuenta de administrador del otro PC, muestra siempre la barra y queda en el registro. No se anota el texto de las órdenes, que puede llevar contraseñas. Al cerrar no queda ningún proceso.
 - **GLPI:** el de Fabio es interno y sin API. No se llama a GLPI ni se crean tickets: el servicio escribe el número en `HKLM\SOFTWARE\MiRemoto` y lo recoge el inventario. Nunca una contraseña. Ver `docs/glpi.md`.

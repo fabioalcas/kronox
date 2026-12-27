@@ -12,7 +12,23 @@ Los dos instalan el mismo programa, en la misma carpeta, y conservan el número,
 - `MiRemoto.exe`: ábrelo y pulsa **Actualizar**. Windows pide permiso una vez y la app se abre sola al terminar.
 - `MiRemoto.msi`: doble clic, o en silencio como se explica abajo.
 
-Los arma `armar.ps1`. El `.msi` lo hace `armar-msi.ps1` solo con lo que trae Windows.
+## Se actualiza sola
+Desde la 0.9.0, la app instalada busca la versión nueva cada 6 horas y la pone sin preguntar, cuando nadie está en una sesión. No pide administrador. Vale para los dos archivos.
+
+Para apagarlo en un PC o por directiva, por ejemplo si prefieres repartir tú el `.msi`: valor DWORD `Actualizar` en `0` en `HKLM\SOFTWARE\MiRemoto`.
+
+### Publicar para que se actualicen solos
+```powershell
+cargo build --locked --release
+.\instalador\armar.ps1
+cargo run -p escritorio --example firmar -- target\entregables
+```
+
+Después, crea en `mi-remoto-descargas` un Release `vX.Y.Z` con `MiRemoto.exe`, `MiRemoto.msi` y `novedad.bin`. Los nombres no se cambian. En cuanto sale, los equipos empiezan a instalarlo: pruébalo antes.
+
+La firma usa una llave que solo está en el PC de Fabio. Sin ella no se puede publicar para los equipos ya instalados.
+
+Los dos los arma `armar.ps1`. El `.msi` lo hace `armar-msi.ps1` solo con lo que trae Windows.
 
 ## Repartirlo por directiva de grupo
 

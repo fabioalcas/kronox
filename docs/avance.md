@@ -253,7 +253,7 @@ Fabio la pidió como «fase 5».
 
 ### Límites
 - Si el PC se reinició y nadie ha iniciado sesión en Windows, Mi Remoto no contesta: la app se abre al iniciar sesión.
-- La pantalla de bloqueo se ve con una cuenta de administrador del otro PC, no solo con la clave.
+- La pantalla de bloqueo se ve con una cuenta de administrador del otro PC, no solo con la clave. (Desde la 0.9, instalada, no hace falta la cuenta.)
 - Ctrl + Alt + Supr no llega si la persona está por Escritorio remoto o si la empresa lo prohibió por directiva.
 - La terminal no sirve para programas que hacen preguntas mientras funcionan.
 - El número para GLPI es del último usuario de Windows que abrió Mi Remoto en ese PC.
@@ -295,3 +295,21 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 ### Límites
 - Desde la 0.6 o la 0.7 hacia un equipo con 0.8 no sale el botón «Actualizar»: esas versiones no lo conocían.
 - Los menús son los de Windows: con el tema claro se ven claros, y en Windows 10 no tienen esquinas redondeadas.
+
+## Versión 0.9: permisos, actualización sola y atajos
+**Estado:** programada el 2026-12-27. Falta probarla instalada y publicarla.
+
+### Hecho
+- **Avisos de permiso sin cuenta:** con la app instalada, la sesión la lleva el servicio desde el principio. «Entrar como administrador» queda solo para la versión sin instalar.
+- **Se actualiza sola:** el servicio busca, comprueba la firma e instala cuando no hay sesiones. Las descargas están en el repositorio público `mi-remoto-descargas`.
+- **Atajos en pantalla completa:** Win, Alt + Tab, Win + D, Alt + F4 y demás van al otro equipo. Al salir se sueltan todas las teclas.
+
+### Comprobado en el PC de Fabio
+- Los atajos, con teclas reales, al entrar y al salir de pantalla completa.
+- 0.9 con 0.8 en los dos sentidos.
+- Pruebas automáticas: una novedad con la firma mala, cambiada o de otra llave no se acepta.
+
+### Límites
+- Quien entra con la clave a un PC con la app instalada puede contestar los avisos de permiso como si estuviera delante.
+- Ctrl + Alt + Supr no lo puede capturar ningún programa: se manda desde Acciones. Win + L puede bloquear también el PC propio.
+- De la 0.8 a la 0.9 hay que pasar a mano una última vez.

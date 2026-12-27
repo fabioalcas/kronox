@@ -38,7 +38,7 @@ cargo build --locked --release
 .\instalador\armar.ps1
 ```
 
-Queda en `target\entregables`.
+Queda en `target\entregables`. Para que los equipos se actualicen solos hay que firmarlo y publicarlo: [cómo se hace](instalador/README.md#publicar-para-que-se-actualicen-solos).
 
 ## Partes
 - `crates/nucleo`: mensajes, claves y número de equipo.
