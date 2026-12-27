@@ -13,7 +13,7 @@ pub fn permitida(ip: IpAddr) -> bool {
 }
 
 /// Tailscale usa 100.64.0.0/10.
-fn es_tailscale(ip: Ipv4Addr) -> bool {
+pub(crate) fn es_tailscale(ip: Ipv4Addr) -> bool {
     let [a, b, ..] = ip.octets();
     a == 100 && (64..128).contains(&b)
 }

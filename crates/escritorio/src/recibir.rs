@@ -224,7 +224,7 @@ async fn seguir_camino(conexion: &red::Connection, camino: &mut String) {
     loop {
         tokio::time::sleep(Duration::from_secs(2)).await;
         if let Some(actual) = red::camino(conexion) {
-            *camino = actual.to_string();
+            *camino = format!("{}, {actual}", actual.via());
         }
     }
 }

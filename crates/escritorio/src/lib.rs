@@ -34,8 +34,8 @@ use nucleo::{
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use recibir::Recepcion;
 use red::{
-    AjustesRed, Credencial, Destino, ErrorDirectorio, ErrorRed, Llave, Novedad, Presencia, Quien,
-    Red, Rele, Vecino, leer_url,
+    AjustesRed, Credencial, Destino, ErrorDirectorio, ErrorRed, Internet, Llave, Novedad,
+    Presencia, Quien, Red, Rele, Vecino, leer_url,
 };
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::{
@@ -711,6 +711,29 @@ async fn vivir(compartido: Arc<Compartido>, recepcion: Arc<Recepcion>, red: Arc<
         () = publicar(&compartido) => {}
         () = dejarse_actualizar(&compartido) => {}
         () = avisar_novedad(&compartido) => {}
+        () = contar_internet(&compartido, red) => {}
+    }
+}
+
+/// Dice en Ajustes si desde aquí se puede ir directo o tocará el relé.
+async fn contar_internet(compartido: &Compartido, red: &Red) {
+    let mut anterior = None;
+    loop {
+        let internet = red.internet();
+        if internet.is_some() && internet != anterior {
+            anterior = internet;
+            let texto = match internet {
+                Some(Internet::Abierto) => "El internet de este equipo la permite.",
+                Some(Internet::Cambiante) => {
+                    "El router de este equipo la pone difícil: cambia de puerto con cada destino. Puede que toque ir por relé."
+                }
+                _ => "Esta red la bloquea (UDP). Irá siempre por relé.",
+            };
+            let _ = compartido
+                .ventana
+                .upgrade_in_event_loop(move |v| v.set_internet(texto.into()));
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
     }
 }
 

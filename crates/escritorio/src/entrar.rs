@@ -9,7 +9,7 @@ use nucleo::mensajes::{
     Accion, Control, Cuadro, EstadoAdmin, FichaEquipo, MAXIMO_VIDEO, Motivo, Protegida, Resolucion,
     Secreto, Tamano, limpiar,
 };
-use red::{ErrorRed, SesionVisor, decir, oir, recibir};
+use red::{ErrorRed, Origen, SesionVisor, decir, oir, recibir};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 use std::{
     cmp::Ordering,
@@ -127,6 +127,8 @@ fn aviso_resolucion(
     }
 }
 
+/// Segundos seguidos por el relé antes de avisar.
+const AVISAR_RELE: u32 = 10;
 /// Milisegundos desde los que se nota que la conexión va lenta.
 const LENTA: i32 = 250;
 
@@ -443,7 +445,7 @@ pub async fn mirar(
         segundo.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let (mut marca, mut dibujados, mut plegada) = (0u32, 0, false);
         let mut desde = Instant::now();
-        let mut lentos = 0;
+        let (mut lentos, mut con_rele) = (0, 0);
         let emparejar = inicio.emparejar.then_some(Control::Emparejar);
         let (mut elegida, mut completa) = (inicio.resolucion, false);
         // Al conectar no se toca la pantalla del otro equipo.
@@ -473,7 +475,17 @@ pub async fn mirar(
                     let mal = ms >= LENTA || (ms >= LENTA / 2 && (1..8).contains(&fps));
                     lentos = if mal { lentos + 1 } else { 0 };
                     let lenta = lentos >= 3;
+                    let camino = red::camino(&conexion);
+                    let rodeo = matches!(camino, Some(Origen::Rele(_)));
+                    con_rele = if rodeo { con_rele + 1 } else { 0 };
+                    // Todas empiezan por el relé: se avisa si se queda ahí.
+                    let por_rele = con_rele >= AVISAR_RELE;
+                    let via = camino.as_ref().map(Origen::via).unwrap_or_default();
+                    let detalle = camino.map(|c| c.to_string()).unwrap_or_default();
                     barra.cambiar(move |b| {
+                        b.set_via(via.into());
+                        b.set_via_detalle(detalle.into());
+                        b.set_por_rele(por_rele);
                         b.set_ms(ms);
                         b.set_fps(fps);
                         b.set_lenta(lenta);

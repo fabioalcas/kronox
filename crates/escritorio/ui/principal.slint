@@ -277,6 +277,7 @@ export component VentanaPrincipal inherits Window {
     in property <bool> listo;
     in property <string> estado-red: "Preparando la conexión…";
     in property <string> rele;
+    in property <string> internet: "Comprobando…";
     in property <string> directorio;
     in-out property <string> mensaje;
     in property <bool> ocupado;
@@ -501,6 +502,7 @@ export component VentanaPrincipal inherits Window {
         dejar-archivos <=> root.dejar-archivos;
         elegir-dejar-archivos(si) => { root.elegir-dejar-archivos(si) }
         rele: root.rele;
+        internet: root.internet;
         directorio: root.directorio;
         guardar-rele(url) => { root.guardar-rele(url) }
         guardar-directorio(url) => { root.guardar-directorio(url) }

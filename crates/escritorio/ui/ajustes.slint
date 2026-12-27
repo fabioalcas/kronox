@@ -79,6 +79,8 @@ export component PantallaAjustes inherits FocusScope {
     in-out property <bool> dejar-archivos;
     callback elegir-dejar-archivos(bool) -> bool;
     in property <string> rele;
+    // Si el internet de este equipo permite unirse sin relé.
+    in property <string> internet;
     in property <string> directorio;
     callback guardar-rele(string) -> string;
     callback guardar-directorio(string) -> string;
@@ -368,6 +370,22 @@ export component PantallaAjustes inherits FocusScope {
                             ejemplo: "Relés públicos";
                             valor: root.rele;
                             guardar(url) => { root.guardar-rele(url) }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text {
+                                text: "Conexión directa";
+                                color: Tema.texto;
+                                font-size: 14px;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: root.internet;
+                                color: Tema.texto-suave;
+                                wrap: word-wrap;
+                                accessible-role: text;
+                                accessible-label: "Conexión directa. " + self.text;
+                            }
                         }
                     }
                 }

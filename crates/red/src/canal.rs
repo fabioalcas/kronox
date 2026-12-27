@@ -1,6 +1,6 @@
 //! Envío y recepción de mensajes con su largo por delante.
 
-use crate::ErrorRed;
+use crate::{ErrorRed, grifo::Grifo};
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use nucleo::{
     acceso::Canal,
@@ -68,10 +68,9 @@ pub fn admitir_pedidos(conexion: &Connection) {
 }
 
 /// Abre un canal que cede el paso al video y al control.
-pub async fn pedir(conexion: &Connection) -> Result<(SendStream, RecvStream), ErrorRed> {
+pub async fn pedir(conexion: &Connection) -> Result<(Grifo, RecvStream), ErrorRed> {
     let (salida, llega) = conexion.open_bi().await.map_err(|_| ErrorRed::Cortada)?;
-    let _ = salida.set_priority(-1);
-    Ok((salida, llega))
+    Ok((Grifo::nuevo(salida, conexion), llega))
 }
 
 /// Los 32 bytes que solo comparten los dos extremos de esta conexión.

@@ -11,7 +11,7 @@ use nucleo::archivos::{
     Contesta, Entrada, Falla, Ficha, MAXIMO_TEXTO, Pagina, PaginaCopiados, Pedido, TROZO,
     ruta_valida,
 };
-use red::{Connection, RecvStream, SendStream};
+use red::{Connection, Grifo, RecvStream};
 use std::{
     collections::VecDeque,
     io::{self, SeekFrom},
@@ -23,7 +23,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncSeekExt},
+    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
     runtime::Handle,
     task::{JoinSet, spawn_blocking},
     time::timeout,
@@ -188,7 +188,7 @@ impl Compartir {
                     .ok()?;
                 salida.write_all(texto.as_bytes()).await.ok()?;
                 let _ = salida.finish();
-                let _ = salida.stopped().await;
+                salida.stopped().await;
             }
             Copiado::Archivos(rutas) => {
                 if !self.permitido() {
@@ -225,7 +225,7 @@ impl Compartir {
                     .await
                     .ok()?;
                 let _ = salida.finish();
-                let _ = salida.stopped().await;
+                salida.stopped().await;
             }
         }
         Some(())
@@ -238,7 +238,7 @@ impl Compartir {
         let mut tareas = JoinSet::new();
         while let Ok((salida, llega)) = self.conexion.accept_bi().await {
             while tareas.try_join_next().is_some() {}
-            let _ = salida.set_priority(-1);
+            let salida = Grifo::nuevo(salida, &self.conexion);
             let yo = self.clone();
             tareas.spawn(async move { yo.servir(salida, llega).await });
         }
@@ -247,7 +247,7 @@ impl Compartir {
         std::future::pending::<()>().await;
     }
 
-    async fn servir(&self, mut salida: SendStream, mut llega: RecvStream) -> io::Result<()> {
+    async fn servir(&self, mut salida: Grifo, mut llega: RecvStream) -> io::Result<()> {
         let pedido = timeout(PLAZO, leer::<Pedido>(&mut llega)).await??;
         let falla = match (&self.lado, &pedido) {
             (_, Pedido::Texto { turno, largo }) => {
@@ -358,14 +358,14 @@ impl Compartir {
         Ok(())
     }
 
-    async fn negar(&self, salida: &mut SendStream, falla: Falla) -> io::Result<()> {
+    async fn negar(&self, salida: &mut Grifo, falla: Falla) -> io::Result<()> {
         let falla = falla.para(self.version);
         mandar(salida, &Contesta::Negado(falla)).await?;
         terminar(salida).await
     }
 
     /// Cuenta qué se copió aquí, ahora que alguien lo pega allí.
-    async fn detallar(&self, salida: &mut SendStream, id: u32) -> io::Result<()> {
+    async fn detallar(&self, salida: &mut Grifo, id: u32) -> io::Result<()> {
         let oferta = {
             let ofertas = abrir(&self.ofertas);
             let suya = ofertas.iter().find(|o| o.id == id);
@@ -408,7 +408,7 @@ impl Compartir {
     }
 
     /// Manda un archivo de los copiados. Si falla a medias, corta el canal.
-    async fn dar(&self, salida: &mut SendStream, id: u32, cual: u32, desde: u64) -> io::Result<()> {
+    async fn dar(&self, salida: &mut Grifo, id: u32, cual: u32, desde: u64) -> io::Result<()> {
         let suya = {
             let ofertas = abrir(&self.ofertas);
             let oferta = ofertas.iter().find(|o| o.id == id);
@@ -508,9 +508,9 @@ impl Drop for Encendido<'_> {
 }
 
 /// Cierra bien y espera a que el otro lado lo haya leído todo.
-async fn terminar(salida: &mut SendStream) -> io::Result<()> {
+async fn terminar(salida: &mut Grifo) -> io::Result<()> {
     let _ = salida.finish();
-    let _ = salida.stopped().await;
+    salida.stopped().await;
     Ok(())
 }
 

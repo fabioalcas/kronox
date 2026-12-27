@@ -72,6 +72,12 @@ export component BarraControl inherits Window {
     // Negativo: todavía sin medir.
     in property <int> ms: -1;
     in property <int> fps;
+    // Por dónde viajan los datos: «Directa (LAN)», «Por relé»… Vacío: aún no se sabe.
+    in property <string> via;
+    // La dirección o el relé.
+    in property <string> via-detalle;
+    // Lleva un rato por el relé: ya no va a pasar a directa enseguida.
+    in property <bool> por-rele;
     in property <[string]> pantallas;
     in property <int> pantalla;
     in property <int> altura;
@@ -97,7 +103,7 @@ export component BarraControl inherits Window {
     in property <string> version-otro;
     in-out property <bool> enviando;
     // Lo que hay que saber ahora. Primero sale entero; luego queda el icono.
-    property <string> explica: protegida == 2 ? "Está bloqueado. Para verlo: Acciones → Entrar como administrador" : protegida == 1 ? "Windows pide un permiso allí. Para verlo: Acciones → Entrar como administrador" : tapado != "" ? "Windows bloquea el ratón por " + tapado + ". Prueba Acciones → Mostrar escritorio" : lenta ? "La conexión va lenta: " + cuadros + ". Prueba Calidad → Fluidez" : "";
+    property <string> explica: protegida == 2 ? "Está bloqueado. Para verlo: Acciones → Entrar como administrador" : protegida == 1 ? "Windows pide un permiso allí. Para verlo: Acciones → Entrar como administrador" : tapado != "" ? "Windows bloquea el ratón por " + tapado + ". Prueba Acciones → Mostrar escritorio" : lenta ? "La conexión va lenta: " + cuadros + ". Prueba Calidad → Fluidez" : por-rele ? "Va por un relé, con rodeo: más lenta, y los archivos tardan mucho" : "";
     property <bool> explicando;
     changed explica => { explicando = explica != ""; }
     // Descripción del botón que está bajo el ratón.
@@ -115,6 +121,7 @@ export component BarraControl inherits Window {
     callback hacer(string);
     property <string> latencia: ms < 0 ? "… ms" : ms + " ms";
     property <string> cuadros: fps + " FPS";
+    property <string> camino: via == "" ? "Buscando el camino" : via + ", " + via-detalle;
 
     title: "KRONOX: controles";
     icon: @image-url("../recursos/icono.png");
@@ -144,7 +151,7 @@ export component BarraControl inherits Window {
     }
     if root.plegada: Pulsable {
         border-radius: 0px;
-        etiqueta: "Mostrar la barra. " + root.latencia + ", " + root.cuadros + (root.explica != "" ? ". " + root.explica : "");
+        etiqueta: "Mostrar la barra. " + root.latencia + ", " + root.cuadros + ", " + root.camino + (root.explica != "" ? ". " + root.explica : "");
         background: self.encima ? Tema.encima : Tema.tarjeta;
         clicked => { root.hacer("plegar"); }
         HorizontalLayout {
@@ -191,15 +198,15 @@ export component BarraControl inherits Window {
                 horizontal-stretch: 0;
                 max-width: self.preferred-width;
                 vertical-alignment: center;
-                text: root.nombre + (root.administrador ? " · administrador" : "") + " · " + root.latencia;
+                text: root.nombre + (root.administrador ? " · administrador" : "") + " · " + root.latencia + (root.via == "" || root.minima ? "" : " · " + root.via);
                 color: Tema.texto;
                 font-size: 13px;
                 font-weight: 600;
                 overflow: elide;
                 accessible-role: text;
-                accessible-label: self.text + ", " + root.cuadros;
+                accessible-label: self.text + ", " + root.cuadros + ", " + root.camino;
                 medida := TouchArea {
-                    changed has-hover => { root.explicar(self.has-hover, "Latencia " + root.latencia + ", " + root.cuadros); }
+                    changed has-hover => { root.explicar(self.has-hover, "Latencia " + root.latencia + ", " + root.cuadros + ". " + root.camino); }
                 }
             }
             Rectangle { width: 6px; }

@@ -6,6 +6,7 @@ mod anfitrion;
 mod canal;
 mod direcciones;
 mod directorio;
+mod grifo;
 pub mod novedades;
 mod presencia;
 mod presentacion;
@@ -17,6 +18,7 @@ pub use anfitrion::{
 pub use canal::{admitir_pedidos, decir, enviar, oir, pedir, recibir};
 pub use direcciones::{Destino, permitida};
 pub use directorio::{Directorio, ErrorDirectorio, Ficha, leer_url};
+pub use grifo::Grifo;
 pub use iroh::EndpointId as Llave;
 pub use iroh::endpoint::{Connection, RecvStream, SendStream};
 pub use presencia::{Novedad, Presencia};
@@ -24,6 +26,7 @@ pub use visor::{Credencial, Quien, SesionVisor};
 
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayUrl, SecretKey, TransportAddr,
+    Watcher as _,
     address_lookup::{AddrFilter, UserData},
     endpoint::{IdleTimeout, QuicTransportConfig, RelayMode, VarInt, presets},
 };
@@ -178,6 +181,17 @@ impl Rele {
     }
 }
 
+/// Cómo trata el router de este equipo a las conexiones directas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Internet {
+    /// Conserva el puerto: lo normal es que se pueda.
+    Abierto,
+    /// Usa un puerto distinto con cada destino: el otro no sabe a cuál llamar.
+    Cambiante,
+    /// No deja pasar UDP: solo queda el relé.
+    Bloqueado,
+}
+
 pub struct Red {
     punto: Endpoint,
     puerto: u16,
@@ -239,6 +253,11 @@ impl Red {
             constructor = constructor
                 .bind_addr((Ipv4Addr::UNSPECIFIED, puerto))
                 .map_err(|e| sin_red(&e))?;
+        }
+        // Solo en desarrollo: medir cómo va cuando no hay camino directo.
+        #[cfg(debug_assertions)]
+        if std::env::var_os("MIREMOTO_SOLO_RELE").is_some() {
+            constructor = constructor.clear_ip_transports();
         }
         let punto = constructor
             .bind()
@@ -354,6 +373,24 @@ impl Red {
     /// Espera a tener un relé por el que puedan llamar a este equipo.
     pub async fn en_internet(&self) {
         self.punto.online().await;
+    }
+
+    /// Direcciones que se ofrecen al otro equipo para unirse sin relé. Sin una
+    /// pública solo hay camino directo dentro de la misma red.
+    pub fn direcciones(&self) -> Vec<SocketAddr> {
+        self.punto.addr().ip_addrs().copied().collect()
+    }
+
+    /// ¿Deja el internet de este equipo unirse sin relé? `None`: aún no se sabe.
+    pub fn internet(&self) -> Option<Internet> {
+        let informe = self.punto.net_report().get()?;
+        Some(if !informe.has_udp() {
+            Internet::Bloqueado
+        } else if informe.mapping_varies_by_dest() == Some(true) {
+            Internet::Cambiante
+        } else {
+            Internet::Abierto
+        })
     }
 
     pub fn llave(&self) -> EndpointId {

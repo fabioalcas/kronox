@@ -3,6 +3,7 @@
 use crate::{
     ErrorRed,
     canal::{enviar, exportar, recibir},
+    direcciones::es_tailscale,
     permitida,
 };
 use iroh::{
@@ -45,6 +46,19 @@ impl fmt::Display for Origen {
     }
 }
 
+impl Origen {
+    /// Cómo se le dice a la persona.
+    pub fn via(&self) -> String {
+        let directa = match self {
+            Self::Rele(rele) => return format!("Por relé ({})", region(rele)),
+            Self::Directo(IpAddr::V4(ip)) if es_tailscale(*ip) => "Directa (Tailscale)",
+            Self::Directo(ip) if permitida(*ip) => "Directa (LAN)",
+            Self::Directo(_) => "Directa (Internet)",
+        };
+        directa.to_owned()
+    }
+}
+
 /// Por dónde van los datos ahora mismo: directo o por un relé.
 pub fn camino(conexion: &Connection) -> Option<Origen> {
     let caminos = conexion.paths();
@@ -53,6 +67,21 @@ pub fn camino(conexion: &Connection) -> Option<Origen> {
         TransportAddr::Ip(direccion) => Some(Origen::Directo(direccion.ip().to_canonical())),
         TransportAddr::Relay(url) => Some(Origen::Rele(nombre(url))),
         _ => None,
+    }
+}
+
+/// Dónde está el relé: los públicos de iroh, por su zona; uno propio, por su
+/// nombre.
+fn region(rele: &str) -> &str {
+    if !rele.ends_with(".iroh.link") {
+        return rele;
+    }
+    match rele.split('-').next() {
+        Some("use1") => "EE. UU., este",
+        Some("usw1") => "EE. UU., oeste",
+        Some("euc1") => "Europa",
+        Some("aps1") => "Asia",
+        _ => rele,
     }
 }
 
@@ -387,4 +416,26 @@ async fn examinar(
     )
     .await?;
     Ok(cual)
+}
+
+#[cfg(test)]
+mod tests_via {
+    use super::*;
+
+    #[test]
+    fn dice_por_donde_va() {
+        for (ip, via) in [
+            ("192.168.18.89", "Directa (LAN)"),
+            ("100.87.1.1", "Directa (Tailscale)"),
+            ("38.25.84.28", "Directa (Internet)"),
+        ] {
+            assert_eq!(Origen::Directo(ip.parse().unwrap()).via(), via);
+        }
+        for (rele, via) in [
+            ("use1-1.relay.n0.iroh.link", "Por relé (EE. UU., este)"),
+            ("rele.miempresa.com", "Por relé (rele.miempresa.com)"),
+        ] {
+            assert_eq!(Origen::Rele(rele.into()).via(), via);
+        }
+    }
 }
