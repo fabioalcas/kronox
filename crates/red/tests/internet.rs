@@ -6,8 +6,8 @@
 
 use nucleo::{NumeroEquipo, acceso::Verificador, mensajes::Motivo};
 use red::{
-    AjustesRed, Credencial, Decision, Destino, Entrada, ErrorDirectorio, ErrorRed, Origen, Portero,
-    Quien, Red, Rele, SesionAnfitrion, Suceso, Visitante, camino, leer_url,
+    AjustesRed, Credencial, Decision, Destino, Entrada, ErrorDirectorio, ErrorRed, Novedad, Origen,
+    Portero, Presencia, Quien, Red, Rele, SesionAnfitrion, Suceso, Visitante, camino, leer_url,
 };
 use std::{
     sync::{Arc, Mutex},
@@ -117,4 +117,35 @@ async fn por_numero_y_por_rele() {
     directorio.borrar(numero).await.unwrap();
     red_v.poner_directorio(None).unwrap();
     entrar(Some(llave)).await.unwrap();
+}
+
+/// La línea abierta contra el directorio publicado. Borra lo que registra.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "necesita internet y MIREMOTO_DIRECTORIO=https://…"]
+async fn la_linea_abierta_avisa_sola() {
+    let (yo, otro) = (
+        NumeroEquipo::aleatorio().unwrap(),
+        NumeroEquipo::aleatorio().unwrap(),
+    );
+    let (red_a, red_b) = (equipo(yo).await, equipo(otro).await);
+    let (a, b) = (red_a.directorio().unwrap(), red_b.directorio().unwrap());
+    let (mut linea_a, mut linea_b) = (Presencia::default(), Presencia::default());
+    let inicio = Instant::now();
+    assert_eq!(linea_b.siguiente(&b, otro).await, Novedad::Lista);
+    println!("entra a los {:?}", inicio.elapsed());
+    assert_eq!(linea_a.siguiente(&a, yo).await, Novedad::Lista);
+    assert!(linea_a.abierta() && linea_b.abierta(), "usó la reserva");
+    linea_a.mirar(vec![otro]);
+    assert_eq!(
+        linea_a.siguiente(&a, yo).await,
+        Novedad::Estados(vec![(otro, true)])
+    );
+    let inicio = Instant::now();
+    drop(linea_b);
+    let plazo = std::time::Duration::from_secs(20);
+    let novedad = tokio::time::timeout(plazo, linea_a.siguiente(&a, yo)).await;
+    println!("se ve el cierre a los {:?}", inicio.elapsed());
+    b.borrar(otro).await.unwrap();
+    a.borrar(yo).await.unwrap();
+    assert_eq!(novedad, Ok(Novedad::Estados(vec![(otro, false)])));
 }
