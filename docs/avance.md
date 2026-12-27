@@ -138,7 +138,7 @@
 - Ctrl + Alt + Supr todavía no se puede enviar.
 
 ## Fase 4: un solo programa
-**Estado:** hecho; falta que Fabio pruebe el botón Instalar. La app Android quedó para el final (fase 9).
+**Estado:** hecho; falta que Fabio pruebe el botón Instalar. La app Android quedó para el final (fase 10).
 
 ### Hecho
 - Un solo `MiRemoto.exe`: sin instalar es la pantalla de soporte, con el botón «Instalar en este equipo». Instalado, la app completa.

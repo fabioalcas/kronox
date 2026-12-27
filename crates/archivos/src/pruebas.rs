@@ -3,7 +3,6 @@ use nucleo::archivos::Falla;
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::Duration,
 };
 use tokio::io::{DuplexStream, duplex, split};
 
@@ -162,7 +161,9 @@ async fn dejar_a_medias(cancela: bool) {
         // El emisor cierra su canal a mitad.
         let mitad = async {
             while envia.viajados.load(Relaxed) < 1_000_000 {
-                tokio::time::sleep(Duration::from_millis(1)).await;
+                // Sin reloj: en Windows, esperar «1 ms» puede tardar 15, y a
+                // veces le daba tiempo a terminar la copia.
+                tokio::task::yield_now().await;
             }
             assert_eq!(c.parciales().len(), 1);
             recibe.cancelado.store(cancela, Relaxed);
