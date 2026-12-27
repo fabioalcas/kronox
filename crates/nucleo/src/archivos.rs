@@ -25,6 +25,56 @@ pub enum Falla {
     /// Cambió mientras se copiaba.
     Cambio,
     Otro,
+    /// Ocupa el lugar que tenía `Otro` en la versión 10.
+    OtroDeAntes,
+}
+
+impl Falla {
+    /// En la versión 10 había una más, `SinAviso`, en segundo lugar.
+    const DE_LA_10: [Self; 11] = [
+        Self::Desactivado,
+        Self::Desactivado,
+        Self::SinRegistro,
+        Self::SinPermiso,
+        Self::NoExiste,
+        Self::EnUso,
+        Self::SinEspacio,
+        Self::NombreInvalido,
+        Self::Enlace,
+        Self::Cambio,
+        Self::Otro,
+    ];
+    const AHORA: [Self; 11] = [
+        Self::Desactivado,
+        Self::SinRegistro,
+        Self::SinPermiso,
+        Self::NoExiste,
+        Self::EnUso,
+        Self::SinEspacio,
+        Self::NombreInvalido,
+        Self::Enlace,
+        Self::Cambio,
+        Self::Otro,
+        Self::OtroDeAntes,
+    ];
+
+    /// Lo que quiso decir un equipo con esa versión.
+    pub fn de(self, version: u8) -> Self {
+        if version != 10 {
+            return self;
+        }
+        let lugar = Self::AHORA.iter().position(|f| *f == self);
+        lugar.map_or(Self::Otro, |i| Self::DE_LA_10[i])
+    }
+
+    /// Como lo entiende un equipo con esa versión.
+    pub fn para(self, version: u8) -> Self {
+        if version != 10 {
+            return self;
+        }
+        let lugar = Self::DE_LA_10.iter().position(|f| *f == self);
+        lugar.map_or(Self::OtroDeAntes, |i| Self::AHORA[i])
+    }
 }
 
 impl fmt::Display for Falla {
@@ -39,7 +89,7 @@ impl fmt::Display for Falla {
             Self::NombreInvalido => "Windows no admite ese nombre",
             Self::Enlace => "es un acceso a otra carpeta",
             Self::Cambio => "cambió mientras se copiaba",
-            Self::Otro => "Windows no pudo",
+            Self::Otro | Self::OtroDeAntes => "Windows no pudo",
         })
     }
 }

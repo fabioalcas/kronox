@@ -17,11 +17,11 @@ use equipo::{
 use nucleo::{
     acceso::Verificador,
     mensajes::{
-        Accion, Control, Cuadro, CualClave, EstadoAdmin, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo,
-        Para, Secreto, Tamano,
+        Accion, Control, Cuadro, CualClave, EstadoAdmin, MAXIMO_VIDEO, Motivo, Para, Secreto,
+        Tamano, VERSION_PROTOCOLO,
     },
 };
-use red::{Decision, Entrada, Portero, SesionAnfitrion, Suceso, Visitante, enviar, recibir};
+use red::{Decision, Entrada, Portero, SesionAnfitrion, Suceso, Visitante, decir, enviar, oir};
 use slint::{ComponentHandle, Weak};
 use std::{
     sync::{
@@ -417,7 +417,7 @@ impl Recepcion {
     }
 
     fn poner_barra(&self, visitante: &Visitante, administrador: bool) {
-        let como = match visitante.para {
+        let hace = match visitante.para {
             Para::Terminal if administrador => "usa una terminal de administrador",
             Para::Terminal => "quiere abrir una terminal",
             Para::Archivos => "está copiando archivos",
@@ -425,13 +425,22 @@ impl Recepcion {
             Para::Pantalla if administrador => "está conectado como administrador",
             Para::Pantalla => "está conectado",
         };
-        let texto = format!("{} {como}", quien(visitante));
+        let detalle = match visitante.para {
+            Para::Pantalla => "Ve tu pantalla y puede usar el ratón y el teclado",
+            Para::Archivos => "Puede ver tus carpetas y copiar archivos",
+            Para::Ficha => "No ve tu pantalla",
+            Para::Terminal => "Puede dar órdenes a este equipo. No ve tu pantalla",
+        };
+        let quien = quien(visitante);
         let _ = self.barra.upgrade_in_event_loop(move |barra| {
-            barra.set_texto(texto.into());
+            barra.set_quien(quien.into());
+            barra.set_hace(hace.into());
+            barra.set_detalle(detalle.into());
             let _ = barra.show();
-            crate::centrar_arriba(&barra);
+            barra.invoke_mostrar();
             if let Some(asa) = crate::asa(barra.window()) {
                 equipo::ventana::sin_boton(asa, None);
+                equipo::tema::esquinas(asa);
             }
         });
     }
@@ -444,6 +453,7 @@ impl Recepcion {
         let pantalla = visitante.para == Para::Pantalla;
         let compartir = Compartir::nuevo(
             sesion.conexion.clone(),
+            visitante.version,
             Lado::Anfitrion {
                 compartido: self.compartido.clone(),
                 ficha: format!("{}\n{}", ficha(&visitante), modo(con_aviso)),
@@ -456,6 +466,11 @@ impl Recepcion {
         let (respuestas, mut contestan) = mpsc::unbounded_channel();
         let (cuadros, mut salen) = mpsc::channel::<Cuadro>(SIN_CONFIRMAR);
         let (entregar, mut llegan) = mpsc::unbounded_channel();
+        // Lo primero, para que el visor sepa si ofrecer una actualización.
+        let _ = respuestas.send(Control::Version {
+            protocolo: VERSION_PROTOCOLO,
+            app: nucleo::VERSION.into(),
+        });
         let responder = respuestas.clone();
         let (a_pantalla, para_pantalla) = mpsc::unbounded_channel();
         let ajustar_a = respuestas.clone();
@@ -485,7 +500,7 @@ impl Recepcion {
         };
         let escuchar = async {
             loop {
-                match recibir(&mut sesion.control_llega, MAXIMO_CONTROL).await {
+                match oir(&mut sesion.control_llega, visitante.version).await {
                     Ok(Control::Adios(_)) | Err(_) => return,
                     Ok(Control::Ping { marca }) => {
                         let _ = responder.send(Control::Pong { marca });
@@ -512,7 +527,7 @@ impl Recepcion {
         };
         let contestar = async {
             while let Some(respuesta) = contestan.recv().await {
-                if enviar(&mut sesion.control, &respuesta, MAXIMO_CONTROL)
+                if decir(&mut sesion.control, sesion.visitante.version, respuesta)
                     .await
                     .is_err()
                 {
@@ -563,9 +578,9 @@ impl Recepcion {
                 // Aviso de cierre, por si el visor sigue ahí.
                 if let Some(detalle) = fallo.clone() {
                     let aviso = Control::FalloVideo { detalle };
-                    let _ = enviar(&mut sesion.control, &aviso, MAXIMO_CONTROL).await;
+                    let _ = decir(&mut sesion.control, sesion.visitante.version, aviso).await;
                 }
-                let _ = enviar(&mut sesion.control, &Control::Adios(motivo), MAXIMO_CONTROL).await;
+                let _ = decir(&mut sesion.control, sesion.visitante.version, Control::Adios(motivo)).await;
                 let _ = sesion.control.finish();
                 sesion.conexion.closed().await;
             } => {}

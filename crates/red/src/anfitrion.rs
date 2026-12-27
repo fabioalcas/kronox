@@ -13,7 +13,8 @@ use nucleo::{
     Freno,
     acceso::{Examen, Verificador},
     mensajes::{
-        CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, Para, VERSION_PROTOCOLO, limpiar,
+        ALPN, CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, Para, VERSION_ABIERTA,
+        VERSION_MINIMA, limpiar,
     },
 };
 use std::{
@@ -68,6 +69,8 @@ pub struct Visitante {
     pub origen: Origen,
     pub llave: EndpointId,
     pub para: Para,
+    /// Versión del protocolo que entiende.
+    pub version: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -254,7 +257,13 @@ async fn negociar<'t>(
         } => (version, nombre_equipo, usuario, para, None),
         _ => return Err(Motivo::MensajeInvalido),
     };
-    if version != VERSION_PROTOCOLO {
+    // Las versiones viejas solo saben llamar por el camino viejo.
+    let entendible = if conexion.alpn() == ALPN {
+        version >= VERSION_ABIERTA
+    } else {
+        (VERSION_MINIMA..VERSION_ABIERTA).contains(&version)
+    };
+    if !entendible {
         return Err(Motivo::VersionDistinta);
     }
     let visitante = Visitante {
@@ -263,6 +272,7 @@ async fn negociar<'t>(
         origen,
         llave: conexion.remote_id(),
         para,
+        version,
     };
     let _negociando = turnos.negociar.try_lock().map_err(|_| Motivo::Ocupado)?;
     let turno = turnos.sesion.try_lock().map_err(|_| Motivo::Ocupado)?;

@@ -1,14 +1,14 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Tema } from "tema.slint";
 import { Boton, Campo, Equipo, EquipoEmparejado, GrupoEquipos, Pagina, Parrafo, Pulsable, Tarjeta, TarjetaEquipo, Titulo } from "piezas.slint";
-import { IconoAjustes, IconoRefrescar } from "iconos.slint";
+import { Dibujo, IconoAjustes, IconoRefrescar } from "iconos.slint";
 import { PantallaAjustes } from "ajustes.slint";
-import { AvisoEntrada, BarraSesion, VentanaClave, VentanaEquipo, VentanaFallo } from "avisos.slint";
+import { AvisoEntrada, BarraSesion, VentanaActualizar, VentanaClave, VentanaEquipo, VentanaFallo } from "avisos.slint";
 import { BarraControl, VentanaAdmin } from "sesion.slint";
 import { Copia, Fila, VentanaArchivos } from "archivos.slint";
 import { Dato, Tecla, VentanaFicha, VentanaTeclado, VentanaTerminal } from "equipo.slint";
 
-export { Equipo, EquipoEmparejado, GrupoEquipos, AvisoEntrada, BarraSesion, BarraControl, VentanaClave, VentanaEquipo, VentanaFallo, VentanaAdmin, Copia, Fila, VentanaArchivos, Dato, Tecla, VentanaFicha, VentanaTeclado, VentanaTerminal }
+export { Equipo, EquipoEmparejado, GrupoEquipos, AvisoEntrada, BarraSesion, VentanaActualizar, BarraControl, VentanaClave, VentanaEquipo, VentanaFallo, VentanaAdmin, Copia, Fila, VentanaArchivos, Dato, Tecla, VentanaFicha, VentanaTeclado, VentanaTerminal }
 
 enum Pantalla { principal, ajustes, acerca-de }
 
@@ -50,6 +50,7 @@ component Copiar inherits Boton {
     pure callback copiar() -> bool;
     text: aviso == "" ? "Copiar" : aviso;
     etiqueta: aviso == "" ? "Copiar " + que : aviso;
+    dibujo: Dibujo.copiar;
     clicked => { self.aviso = self.copiar() ? "Copiado" : "No se pudo"; }
     Timer {
         interval: 2s;
@@ -150,6 +151,7 @@ component TuEquipo inherits Rectangle {
                     horizontal-stretch: 1;
                     text: "Regenerar";
                     etiqueta: "Regenerar contraseña temporal";
+                    dibujo: Dibujo.refrescar;
                     clicked => { root.regenerar(); }
                 }
             }
@@ -233,6 +235,8 @@ export component VentanaPrincipal inherits Window {
     in-out property <bool> preguntar-siempre;
     in-out property <bool> dejar-archivos;
     in property <string> mensaje-admin;
+    in property <bool> desatendido;
+    in property <bool> cambiando;
     in property <[EquipoEmparejado]> emparejados;
     callback quitar-emparejado(string);
     pure callback copiar-numero() -> bool;
@@ -255,6 +259,8 @@ export component VentanaPrincipal inherits Window {
     callback elegir-preguntar-siempre(bool) -> bool;
     callback elegir-dejar-archivos(bool) -> bool;
     callback administrar(string);
+    // Se van a ver los Ajustes: que digan cómo están las cosas.
+    callback mirar-estado();
 
     property <Pantalla> pantalla: Pantalla.principal;
     property <string> destino;
@@ -309,7 +315,10 @@ export component VentanaPrincipal inherits Window {
             copiar-clave => { root.copiar-clave() }
             copiar-direccion => { root.copiar-direccion() }
             regenerar => { root.regenerar(); }
-            ajustes => { root.pantalla = Pantalla.ajustes; }
+            ajustes => {
+                root.mirar-estado();
+                root.pantalla = Pantalla.ajustes;
+            }
         }
         Rectangle {
             width: 1px;
@@ -347,11 +356,13 @@ export component VentanaPrincipal inherits Window {
                             height: 48px;
                             principal: true;
                             text: "Conectar";
+                            dibujo: Dibujo.entrar;
                             clicked => { root.conectar(root.destino); }
                         }
                         Boton {
                             height: 48px;
                             text: "Archivos";
+                            dibujo: Dibujo.carpeta;
                             clicked => { root.archivos(root.destino); }
                         }
                     }
@@ -426,6 +437,8 @@ export component VentanaPrincipal inherits Window {
         guardar-rele(url) => { root.guardar-rele(url) }
         guardar-directorio(url) => { root.guardar-directorio(url) }
         mensaje-admin: root.mensaje-admin;
+        desatendido: root.desatendido;
+        cambiando: root.cambiando;
         emparejados: root.emparejados;
         quitar-emparejado(id) => { root.quitar-emparejado(id); }
         volver => { root.pantalla = Pantalla.principal; }

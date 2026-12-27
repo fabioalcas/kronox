@@ -12,7 +12,7 @@ mod visor;
 pub use anfitrion::{
     Decision, Entrada, Origen, Portero, SesionAnfitrion, Suceso, Visitante, camino,
 };
-pub use canal::{admitir_pedidos, enviar, pedir, recibir};
+pub use canal::{admitir_pedidos, decir, enviar, oir, pedir, recibir};
 pub use direcciones::{Destino, permitida};
 pub use directorio::{Directorio, ErrorDirectorio, Ficha, leer_url};
 pub use iroh::EndpointId as Llave;
@@ -28,7 +28,7 @@ use iroh_mdns_address_lookup::{DiscoveryEvent, MdnsAddressLookup};
 use n0_future::StreamExt;
 use nucleo::{
     NumeroEquipo,
-    mensajes::{ALPN, Motivo, limpiar},
+    mensajes::{ALPN, ALPN_VIEJO, Motivo, limpiar},
 };
 use std::{
     borrow::Cow,
@@ -60,6 +60,8 @@ pub enum ErrorRed {
     MensajeInvalido,
     /// El otro equipo no es quien dice ser, o la clave no coincide.
     ClaveIncorrecta,
+    /// Su versión no trae la ficha ni la terminal.
+    NoLoTrae,
     Rechazo(Motivo),
 }
 
@@ -82,11 +84,16 @@ impl fmt::Display for ErrorRed {
             Self::NoResponde => "El otro equipo no responde. Revisa que tenga Mi Remoto abierto.",
             Self::Cortada => "Se cortó la conexión.",
             Self::MensajeInvalido => "El otro equipo respondió algo que no se entiende.",
+            Self::NoLoTrae => {
+                "Ese equipo tiene la versión 0.6, que todavía no trae la ficha ni la terminal. Actualízala allí."
+            }
             Self::ClaveIncorrecta | Self::Rechazo(Motivo::ClaveIncorrecta) => {
                 "La contraseña no es correcta."
             }
             Self::Rechazo(motivo) => match motivo {
-                Motivo::VersionDistinta => "Los dos equipos necesitan la misma versión.",
+                Motivo::VersionDistinta => {
+                    "Ese equipo tiene una versión de Mi Remoto demasiado antigua. Hay que actualizarla allí."
+                }
                 Motivo::Rechazada => "La otra persona no aceptó la conexión.",
                 Motivo::Ocupado => "Ese equipo ya tiene una conexión en curso.",
                 Motivo::HayQueEsperar { segundos } => {
@@ -221,7 +228,7 @@ impl Red {
         let mut constructor = Endpoint::builder(presets::Minimal)
             .relay_mode(RelayMode::custom(reles.iter().cloned()))
             .secret_key(llave.clone())
-            .alpns(vec![ALPN.to_vec()])
+            .alpns(vec![ALPN.to_vec(), ALPN_VIEJO.to_vec()])
             .transport_config(transporte)
             .addr_filter(filtro)
             .user_data_for_address_lookup(dato);

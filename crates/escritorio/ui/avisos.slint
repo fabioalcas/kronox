@@ -1,5 +1,6 @@
 import { Tema } from "tema.slint";
-import { Boton, Campo, Casilla, Opcion, Parrafo } from "piezas.slint";
+import { Boton, Campo, Casilla, Opcion, Parrafo, Pulsable } from "piezas.slint";
+import { IconoMenos, IconoMonitor } from "iconos.slint";
 
 // Pregunta a la persona frente al PC si deja entrar a alguien.
 export component AvisoEntrada inherits Window {
@@ -55,10 +56,33 @@ export component AvisoEntrada inherits Window {
     }
 }
 
-// Se ve durante toda la sesión con aviso.
+// Se ve durante toda la sesión con aviso. Al principio sale entera; a los
+// pocos segundos se recoge en una marca pequeña, que nunca se quita.
 export component BarraSesion inherits Window {
-    in property <string> texto;
+    in property <string> quien;
+    // «está conectado», «está copiando archivos»…
+    in property <string> hace;
+    in property <string> detalle;
+    in-out property <bool> recogida;
     callback desconectar();
+    // Cambió de tamaño: hay que volver a centrarla.
+    callback acomodar();
+    public function mostrar() {
+        root.recogida = false;
+        reloj.running = true;
+        root.acomodar();
+    }
+    function recoger(si: bool) {
+        if (root.recogida != si) {
+            root.recogida = si;
+            root.acomodar();
+        }
+        if (!si) {
+            reloj.running = true;
+        }
+    }
+    out property <length> ancho: recogida ? marca.preferred-width : tarjeta.preferred-width;
+    out property <length> alto: recogida ? 28px : 72px;
 
     title: "Mi Remoto: sesión en curso";
     icon: @image-url("../recursos/icono.png");
@@ -67,23 +91,158 @@ export component BarraSesion inherits Window {
     background: Tema.tarjeta;
     default-font-family: Tema.fuente;
 
-    Rectangle {
-        border-width: 1px;
-        border-color: Tema.borde-campo;
-        HorizontalLayout {
-            padding: 8px;
-            padding-left: 16px;
-            spacing: 16px;
+    reloj := Timer {
+        interval: 7s;
+        running: false;
+        triggered => {
+            // Con el ratón encima espera otro turno.
+            if (!zona.has-hover && !cortar.encima && !menos.encima) {
+                self.running = false;
+                root.recoger(true);
+            }
+        }
+    }
+    zona := TouchArea {
+        width: 100%;
+        height: 100%;
+    }
+    marca := HorizontalLayout {
+        visible: root.recogida;
+        height: 28px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Tema.en-linea;
+            }
+        }
+        Text {
+            vertical-alignment: center;
+            text: root.quien;
+            color: Tema.texto;
+            font-size: 12px;
+        }
+    }
+    if root.recogida: Pulsable {
+        width: 100%;
+        height: 100%;
+        etiqueta: root.quien + " " + root.hace + ". Mostrar el aviso";
+        background: self.encima ? Tema.texto.with-alpha(8%) : transparent;
+        clicked => { root.recoger(false); }
+    }
+    tarjeta := HorizontalLayout {
+        visible: !root.recogida;
+        height: 72px;
+        padding: 16px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: 20px;
+                background: Tema.encima;
+                IconoMonitor { stroke: Tema.en-linea; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
             Text {
-                vertical-alignment: center;
-                text: root.texto;
+                text: root.quien + " " + root.hace;
                 color: Tema.texto;
                 font-size: 14px;
                 font-weight: 600;
+                accessible-role: text;
             }
-            Boton {
+            Text {
+                text: root.detalle;
+                color: Tema.texto-suave;
+                font-size: 12px;
+                accessible-role: text;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            cortar := Boton {
+                height: 32px;
+                peligro: true;
+                activo: !root.recogida;
                 text: "Desconectar";
                 clicked => { root.desconectar(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            menos := Pulsable {
+                width: 32px;
+                height: 32px;
+                activo: !root.recogida;
+                etiqueta: "Recoger el aviso";
+                background: self.encima ? Tema.encima : transparent;
+                clicked => { root.recoger(true); }
+                IconoMenos { stroke: Tema.texto-suave; }
+            }
+        }
+    }
+}
+
+// Al abrir el programa recién bajado donde ya hay uno instalado.
+export component VentanaActualizar inherits Window {
+    in property <string> puesta;
+    in property <string> nueva;
+    // Esta es más nueva que la instalada.
+    in property <bool> mejora;
+    in-out property <string> mensaje;
+    callback actualizar();
+    callback abrir();
+    public function enfocar() { if (root.mejora) { si.focus(); } else { no.focus(); } }
+
+    title: "Mi Remoto";
+    icon: @image-url("../recursos/icono.png");
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    width: 480px;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+        Text {
+            text: root.mejora ? "Actualizar Mi Remoto" : "Mi Remoto ya está instalado";
+            color: Tema.texto;
+            font-size: 20px;
+            font-weight: 600;
+        }
+        Parrafo {
+            text: root.mejora ? "Este equipo tiene la versión " + root.puesta + ". Se cambiará por la " + root.nueva + "." : "Este equipo tiene la versión " + root.puesta + ". La que abriste es la " + root.nueva + ".";
+            color: Tema.texto;
+            accessible-role: text;
+        }
+        if root.mejora: Parrafo { text: "Se conservan el número, las contraseñas y los ajustes. Windows pedirá permiso. Si hay alguien conectado, se corta y puede volver a entrar al terminar."; }
+        if root.mensaje != "": Parrafo {
+            text: root.mensaje;
+            color: Tema.texto;
+            accessible-role: text;
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            no := Boton {
+                horizontal-stretch: 1;
+                principal: !root.mejora;
+                text: "Seguir con la " + root.puesta;
+                clicked => { root.abrir(); }
+            }
+            si := Boton {
+                horizontal-stretch: 1;
+                activo: root.mejora || root.puesta == root.nueva;
+                principal: root.mejora;
+                text: root.mejora ? "Actualizar" : "Instalar otra vez";
+                clicked => { root.actualizar(); }
             }
         }
     }

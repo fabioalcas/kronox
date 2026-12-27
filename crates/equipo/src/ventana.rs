@@ -39,8 +39,8 @@ use windows::{
 
 const HAY_ALGO: u32 = WM_APP + 1;
 /// Medidas de la barra a escala 100 %.
-const ALTO_BARRA: i32 = 48;
-const PLEGADA: (i32, i32) = (200, 32);
+const ALTO_BARRA: i32 = 40;
+const PLEGADA: (i32, i32) = (112, 24);
 /// Menos ancho no deja ver los botones de la barra.
 const MINIMO: (i32, i32) = (960, 540);
 
@@ -305,6 +305,11 @@ extern "system" fn atender(ventana: HWND, aviso: u32, w: WPARAM, l: LPARAM) -> L
             return LRESULT(0);
         }
         WM_ERASEBKGND => return LRESULT(1),
+        // La persona cambió el tema de Windows con la sesión abierta.
+        WM_SETTINGCHANGE => {
+            crate::tema::titulo(ventana.0 as isize);
+            return LRESULT(0);
+        }
         // SAFETY: se devuelven a Windows los mismos valores que entregó.
         _ => return unsafe { DefWindowProcW(ventana, aviso, w, l) },
     }
@@ -479,6 +484,7 @@ impl Visor {
                 Some(modulo.into()),
                 None,
             )?;
+            crate::tema::titulo(ventana.0 as isize);
             CERRAR.set(false);
             BARRA.set((0, false));
             // Repasa el lugar de la barra: al cambiar de pantalla cambia la escala.

@@ -22,11 +22,12 @@ pub mod resolucion;
 pub mod secreto;
 pub mod servicio;
 pub mod teclado;
+pub mod tema;
 pub mod terminal;
 pub mod ventana;
 pub mod video;
 
-pub use acciones::{abrir, hacer};
+pub use acciones::{abrir, abrir_con, abrir_pagina, hacer};
 pub use carpetas::lugares;
 pub use pantallas::{Pantalla, pantallas};
 pub use windows::core::Error as ErrorWindows;

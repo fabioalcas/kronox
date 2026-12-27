@@ -7,10 +7,12 @@ mod clave;
 mod freno;
 pub mod mensajes;
 mod numero;
+mod version;
 
 pub use clave::ClaveTemporal;
 pub use freno::Freno;
 pub use numero::{ErrorNumero, NumeroEquipo};
+pub use version::comparar;
 
 /// Error al pedir números al azar al sistema.
 pub use getrandom::Error as ErrorAzar;

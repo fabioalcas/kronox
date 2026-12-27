@@ -4,7 +4,7 @@ use crate::ErrorRed;
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use nucleo::{
     acceso::Canal,
-    mensajes::{ETIQUETA_CANAL, codificar, decodificar},
+    mensajes::{Control, ETIQUETA_CANAL, MAXIMO_CONTROL, codificar, decodificar},
 };
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -37,6 +37,25 @@ pub async fn recibir<T: DeserializeOwned>(
         .await
         .map_err(|_| ErrorRed::Cortada)?;
     decodificar(&bytes).ok_or(ErrorRed::MensajeInvalido)
+}
+
+/// Manda un mensaje de la sesión a un equipo con esa versión del protocolo. Lo
+/// que no conoce no se le manda.
+pub async fn decir(canal: &mut SendStream, version: u8, control: Control) -> Result<(), ErrorRed> {
+    match control.para(version) {
+        Some(control) => enviar(canal, &control, MAXIMO_CONTROL).await,
+        None => Ok(()),
+    }
+}
+
+/// El siguiente mensaje de la sesión. Como `recibir`, no se puede interrumpir.
+pub async fn oir(canal: &mut RecvStream, version: u8) -> Result<Control, ErrorRed> {
+    loop {
+        let control: Control = recibir(canal, MAXIMO_CONTROL).await?;
+        if let Some(control) = control.de(version) {
+            return Ok(control);
+        }
+    }
 }
 
 /// Pedidos de archivos y portapapeles que se atienden a la vez.

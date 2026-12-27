@@ -1,26 +1,41 @@
 import { Tema } from "tema.slint";
 import { Boton, Campo, Parrafo, Pulsable } from "piezas.slint";
-import { IconoCarpeta } from "iconos.slint";
+import { IconoActualizar, IconoAlerta, IconoCalidad, IconoCarpeta, IconoCompleta, IconoMonitor, IconoPlegar, IconoRayo, IconoResolucion, IconoSalir } from "iconos.slint";
 
-// Botón bajo, a la medida de la barra. Con `flecha` abre un menú.
+// Botón bajo con un icono delante. Con `flecha` abre un menú; `corto` deja
+// solo el icono.
 component BotonBarra inherits Pulsable {
     in property <string> text;
     in property <bool> flecha;
-    in property <bool> suave;
+    in property <bool> corto;
+    in property <bool> peligro;
+    in property <bool> destaca;
+    // Lo que se lee al pasar el ratón.
+    in property <string> ayuda: self.etiqueta;
+    property <color> tinta: peligro ? Tema.peligro : destaca ? Tema.acento : Tema.texto;
     etiqueta: text;
-    height: 32px;
-    background: self.encima ? Tema.encima : transparent;
+    height: 28px;
+    horizontal-stretch: 0;
+    border-radius: 6px;
+    background: peligro ? (self.encima ? Tema.peligro-encima : Tema.peligro-fondo) : self.encima ? Tema.encima : transparent;
+    border-width: destaca ? 1px : 0px;
+    border-color: Tema.acento;
     HorizontalLayout {
         padding-left: 8px;
         padding-right: 8px;
-        spacing: 8px;
-        Text {
+        spacing: 6px;
+        // Aquí va el icono de cada uno.
+        Rectangle {
+            width: 16px;
+            @children
+        }
+        if !root.corto: Text {
             vertical-alignment: center;
             text: root.text;
-            color: root.suave ? Tema.texto-suave : Tema.texto;
-            font-size: 14px;
+            color: root.tinta;
+            font-size: 13px;
         }
-        if root.flecha: VerticalLayout {
+        if root.flecha && !root.corto: VerticalLayout {
             alignment: center;
             Path {
                 width: 8px;
@@ -35,15 +50,23 @@ component BotonBarra inherits Pulsable {
     }
 }
 
-component Medida inherits Text {
-    vertical-alignment: center;
-    color: Tema.texto;
-    font-size: 14px;
-    font-weight: 600;
-    accessible-role: text;
+component Separador inherits Rectangle {
+    width: 9px;
+    Rectangle {
+        width: 1px;
+        height: 16px;
+        background: Tema.borde;
+    }
 }
 
-// Barra sobre la pantalla remota. Plegada, solo deja ver latencia y FPS.
+component Punto inherits Rectangle {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: Tema.en-linea;
+}
+
+// Barra sobre la pantalla remota. Plegada, solo deja ver la latencia.
 export component BarraControl inherits Window {
     in property <string> nombre;
     // Negativo: todavía sin medir.
@@ -65,12 +88,28 @@ export component BarraControl inherits Window {
     in property <string> tapado;
     // Windows muestra allí una pantalla que no se puede ver: 1 aviso de permiso, 2 bloqueo.
     in property <int> protegida;
-    property <string> explica: protegida == 2 ? "Está bloqueado. Para verlo: Acciones → Entrar como administrador" : protegida == 1 ? "Windows pide un permiso allí. Para verlo: Acciones → Entrar como administrador" : tapado != "" ? "Windows bloquea el ratón por " + tapado + ". Prueba Acciones → Mostrar escritorio" : "";
+    // La conexión lleva unos segundos sin dar para más.
+    in property <bool> lenta;
+    // 0 nada, 1 el otro equipo tiene una versión más vieja, 2 la vieja es esta.
+    in property <int> actualizar;
+    in property <string> version-otro;
+    in-out property <bool> enviando;
+    // Lo que hay que saber ahora. Primero sale entero; luego queda el icono.
+    property <string> explica: protegida == 2 ? "Está bloqueado. Para verlo: Acciones → Entrar como administrador" : protegida == 1 ? "Windows pide un permiso allí. Para verlo: Acciones → Entrar como administrador" : tapado != "" ? "Windows bloquea el ratón por " + tapado + ". Prueba Acciones → Mostrar escritorio" : lenta ? "La conexión va lenta: " + cuadros + ". Prueba Calidad → Fluidez" : "";
+    property <bool> explicando;
+    changed explica => { explicando = explica != ""; }
+    // Descripción del botón que está bajo el ratón.
+    property <string> ayuda;
+    // Sin sitio para todos los letreros.
+    property <bool> corta: self.width < (actualizar > 0 ? 1320px : 1216px);
+    // Ventana pequeña: solo iconos.
+    property <bool> minima: self.width < (actualizar > 0 ? 1080px : 960px);
+    property <string> texto: ayuda != "" ? ayuda : aviso != "" ? aviso : explicando ? explica : "";
     in-out property <string> aviso;
     callback elegir-pantalla(int);
     callback elegir-altura(int);
     callback elegir-calidad(int);
-    // Una de: completa, plegar, escritorio, tareas, bloquear, teclado, sin-teclado, administrador, consola, ctrl-alt-supr, archivos, volver, desconectar.
+    // Una de: completa, plegar, escritorio, tareas, bloquear, teclado, sin-teclado, administrador, consola, ctrl-alt-supr, archivos, actualizar, volver, desconectar.
     callback hacer(string);
     property <string> latencia: ms < 0 ? "… ms" : ms + " ms";
     property <string> cuadros: fps + " FPS";
@@ -81,23 +120,46 @@ export component BarraControl inherits Window {
     background: Tema.tarjeta;
     default-font-family: Tema.fuente;
     preferred-width: 960px;
-    preferred-height: 48px;
+    preferred-height: 40px;
+
+    function explicar(encima: bool, que: string) {
+        if (encima) {
+            self.ayuda = que;
+        } else if (self.ayuda == que) {
+            self.ayuda = "";
+        }
+    }
 
     Timer {
-        interval: 5s;
-        running: root.aviso != "";
+        interval: 6s;
+        running: root.aviso != "" && !root.enviando;
         triggered => { root.aviso = ""; }
+    }
+    Timer {
+        interval: 8s;
+        running: root.explicando;
+        triggered => { root.explicando = false; }
     }
     if root.plegada: Pulsable {
         border-radius: 0px;
-        etiqueta: "Mostrar la barra. " + root.latencia + ", " + root.cuadros;
+        etiqueta: "Mostrar la barra. " + root.latencia + ", " + root.cuadros + (root.explica != "" ? ". " + root.explica : "");
         background: self.encima ? Tema.encima : Tema.tarjeta;
         clicked => { root.hacer("plegar"); }
         HorizontalLayout {
             alignment: center;
-            spacing: 16px;
-            Medida { text: root.latencia; }
-            Medida { text: root.cuadros; }
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                if root.explica == "": Punto { }
+                if root.explica != "": IconoAlerta { width: 14px; height: 14px; }
+            }
+            Text {
+                vertical-alignment: center;
+                text: root.latencia;
+                color: Tema.texto;
+                font-size: 12px;
+                font-weight: 600;
+            }
         }
     }
     if !root.plegada: FocusScope {
@@ -108,33 +170,79 @@ export component BarraControl inherits Window {
             }
             return reject;
         }
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Tema.borde;
+        }
         HorizontalLayout {
-            padding: 8px;
+            padding: 6px;
             padding-left: 16px;
-            spacing: 4px;
-            Medida {
-                min-width: 56px;
-                text: root.latencia;
+            padding-right: 8px;
+            spacing: 2px;
+            VerticalLayout {
+                alignment: center;
+                Punto { }
             }
-            Medida {
-                min-width: 64px;
-                text: root.cuadros;
+            Rectangle { width: 8px; }
+            Text {
+                horizontal-stretch: 0;
+                max-width: self.preferred-width;
+                vertical-alignment: center;
+                text: root.nombre + (root.administrador ? " · administrador" : "") + " · " + root.latencia;
+                color: Tema.texto;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+                accessible-role: text;
+                accessible-label: self.text + ", " + root.cuadros;
+                medida := TouchArea {
+                    changed has-hover => { root.explicar(self.has-hover, "Latencia " + root.latencia + ", " + root.cuadros); }
+                }
+            }
+            Rectangle { width: 6px; }
+            if root.explica != "": Pulsable {
+                width: 28px;
+                height: 28px;
+                border-radius: 6px;
+                etiqueta: "Aviso: " + root.explica;
+                background: self.encima ? Tema.encima : transparent;
+                changed encima => { root.explicar(self.encima, root.explica); }
+                clicked => { root.explicando = !root.explicando; }
+                IconoAlerta { width: 18px; height: 18px; }
             }
             Text {
                 horizontal-stretch: 1;
+                min-width: 0px;
                 vertical-alignment: center;
-                text: root.aviso != "" ? root.aviso : root.explica != "" ? root.explica : root.nombre + (root.administrador ? " · administrador" : "");
+                text: root.texto;
                 color: Tema.texto-suave;
-                font-size: 14px;
+                font-size: 12px;
                 overflow: elide;
                 accessible-role: text;
             }
+            if root.actualizar > 0: BotonBarra {
+                text: root.enviando ? "Enviando…" : "Actualizar";
+                activo: !root.enviando;
+                destaca: true;
+                corto: root.minima;
+                ayuda: root.actualizar == 1 ? "Ese equipo tiene la versión " + root.version-otro + ". Pulsa para mandarle la nueva" : "Ese equipo tiene la " + root.version-otro + ", más nueva que esta. Pulsa para bajarla";
+                etiqueta: "Actualizar. " + self.ayuda;
+                changed encima => { root.explicar(self.encima, self.ayuda); }
+                clicked => { root.hacer("actualizar"); }
+                IconoActualizar { width: 16px; height: 16px; stroke: Tema.acento; }
+            }
+            if root.actualizar > 0: Separador { }
             if root.pantallas.length > 1: Rectangle {
                 horizontal-stretch: 0;
                 boton-pantalla := BotonBarra {
                     text: "Pantalla " + (root.pantalla + 1);
+                    corto: root.minima;
+                    ayuda: "Elegir qué pantalla ver";
                     flecha: true;
-                    clicked => { menu-pantalla.show({ x: 0px, y: 36px }); }
+                    changed encima => { root.explicar(self.encima, self.ayuda); }
+                    IconoMonitor { width: 16px; height: 16px; }
+                    clicked => { menu-pantalla.show({ x: 0px, y: 34px }); }
                 }
                 menu-pantalla := ContextMenuArea {
                     Menu {
@@ -152,8 +260,12 @@ export component BarraControl inherits Window {
                 BotonBarra {
                     text: root.calidad == 1 ? "Calidad" : root.calidad == 2 ? "Fluidez" : "Automático";
                     etiqueta: "Calidad: " + self.text;
+                    corto: root.minima;
+                    ayuda: "Qué cuidar cuando la red no da para todo";
                     flecha: true;
-                    clicked => { menu-calidad.show({ x: 0px, y: 36px }); }
+                    changed encima => { root.explicar(self.encima, self.ayuda); }
+                    IconoCalidad { width: 16px; height: 16px; }
+                    clicked => { menu-calidad.show({ x: 0px, y: 34px }); }
                 }
                 menu-calidad := ContextMenuArea {
                     Menu {
@@ -182,8 +294,12 @@ export component BarraControl inherits Window {
                 horizontal-stretch: 0;
                 BotonBarra {
                     text: "Resolución";
+                    corto: root.minima;
+                    ayuda: "Tamaño de la pantalla del otro equipo";
                     flecha: true;
-                    clicked => { menu-altura.show({ x: 0px, y: 36px }); }
+                    changed encima => { root.explicar(self.encima, self.ayuda); }
+                    IconoResolucion { width: 16px; height: 16px; }
+                    clicked => { menu-altura.show({ x: 0px, y: 34px }); }
                 }
                 menu-altura := ContextMenuArea {
                     Menu {
@@ -213,8 +329,12 @@ export component BarraControl inherits Window {
                 horizontal-stretch: 0;
                 BotonBarra {
                     text: "Acciones";
+                    corto: root.minima;
+                    ayuda: "Administrador, escritorio, teclado, bloquear…";
                     flecha: true;
-                    clicked => { menu-acciones.show({ x: 0px, y: 36px }); }
+                    changed encima => { root.explicar(self.encima, self.ayuda); }
+                    IconoRayo { width: 16px; height: 16px; }
+                    clicked => { menu-acciones.show({ x: 0px, y: 34px }); }
                 }
                 menu-acciones := ContextMenuArea {
                     Menu {
@@ -252,23 +372,39 @@ export component BarraControl inherits Window {
                     }
                 }
             }
+            Separador { }
             BotonBarra {
                 text: "Archivos";
+                corto: root.minima;
+                ayuda: "Copiar archivos entre los dos equipos";
+                changed encima => { root.explicar(self.encima, self.ayuda); }
                 clicked => { root.hacer("archivos"); }
+                IconoCarpeta { width: 16px; height: 16px; }
             }
             BotonBarra {
                 text: root.completa ? "Salir de completa" : "Pantalla completa";
+                ayuda: self.text + " (Ctrl + Alt + Enter)";
+                corto: root.corta;
+                changed encima => { root.explicar(self.encima, self.ayuda); }
                 clicked => { root.hacer("completa"); }
+                IconoCompleta { width: 16px; height: 16px; }
             }
             BotonBarra {
                 text: "Ocultar";
                 etiqueta: "Ocultar la barra";
+                corto: root.corta;
+                changed encima => { root.explicar(self.encima, self.ayuda); }
                 clicked => { root.hacer("plegar"); }
+                IconoPlegar { width: 16px; height: 16px; }
             }
-            Boton {
-                height: 32px;
+            Rectangle { width: 4px; }
+            BotonBarra {
                 text: "Desconectar";
+                corto: root.minima;
+                peligro: true;
+                changed encima => { root.explicar(self.encima, self.ayuda); }
                 clicked => { root.hacer("desconectar"); }
+                IconoSalir { width: 16px; height: 16px; stroke: Tema.peligro; }
             }
         }
     }

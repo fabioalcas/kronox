@@ -6,12 +6,13 @@ use crate::{
 };
 use equipo::ventana::{Asa, Aviso, sin_boton};
 use nucleo::mensajes::{
-    Control, Cuadro, EstadoAdmin, FichaEquipo, MAXIMO_CONTROL, MAXIMO_VIDEO, Motivo, Protegida,
-    Resolucion, Secreto, Tamano, limpiar,
+    Control, Cuadro, EstadoAdmin, FichaEquipo, MAXIMO_VIDEO, Motivo, Protegida, Resolucion,
+    Secreto, Tamano, limpiar,
 };
-use red::{ErrorRed, SesionVisor, enviar, recibir};
+use red::{ErrorRed, SesionVisor, decir, oir, recibir};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 use std::{
+    cmp::Ordering,
     collections::VecDeque,
     sync::Mutex,
     time::{Duration, Instant},
@@ -113,6 +114,9 @@ fn aviso_resolucion(
     }
 }
 
+/// Milisegundos desde los que se nota que la conexión va lenta.
+const LENTA: i32 = 250;
+
 /// Promedio de los últimos cinco viajes de ida y vuelta.
 #[derive(Default)]
 struct Latencia {
@@ -200,6 +204,20 @@ pub fn texto_admin(estado: EstadoAdmin) -> &'static str {
 }
 
 impl Barra<'_> {
+    /// Ofrece actualizar el que tenga la versión más vieja.
+    fn version(&self, suya: &str) {
+        let cual = match nucleo::comparar(suya, nucleo::VERSION) {
+            Some(Ordering::Less) => ACTUALIZAR_AL_OTRO,
+            Some(Ordering::Greater) => ACTUALIZAR_ESTE,
+            _ => 0,
+        };
+        let suya = limpiar(suya);
+        self.cambiar(move |b| {
+            b.set_version_otro(suya.into());
+            b.set_actualizar(cual);
+        });
+    }
+
     /// Respuesta del otro equipo al modo administrador.
     fn administrador(&self, estado: EstadoAdmin) {
         let texto = texto_admin(estado);
@@ -225,6 +243,19 @@ impl Barra<'_> {
     }
 }
 
+/// Lo que ofrece el botón «Actualizar» de la barra.
+pub const ACTUALIZAR_AL_OTRO: i32 = 1;
+pub const ACTUALIZAR_ESTE: i32 = 2;
+
+/// Versión de la app que corresponde a un protocolo de antes de que se dijera.
+fn app_vieja(protocolo: u8) -> Option<&'static str> {
+    match protocolo {
+        10 => Some("0.6.0"),
+        11 => Some("0.7.0"),
+        _ => None,
+    }
+}
+
 /// Muestra la barra y dice cuál es su ventana en Windows.
 async fn mostrar(barra: &Barra<'_>, nombre: &str, inicio: &Preferencias) -> Option<isize> {
     let (responde, respuesta) = oneshot::channel();
@@ -244,6 +275,9 @@ async fn mostrar(barra: &Barra<'_>, nombre: &str, inicio: &Preferencias) -> Opti
         b.set_administrador(false);
         b.set_protegida(0);
         b.set_tapado(Default::default());
+        b.set_actualizar(0);
+        b.set_enviando(false);
+        b.set_lenta(false);
         b.set_aviso(nota.into());
         let _ = b.show();
         let cual = asa(b.window());
@@ -274,11 +308,11 @@ pub async fn solo_archivos(
     cerrar: &tokio::sync::Notify,
 ) -> bool {
     if emparejar {
-        let _ = enviar(&mut sesion.control, &Control::Emparejar, MAXIMO_CONTROL).await;
+        let _ = decir(&mut sesion.control, sesion.version, Control::Emparejar).await;
     }
     let escuchar = async {
         loop {
-            match recibir(&mut sesion.control_llega, MAXIMO_CONTROL).await {
+            match oir(&mut sesion.control_llega, sesion.version).await {
                 Ok(Control::Emparejado(Some(Secreto(llave)))) => recordar(Recuerdo::Llave(llave)),
                 Ok(Control::Adios(_)) | Err(_) => return,
                 Ok(_) => {}
@@ -289,7 +323,7 @@ pub async fn solo_archivos(
         () = escuchar => {}
         () = cerrar.notified() => {
             let adios = Control::Adios(Motivo::Normal);
-            let _ = enviar(&mut sesion.control, &adios, MAXIMO_CONTROL).await;
+            let _ = decir(&mut sesion.control, sesion.version, adios).await;
             let _ = sesion.control.finish();
             let _ = tokio::time::timeout(Duration::from_secs(1), sesion.conexion.closed()).await;
         }
@@ -306,13 +340,13 @@ pub async fn ficha(
     recordar: &(dyn Fn(Recuerdo) + Sync),
 ) -> Result<FichaEquipo, String> {
     if emparejar {
-        let _ = enviar(&mut sesion.control, &Control::Emparejar, MAXIMO_CONTROL).await;
+        let _ = decir(&mut sesion.control, sesion.version, Control::Emparejar).await;
     }
     let mut falta_llave = emparejar;
     let mut hallada = None;
     let escuchar = async {
         while falta_llave || hallada.is_none() {
-            match recibir(&mut sesion.control_llega, MAXIMO_CONTROL).await {
+            match oir(&mut sesion.control_llega, sesion.version).await {
                 Ok(Control::Ficha(ficha)) => hallada = Some(ficha),
                 Ok(Control::Emparejado(llave)) => {
                     falta_llave = false;
@@ -327,7 +361,7 @@ pub async fn ficha(
     };
     let _ = tokio::time::timeout(Duration::from_secs(20), escuchar).await;
     let adios = Control::Adios(Motivo::Normal);
-    let _ = enviar(&mut sesion.control, &adios, MAXIMO_CONTROL).await;
+    let _ = decir(&mut sesion.control, sesion.version, adios).await;
     let _ = sesion.control.finish();
     let _ = tokio::time::timeout(Duration::from_secs(1), sesion.conexion.closed()).await;
     sesion.conexion.close(Motivo::Normal.codigo().into(), b"");
@@ -361,6 +395,9 @@ pub async fn mirar(
         ventana.poner_barra(cual);
         ventana.enfocar();
     }
+    if let Some(suya) = app_vieja(sesion.version) {
+        barra.version(suya);
+    }
 
     let conexion = sesion.conexion.clone();
     // Resolución pedida y monitor propio.
@@ -392,6 +429,7 @@ pub async fn mirar(
         segundo.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let (mut marca, mut dibujados, mut plegada) = (0u32, 0, false);
         let mut desde = Instant::now();
+        let mut lentos = 0;
         let emparejar = inicio.emparejar.then_some(Control::Emparejar);
         let primeros: Vec<_> = emparejar
             .into_iter()
@@ -399,7 +437,7 @@ pub async fn mirar(
             .collect();
         for control in primeros {
             // Si se cortó, lo notan los de abajo.
-            let _ = enviar(&mut sesion.control, &control, MAXIMO_CONTROL).await;
+            let _ = decir(&mut sesion.control, sesion.version, control).await;
         }
         loop {
             let suceso = tokio::select! {
@@ -418,9 +456,15 @@ pub async fn mirar(
                         latencia.sale(marca, ahora);
                         latencia.promedio()
                     };
+                    // Pocos cuadros solos no dicen nada: con la pantalla quieta
+                    // no viaja ninguno.
+                    let mal = ms >= LENTA || (ms >= LENTA / 2 && (1..8).contains(&fps));
+                    lentos = if mal { lentos + 1 } else { 0 };
+                    let lenta = lentos >= 3;
                     barra.cambiar(move |b| {
                         b.set_ms(ms);
                         b.set_fps(fps);
+                        b.set_lenta(lenta);
                     });
                     Suceso::Ventana(Aviso::Control(Control::Ping { marca }))
                 }
@@ -439,7 +483,7 @@ pub async fn mirar(
                 Suceso::Boton(Boton::Teclas(teclas)) => {
                     for tecla in teclas {
                         // Si se cortó, lo nota el siguiente mensaje.
-                        let _ = enviar(&mut sesion.control, &tecla, MAXIMO_CONTROL).await;
+                        let _ = decir(&mut sesion.control, sesion.version, tecla).await;
                     }
                     continue;
                 }
@@ -461,7 +505,7 @@ pub async fn mirar(
                             recordar(Recuerdo::Resolucion(cual));
                             let pedidos: Vec<_> = pedir_resolucion(cual).collect();
                             for control in pedidos {
-                                let _ = enviar(&mut sesion.control, &control, MAXIMO_CONTROL).await;
+                                let _ = decir(&mut sesion.control, sesion.version, control).await;
                             }
                             continue;
                         }
@@ -486,8 +530,9 @@ pub async fn mirar(
             if matches!(control, Control::Visto { .. }) {
                 dibujados += 1;
             }
-            let salio = enviar(&mut sesion.control, &control, MAXIMO_CONTROL).await;
-            if salio.is_err() || matches!(control, Control::Adios(_)) {
+            let adios = matches!(control, Control::Adios(_));
+            let salio = decir(&mut sesion.control, sesion.version, control).await;
+            if salio.is_err() || adios {
                 let _ = sesion.control.finish();
                 let _ = tokio::time::timeout(Duration::from_secs(1), conexion.closed()).await;
                 return;
@@ -497,7 +542,7 @@ pub async fn mirar(
     let escuchar = async {
         let mut detalle = String::new();
         loop {
-            match recibir(&mut sesion.control_llega, MAXIMO_CONTROL).await {
+            match oir(&mut sesion.control_llega, sesion.version).await {
                 Ok(Control::Adios(motivo)) => return (motivo, detalle),
                 Ok(Control::FalloVideo { detalle: d }) => detalle = d,
                 Ok(Control::Pong { marca }) => abrir(&latencia).vuelve(marca, Instant::now()),
@@ -550,6 +595,7 @@ pub async fn mirar(
                     }
                 }
                 Ok(Control::EstadoAdministrador(estado)) => barra.administrador(estado),
+                Ok(Control::Version { app, .. }) => barra.version(&app),
                 Err(_) => return (Motivo::Normal, detalle),
                 Ok(_) => {}
             }

@@ -13,8 +13,8 @@ use equipo::{
     ErrorWindows,
     terminal::{MARCA, Terminal},
 };
-use nucleo::mensajes::{Control, EstadoAdmin, MAXIMO_CONTROL, Motivo, Secreto};
-use red::{SesionVisor, enviar, recibir};
+use nucleo::mensajes::{Control, EstadoAdmin, Motivo, Secreto};
+use red::{SesionVisor, decir, oir};
 use slint::{ComponentHandle, Weak};
 use std::{
     fs::File,
@@ -333,7 +333,7 @@ impl Consola {
         });
         let sale = async {
             while let Some(control) = ordenes.recv().await {
-                if enviar(&mut sesion.control, &control, MAXIMO_CONTROL)
+                if decir(&mut sesion.control, sesion.version, control)
                     .await
                     .is_err()
                 {
@@ -343,7 +343,7 @@ impl Consola {
         };
         let llega = async {
             loop {
-                match recibir(&mut sesion.control_llega, MAXIMO_CONTROL).await {
+                match oir(&mut sesion.control_llega, sesion.version).await {
                     Ok(Control::Emparejado(Some(Secreto(llave)))) => {
                         recordar(Recuerdo::Llave(llave));
                     }
@@ -385,7 +385,7 @@ impl Consola {
             () = dibujar => {}
             () = self.cerrar.notified() => {
                 let adios = Control::Adios(Motivo::Normal);
-                let _ = enviar(&mut sesion.control, &adios, MAXIMO_CONTROL).await;
+                let _ = decir(&mut sesion.control, sesion.version, adios).await;
                 let _ = sesion.control.finish();
                 let _ = tokio::time::timeout(Duration::from_secs(1), sesion.conexion.closed()).await;
             }

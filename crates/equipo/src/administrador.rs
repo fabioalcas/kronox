@@ -6,10 +6,17 @@ use crate::{
     registro::{self, Anotacion},
     servicio,
 };
-use std::{os::windows::process::CommandExt, path::PathBuf, process::Command};
+use std::{
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::Command,
+};
 use windows::{
     Win32::{
         Foundation::{CloseHandle, E_ACCESSDENIED, E_FAIL, E_INVALIDARG, ERROR_SUCCESS},
+        Storage::FileSystem::{
+            GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
+        },
         System::{
             Registry::*,
             Threading::{CREATE_NO_WINDOW, GetExitCodeProcess, INFINITE, WaitForSingleObject},
@@ -153,6 +160,37 @@ pub fn instalada() -> bool {
     ruta().is_ok_and(|ruta| {
         leer_texto("Instalado").is_some_and(|p| p.eq_ignore_ascii_case(&ruta.to_string_lossy()))
     })
+}
+
+/// Dónde está la copia instalada y su versión, si hay alguna.
+pub fn puesta() -> Option<(PathBuf, String)> {
+    let programa = PathBuf::from(leer_texto("Instalado").filter(|p| !p.is_empty())?);
+    let version = version_de(&programa)?;
+    Some((programa, version))
+}
+
+/// Versión escrita dentro de un programa. `None` si no está.
+fn version_de(programa: &Path) -> Option<String> {
+    let programa = HSTRING::from(programa.as_os_str());
+    // SAFETY: `datos` tiene el tamaño que pidió Windows y vive hasta el final;
+    // `fija` apunta dentro de él y solo se lee si Windows dice que está entera.
+    unsafe {
+        let largo = GetFileVersionInfoSizeW(&programa, None);
+        if largo == 0 {
+            return None;
+        }
+        // De ocho en ocho bytes, para que lo de dentro quede bien alineado.
+        let mut datos = vec![0u64; (largo as usize).div_ceil(8)];
+        GetFileVersionInfoW(&programa, None, largo, datos.as_mut_ptr().cast()).ok()?;
+        let (mut fija, mut mide) = (std::ptr::null_mut(), 0);
+        let hay = VerQueryValueW(datos.as_ptr().cast(), w!("\\"), &mut fija, &mut mide);
+        if !hay.as_bool() || (mide as usize) < size_of::<VS_FIXEDFILEINFO>() {
+            return None;
+        }
+        let v = &*fija.cast::<VS_FIXEDFILEINFO>();
+        let (alta, baja) = (v.dwFileVersionMS, v.dwFileVersionLS);
+        Some(format!("{}.{}.{}", alta >> 16, alta & 0xffff, baja >> 16))
+    }
 }
 
 /// Apunta qué copia es la instalada y enciende su servicio.
@@ -382,6 +420,16 @@ mod tests {
                 Some(Some(tarea))
             );
         }
+    }
+
+    #[test]
+    fn lee_la_version_de_un_programa() {
+        let windows = std::env::var("SystemRoot").unwrap();
+        let version = version_de(&Path::new(&windows).join("explorer.exe")).unwrap();
+        // Windows contesta 6.2 o 10.0 por sus propios archivos, según quién pregunte.
+        let partes: Vec<u32> = version.split('.').map(|p| p.parse().unwrap()).collect();
+        assert!(partes.len() == 3 && partes[0] >= 6, "{version}");
+        assert_eq!(version_de(Path::new(r"C:\no existe.exe")), None);
     }
 
     #[test]

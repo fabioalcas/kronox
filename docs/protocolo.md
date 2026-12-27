@@ -2,14 +2,14 @@
 
 Aquí se describe todo mensaje que viaja entre equipos **antes** de programarlo.
 
-Versión del protocolo: **10** (archivos y portapapeles). Los dos equipos deben usar la misma. «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
+Versión del protocolo: **12** (se entiende con las anteriores, desde la 10: ver 4.1). «Anfitrión» es el equipo que se deja ver. «Visor» es el que entra.
 
 ## 1. Objetivos y límites
 - Ver y controlar otro Windows por internet, por la red local o por Tailscale.
 - Por internet intervienen dos servicios, y ninguno ve la pantalla ni la clave: el **directorio** (punto 3.1) y el **relé** (punto 3.2).
 - No se pide al router que abra puertos: la función `portmapper` de iroh no se incluye.
 - No viajan sonido, cámara ni micrófono.
-- Archivos y portapapeles viajan solo como dice el punto 7.4, y nunca en una sesión sin aviso.
+- Archivos y portapapeles viajan solo como dice el punto 7.4.
 
 ## 2. Identidad de los equipos
 - Cada equipo crea una llave Ed25519 de iroh la primera vez y la guarda protegida con DPAPI.
@@ -59,7 +59,7 @@ Puerto fijo **47820**, UDP para iroh y TCP para la presentación. Solo se atiend
 La presentación no va firmada. Si alguien la falsifica, la prueba del punto 5 falla, porque queda atada al canal cifrado.
 
 ## 4. Conexión y canales
-QUIC con TLS 1.3 por iroh, ALPN `miremoto/1`. Todo va cifrado de punta a punta.
+QUIC con TLS 1.3 por iroh, ALPN `miremoto/2` (o `miremoto/1` con versiones viejas, 4.1). Todo va cifrado de punta a punta.
 
 | Canal | Dirección | Prioridad | Contenido |
 | --- | --- | --- | --- |
@@ -70,6 +70,26 @@ QUIC con TLS 1.3 por iroh, ALPN `miremoto/1`. Todo va cifrado de punta a punta.
 El video se abre solo después de `Resultado::Aceptado`. Así un clic nunca espera detrás de una imagen.
 
 **Formato:** largo (u32, primero el byte menor) y luego el mensaje en `postcard`. Máximos: 4 KiB antes de aceptar la sesión, 64 KiB en control, 1 MiB en archivos y 8 MiB en video. Un mensaje más grande o que no se entienda cierra la conexión.
+
+### 4.1 Versiones distintas
+Dos equipos se conectan aunque no tengan la misma versión de la app.
+
+| Protocolo | App | Con la 12 |
+| --- | --- | --- |
+| 9 o menos | 0.5 y anteriores | no se entienden: hay que actualizar |
+| 10 | 0.6 | pantalla, ratón, teclado, archivos, portapapeles y modo administrador. Sin ficha, terminal, Ctrl + Alt + Supr ni aviso de pantalla protegida |
+| 11 | 0.7 | todo |
+| 12 | 0.8 en adelante | todo |
+
+- **ALPN:** el anfitrión anuncia `miremoto/2` y `miremoto/1`. El visor ofrece los dos y se usa el más nuevo que tengan en común. Las versiones 10 y 11 solo conocen `miremoto/1` y exigen que el saludo traiga justo su número.
+- **Visor nuevo, anfitrión viejo:** por `miremoto/1` el visor saluda como 11. Si le contestan `Rechazo(VersionDistinta)`, cuelga, llama otra vez y saluda como 10. Si tampoco vale, el otro es demasiado viejo. Ese rechazo llega antes de la clave y no cuenta como fallo.
+- **Visor viejo, anfitrión nuevo:** el anfitrión acepta 10 y 11 por `miremoto/1`, y de la 12 en adelante por `miremoto/2`.
+- **Desde la 12 el protocolo solo crece por el final:** no se quitan, no se mueven y no se cambian mensajes, opciones ni campos. Nadie manda un mensaje que la versión del otro no conozca.
+- `Version { protocolo: u8, app: texto }` del anfitrión, lo primero de la sesión, solo si el visor es 12 o más. Con las viejas, el visor sabe la versión por el número que aceptaron.
+- **Con la 10** cambian dos listas. `Hacer` era `AdministradorTareas, Bloquear, TecladoPantalla, Consola, Escritorio`, y `Falla` tenía `SinAviso` en segundo lugar. Quien es más nuevo traduce al enviar y al recibir. El motivo de un archivo suelto dentro de una copia no se traduce: con la 0.6 puede salir otro.
+- **La clave, el permiso y el registro no cambian** con la versión. Ninguna versión vieja se salta un paso.
+
+**Actualizar al otro.** Si el anfitrión es más viejo, la barra del visor muestra «Actualizar». Al pulsarlo, copia su propio `MiRemoto.exe` a la carpeta Descargas del anfitrión como cualquier archivo (7.4): con el permiso del dueño y anotado. No se abre solo: alguien lo abre allí y Windows pide el permiso de administrador. Si el más viejo es el visor, el botón abre en el navegador la página de descargas. **Nunca** se acepta un programa que venga del equipo controlado.
 
 ## 5. Contraseña (SRP-6a)
 La clave nunca viaja. Grupo de 2048 bits de RFC 5054 y SHA-256, con la librería `srp`. La entrada de SRP no es la clave sino `Argon2id(clave, sal)` (19 MiB, 2 vueltas), para que un verificador robado cueste más de adivinar.
@@ -224,7 +244,7 @@ Cada pedido abre un canal bidireccional propio, así que puede haber varios a la
 - `Leer { id, cual, desde }` → `Bien` y los bytes de ese archivo hasta el final. `cual` es el lugar en la lista: no se puede pedir una ruta.
 - No viaja lo que el programa de origen marcó como secreto para el historial de Windows (gestores de contraseñas).
 
-`Falla`: Desactivado, SinRegistro, SinPermiso, NoExiste, EnUso, SinEspacio, NombreInvalido, Enlace, Cambio (cambió mientras se copiaba), Otro.
+`Falla`: Desactivado, SinRegistro, SinPermiso, NoExiste, EnUso, SinEspacio, NombreInvalido, Enlace, Cambio (cambió mientras se copiaba), Otro, OtroDeAntes (no se usa: guarda un lugar para entenderse con la 10).
 
 ### 7.5 Ficha del equipo
 Sesión con `para: Ficha`: datos del equipo sin ver la pantalla.
@@ -297,6 +317,7 @@ El inicio se escribe **antes** de enviar la primera imagen; si no se puede escri
 | Fecha | Cambio |
 | --- | --- |
 | 2026-12-26 | Esqueleto inicial |
+| 2026-12-27 | Versión 12: ALPN `miremoto/2`, `Version`, y se entiende con la 10 y la 11 |
 | 2026-12-27 | Versión 11: ficha del equipo, terminal, Ctrl + Alt + Supr, aviso de pantalla protegida, y archivos y portapapeles también sin aviso |
 | 2026-12-27 | Versión 10: archivos, portapapeles y sesiones solo para archivos |
 | 2026-12-27 | Versión 9: `Tapado` lleva el nombre del programa |

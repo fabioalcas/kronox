@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Seguir, Tema } from "tema.slint";
-import { IconoCarpeta } from "iconos.slint";
+import { IconoCarpeta, IconoMonitor, Trazo } from "iconos.slint";
 
 // Aro que se ve al llegar con la tecla Tab.
 component AroFoco inherits Rectangle {
@@ -12,15 +12,19 @@ component AroFoco inherits Rectangle {
 // Base de todo lo que se puede pulsar con ratón, Enter o espacio.
 export component Pulsable inherits Rectangle {
     in property <string> etiqueta;
-    out property <bool> encima: toque.has-hover;
+    // Apagado: se ve, pero no hace nada.
+    in property <bool> activo: true;
+    out property <bool> encima: toque.has-hover && activo;
     callback clicked;
     forward-focus: foco;
     border-radius: Tema.radio;
     accessible-role: button;
     accessible-label: etiqueta;
-    accessible-action-default => { root.clicked(); }
+    accessible-enabled: activo;
+    accessible-action-default => { if (root.activo) { root.clicked(); } }
 
     foco := FocusScope {
+        enabled: root.activo;
         focus-on-click: false;
         changed has-focus => {
             if (self.has-focus) {
@@ -36,7 +40,8 @@ export component Pulsable inherits Rectangle {
         }
     }
     toque := TouchArea {
-        mouse-cursor: pointer;
+        enabled: root.activo;
+        mouse-cursor: root.activo ? pointer : default;
         clicked => { root.clicked(); }
     }
     @children
@@ -51,19 +56,32 @@ export component Pulsable inherits Rectangle {
 export component Boton inherits Pulsable {
     in property <string> text;
     in property <bool> principal;
+    // Corta, quita o borra algo.
+    in property <bool> peligro;
+    // Icono delante del texto, de `Dibujo`.
+    in property <string> dibujo;
+    property <color> tinta: !self.activo ? Tema.apagado : principal ? Tema.sobre-acento : peligro ? Tema.peligro : Tema.texto;
     etiqueta: text;
     height: 40px;
-    min-width: max(96px, letrero.preferred-width + 32px);
+    min-width: max(96px, letrero.preferred-width + (dibujo != "" ? 56px : 32px));
     horizontal-stretch: 0;
-    background: principal ? (self.encima ? Tema.acento-encima : Tema.acento) : (self.encima ? Tema.encima : Tema.tarjeta);
-    border-width: principal ? 0px : 1px;
-    border-color: Tema.borde-campo;
+    background: !self.activo ? transparent : principal ? (self.encima ? Tema.acento-encima : Tema.acento) : peligro ? (self.encima ? Tema.peligro-encima : Tema.peligro-fondo) : (self.encima ? Tema.encima : Tema.tarjeta);
+    border-width: self.activo && (principal || peligro) ? 0px : 1px;
+    border-color: self.activo ? Tema.borde-campo : Tema.borde;
 
     letrero := Text {
+        x: (root.width - self.width) / 2 + (root.dibujo != "" ? 12px : 0px);
         text: root.text;
-        color: root.principal ? Tema.sobre-acento : Tema.texto;
+        color: root.tinta;
         font-size: 14px;
         font-weight: 600;
+    }
+    if root.dibujo != "": Trazo {
+        x: letrero.x - 24px;
+        width: 16px;
+        height: 16px;
+        commands: root.dibujo;
+        stroke: root.tinta;
     }
 }
 
@@ -166,9 +184,19 @@ export component TarjetaEquipo inherits Pulsable {
     border-width: 1px;
     border-color: Tema.borde;
 
+    Rectangle {
+        x: 16px;
+        y: 16px;
+        width: 40px;
+        height: 40px;
+        border-radius: 8px;
+        background: Tema.encima;
+        IconoMonitor { stroke: root.equipo.en-linea ? Tema.en-linea : Tema.texto-suave; }
+    }
     VerticalLayout {
         padding: 16px;
-        spacing: 8px;
+        padding-left: 72px;
+        spacing: 4px;
         HorizontalLayout {
             padding-right: root.editable ? 72px : 0px;
             Text {

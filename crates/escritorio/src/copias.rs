@@ -32,6 +32,8 @@ const ALLA: usize = 1;
 #[derive(Clone)]
 struct Enlace {
     conexion: Connection,
+    /// Del protocolo del otro equipo.
+    version: u8,
     destino: String,
 }
 
@@ -163,12 +165,12 @@ fn tiempo(segundos: f64) -> String {
     }
 }
 
-async fn preguntar(conexion: &Connection, ruta: String) -> io::Result<Result<Vec<Entrada>, Falla>> {
+async fn preguntar(enlace: &Enlace, ruta: String) -> io::Result<Result<Vec<Entrada>, Falla>> {
     let cortada = |_| io::Error::from(io::ErrorKind::NotConnected);
-    let (mut salida, mut llega) = red::pedir(conexion).await.map_err(cortada)?;
+    let (mut salida, mut llega) = red::pedir(&enlace.conexion).await.map_err(cortada)?;
     mandar(&mut salida, &Pedido::Listar { ruta }).await?;
     let _ = salida.finish();
-    if let Err(falla) = contestacion(&mut llega).await? {
+    if let Err(falla) = contestacion(&mut llega, enlace.version).await? {
         return Ok(Err(falla));
     }
     let mut todas = vec![];
@@ -183,19 +185,19 @@ async fn preguntar(conexion: &Connection, ruta: String) -> io::Result<Result<Vec
 
 /// Hace una copia entera. `Ok(Err)` es que el otro equipo no quiso.
 async fn copiar(
-    conexion: &Connection,
+    enlace: &Enlace,
     encargo: Encargo,
     marcador: &Marcador,
     cancelar: &Notify,
 ) -> io::Result<Result<(), Falla>> {
     let cortada = |_| io::Error::from(io::ErrorKind::NotConnected);
-    let (mut salida, mut llega) = red::pedir(conexion).await.map_err(cortada)?;
+    let (mut salida, mut llega) = red::pedir(&enlace.conexion).await.map_err(cortada)?;
     let carpeta = encargo.carpeta;
     let copia = async {
         if encargo.sube {
             let conservar = encargo.conservar;
             mandar(&mut salida, &Pedido::Enviar { carpeta, conservar }).await?;
-            if let Err(falla) = contestacion(&mut llega).await? {
+            if let Err(falla) = contestacion(&mut llega, enlace.version).await? {
                 return Ok(Err(falla));
             }
             let rutas = encargo.rutas.into_iter().map(PathBuf::from).collect();
@@ -203,7 +205,7 @@ async fn copiar(
         } else {
             let rutas = encargo.rutas;
             mandar(&mut salida, &Pedido::Traer { rutas }).await?;
-            if let Err(falla) = contestacion(&mut llega).await? {
+            if let Err(falla) = contestacion(&mut llega, enlace.version).await? {
                 return Ok(Err(falla));
             }
             let carpeta = PathBuf::from(carpeta);
@@ -281,6 +283,10 @@ impl Panel {
             .on_close_requested(move || yo.pedir_cierre());
     }
 
+    pub fn lanzar(&self, tarea: impl Future<Output = ()> + Send + 'static) {
+        self.motor.spawn(tarea);
+    }
+
     fn con_ventana(&self, que: impl FnOnce(&VentanaArchivos) + Send + 'static) {
         let _ = self.ventana.upgrade_in_event_loop(move |v| que(&v));
     }
@@ -289,6 +295,7 @@ impl Panel {
     pub fn conectar(
         self: &Arc<Self>,
         conexion: &Connection,
+        version: u8,
         destino: &str,
         nombre: &str,
         solo: bool,
@@ -299,6 +306,7 @@ impl Panel {
                 && dentro.copias.iter().any(|c| c.encargo.destino == destino);
             dentro.enlace = Some(Enlace {
                 conexion: conexion.clone(),
+                version,
                 destino: destino.to_owned(),
             });
             (dentro.avisado, dentro.solo) = (false, solo);
@@ -459,7 +467,7 @@ impl Panel {
                 hallado.map_err(|_| "No se pudo abrir la carpeta.".to_owned())
             } else {
                 let Some(enlace) = enlace else { return };
-                match timeout(PLAZO, preguntar(&enlace.conexion, pedida)).await {
+                match timeout(PLAZO, preguntar(&enlace, pedida)).await {
                     Ok(Ok(hallado)) => Ok(hallado),
                     _ => Err("El otro equipo no contestó.".to_owned()),
                 }
@@ -684,16 +692,16 @@ impl Panel {
                         copia.encargo.clone(),
                         copia.marcador.clone(),
                         copia.cancelar.clone(),
-                        enlace.conexion.clone(),
+                        enlace.clone(),
                     ));
                 }
             }
         }
-        for (id, encargo, marcador, cancelar, conexion) in nuevas {
+        for (id, encargo, marcador, cancelar, enlace) in nuevas {
             let yo = self.clone();
             self.motor.spawn(async move {
                 let sube = encargo.sube;
-                let fin = copiar(&conexion, encargo, &marcador, &cancelar).await;
+                let fin = copiar(&enlace, encargo, &marcador, &cancelar).await;
                 let estado = match fin {
                     Ok(Ok(())) => Estado::Hecha,
                     Ok(Err(falla)) => Estado::Negada(falla),
@@ -701,7 +709,7 @@ impl Panel {
                     // El canal falla un instante antes de saberse que la
                     // conexión se perdió.
                     Err(_) => {
-                        let corte = timeout(Duration::from_secs(2), conexion.closed()).await;
+                        let corte = timeout(Duration::from_secs(2), enlace.conexion.closed()).await;
                         if corte.is_ok() {
                             Estado::Cortada
                         } else {
@@ -714,6 +722,71 @@ impl Panel {
             });
         }
         self.pintar();
+    }
+
+    /// Copia este programa a las Descargas del otro equipo, para que allí se
+    /// actualice. Vale lo mismo que para cualquier archivo: el permiso de su
+    /// dueño y el registro. Devuelve qué decirle a la persona.
+    pub async fn llevar_programa(&self, contar: impl Fn(String)) -> String {
+        let Some(enlace) = abrir(&self.dentro).enlace.clone() else {
+            return "No hay ninguna sesión en marcha.".into();
+        };
+        let armado = tokio::task::spawn_blocking(crate::instalar::completo).await;
+        let Ok(Ok(programa)) = armado else {
+            return "A esta copia le falta el instalador. Baja MiRemoto.exe y pásalo con Archivos."
+                .into();
+        };
+        let no_quiso = |falla: Falla| format!("No se pudo copiar la actualización: {falla}.");
+        let lugares = match timeout(PLAZO, preguntar(&enlace, String::new())).await {
+            Ok(Ok(Ok(lugares))) => lugares,
+            Ok(Ok(Err(falla))) => return no_quiso(falla),
+            _ => return "El otro equipo no responde. Prueba otra vez.".into(),
+        };
+        let sitio = |nombre| lugares.iter().find(|l| l.nombre == nombre);
+        let Some(lugar) = sitio("Descargas").or_else(|| sitio("Escritorio")) else {
+            return "No se encontró la carpeta Descargas en ese equipo.".into();
+        };
+        let nombre = nombre(&programa.to_string_lossy()).to_owned();
+        let encargo = Encargo {
+            destino: enlace.destino.clone(),
+            sube: true,
+            rutas: vec![programa.to_string_lossy().into_owned()],
+            carpeta: lugar.ruta.clone(),
+            conservar: false,
+        };
+        let (marcador, cancelar) = (Marcador::default(), Notify::new());
+        let copia = copiar(&enlace, encargo, &marcador, &cancelar);
+        let seguir = async {
+            loop {
+                let (van, total) = (
+                    marcador.llevados.load(Relaxed),
+                    marcador.bytes.load(Relaxed).max(1),
+                );
+                contar(format!(
+                    "Enviando la actualización… {} %",
+                    (van * 100 / total).min(100)
+                ));
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        };
+        let fin = tokio::select! {
+            fin = copia => fin,
+            () = seguir => return String::new(),
+        };
+        match fin {
+            Ok(Ok(())) if marcador.fallidos.load(Relaxed) == 0 => {
+                format!(
+                    "Listo. Allí abre {}, elige {nombre} y pulsa Actualizar.",
+                    lugar.nombre
+                )
+            }
+            Ok(Err(falla)) => no_quiso(falla),
+            Ok(Ok(())) => match marcador.fallas().first() {
+                Some((_, falla)) => no_quiso(*falla),
+                None => no_quiso(Falla::Otro),
+            },
+            Err(_) => "Se cortó el envío. Prueba otra vez.".into(),
+        }
     }
 
     fn acabar(self: &Arc<Self>, id: i32, estado: Estado) {

@@ -39,6 +39,39 @@ component Servidor inherits VerticalLayout {
     }
 }
 
+// Cómo está algo, de un vistazo.
+component Estado inherits Rectangle {
+    in property <string> letrero;
+    in property <bool> encendido;
+    height: 24px;
+    border-radius: 12px;
+    background: Tema.encima;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: root.encendido ? Tema.en-linea : transparent;
+                border-width: root.encendido ? 0px : 1px;
+                border-color: Tema.texto-suave;
+            }
+        }
+        Text {
+            vertical-alignment: center;
+            text: root.letrero;
+            color: root.encendido ? Tema.en-linea : Tema.texto-suave;
+            font-size: 12px;
+            font-weight: 600;
+            accessible-role: text;
+        }
+    }
+}
+
 export component PantallaAjustes inherits FocusScope {
     in property <string> clave;
     in property <bool> hay-permanente;
@@ -50,6 +83,10 @@ export component PantallaAjustes inherits FocusScope {
     callback guardar-rele(string) -> string;
     callback guardar-directorio(string) -> string;
     in property <string> mensaje-admin;
+    // Estado de verdad del acceso desatendido, leído de Windows.
+    in property <bool> desatendido;
+    // Windows está preguntando: los dos botones esperan.
+    in property <bool> cambiando;
     callback acerca-de();
     callback volver();
     callback regenerar();
@@ -129,20 +166,23 @@ export component PantallaAjustes inherits FocusScope {
                         padding: 16px;
                         spacing: 16px;
                         Parrafo {
-                            text: root.hay-permanente ? "Hay una contraseña guardada. Escribe otra para cambiarla." : "Opcional. Sirve siempre, aunque cambie la temporal. Que sea larga.";
+                            text: root.hay-permanente ? "Hay una contraseña guardada. Los puntos solo indican que existe. Escribe otra para cambiarla." : "Opcional. Sirve siempre, aunque cambie la temporal. Que sea larga.";
                         }
                         HorizontalLayout {
                             spacing: 16px;
                             nueva := Campo {
-                                placeholder: "Contraseña nueva";
-                                etiqueta: "Contraseña permanente nueva";
+                                // Siempre los mismos puntos: no dicen ni el largo.
+                                placeholder: root.hay-permanente ? "••••••••••••" : "Contraseña nueva";
+                                etiqueta: root.hay-permanente ? "Contraseña permanente nueva. Ya hay una guardada" : "Contraseña permanente nueva";
                                 secreto: true;
-                                accepted => { guardar.clicked(); }
+                                accepted => { if (guardar.activo) { guardar.clicked(); } }
                                 edited => { root.mensaje-clave = ""; }
                             }
                             guardar := Boton {
                                 height: 48px;
-                                text: "Guardar";
+                                text: root.hay-permanente ? "Cambiar" : "Guardar";
+                                activo: nueva.text != "";
+                                principal: self.activo;
                                 clicked => {
                                     root.mensaje-clave = root.guardar-permanente(nueva.text);
                                     if (root.mensaje-clave != "" && !root.mensaje-clave.starts-with("Muy corta")) {
@@ -153,6 +193,8 @@ export component PantallaAjustes inherits FocusScope {
                             if root.hay-permanente: Boton {
                                 height: 48px;
                                 text: "Quitar";
+                                etiqueta: "Quitar la contraseña permanente";
+                                peligro: true;
                                 clicked => { root.mensaje-clave = root.quitar-permanente(); }
                             }
                         }
@@ -262,7 +304,15 @@ export component PantallaAjustes inherits FocusScope {
             }
             VerticalLayout {
                 spacing: 8px;
-                Titulo { text: "Acceso desatendido"; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    Titulo { text: "Acceso desatendido"; }
+                    Estado {
+                        encendido: root.desatendido;
+                        letrero: root.desatendido ? "Activado" : "Desactivado";
+                    }
+                }
                 Tarjeta {
                     VerticalLayout {
                         padding: 16px;
@@ -273,12 +323,16 @@ export component PantallaAjustes inherits FocusScope {
                             spacing: 16px;
                             Boton {
                                 text: "Activar";
-                                etiqueta: "Activar acceso desatendido";
+                                etiqueta: root.desatendido ? "Activar acceso desatendido: ya está activado" : "Activar acceso desatendido";
+                                activo: !root.desatendido && !root.cambiando;
+                                principal: self.activo;
                                 clicked => { root.administrar("activar"); }
                             }
                             Boton {
                                 text: "Desactivar";
-                                etiqueta: "Desactivar acceso desatendido";
+                                etiqueta: root.desatendido ? "Desactivar acceso desatendido" : "Desactivar acceso desatendido: ya está desactivado";
+                                activo: root.desatendido && !root.cambiando;
+                                peligro: true;
                                 clicked => { root.administrar("desactivar"); }
                             }
                         }

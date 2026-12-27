@@ -7,13 +7,14 @@ use crate::{
 };
 use iroh::{
     EndpointAddr, EndpointId, TransportAddr,
-    endpoint::{Connection, RecvStream, SendStream, VarInt},
+    endpoint::{ConnectOptions, Connection, RecvStream, SendStream, VarInt},
 };
 use nucleo::{
     NumeroEquipo,
     acceso::Aspirante,
     mensajes::{
-        ALPN, CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, PUERTO, Para, VERSION_PROTOCOLO,
+        ALPN, ALPN_VIEJO, CualClave, MAXIMO_NEGOCIACION, Motivo, Negociacion, PUERTO, Para,
+        VERSION_ABIERTA, VERSION_MINIMA, VERSION_PROTOCOLO,
     },
 };
 use std::{net::IpAddr, time::Duration};
@@ -42,6 +43,8 @@ pub struct SesionVisor {
     /// Clave con la que se entró, si hubo.
     pub cual: Option<CualClave>,
     pub conexion: Connection,
+    /// Versión del protocolo que entiende el otro equipo, o la 12 si es más nueva.
+    pub version: u8,
     pub control: SendStream,
     pub control_llega: RecvStream,
     pub ancho: u16,
@@ -58,7 +61,7 @@ impl Red {
         conocida: Option<EndpointId>,
         credencial: Credencial<'_>,
         quien: &Quien,
-        esperando: impl FnOnce(),
+        esperando: impl Fn(),
     ) -> Result<SesionVisor, ErrorRed> {
         let direccion = match destino {
             Destino::Numero(numero) => self.localizar(*numero, conocida).await?,
@@ -134,7 +137,7 @@ impl Red {
         puerto: u16,
         credencial: Credencial<'_>,
         quien: &Quien,
-        esperando: impl FnOnce(),
+        esperando: impl Fn(),
     ) -> Result<SesionVisor, ErrorRed> {
         let direccion = self.preguntar(equipo, puerto).await?;
         self.abrir(direccion, credencial, quien, esperando).await
@@ -172,40 +175,68 @@ impl Red {
         direccion: EndpointAddr,
         credencial: Credencial<'_>,
         quien: &Quien,
-        esperando: impl FnOnce(),
+        esperando: impl Fn(),
     ) -> Result<SesionVisor, ErrorRed> {
         if direccion.id == self.punto.id() {
             return Err(ErrorRed::NoEncontrado);
         }
-        let conexion = timeout(PLAZO, self.punto.connect(direccion, ALPN))
-            .await
-            .map_err(|_| ErrorRed::NoResponde)?
-            .map_err(|_| ErrorRed::NoResponde)?;
-        let resultado = negociar(&conexion, credencial, quien, esperando).await;
-        if resultado.is_err() {
+        // Un anfitrión viejo solo acepta su propio número, y no dice cuál es:
+        // se prueban del más nuevo al más viejo.
+        let mut version = VERSION_PROTOCOLO;
+        loop {
+            let conexion = self.llamar(direccion.clone()).await?;
+            if conexion.alpn() != ALPN {
+                version = version.min(VERSION_ABIERTA - 1);
+            }
+            let resultado = if version == 10 && matches!(quien.para, Para::Ficha | Para::Terminal) {
+                Err(ErrorRed::NoLoTrae)
+            } else {
+                negociar(&conexion, version, &credencial, quien, &esperando).await
+            };
+            let error = match resultado {
+                Ok(sesion) => return Ok(sesion),
+                Err(error) => error,
+            };
             conexion.close(VarInt::from_u32(Motivo::Normal.codigo()), b"");
+            let otra = matches!(error, ErrorRed::Rechazo(Motivo::VersionDistinta))
+                && conexion.alpn() != ALPN
+                && version > VERSION_MINIMA;
+            if !otra {
+                return Err(error);
+            }
+            version -= 1;
         }
-        resultado
+    }
+
+    async fn llamar(&self, direccion: EndpointAddr) -> Result<Connection, ErrorRed> {
+        let opciones = ConnectOptions::new().with_additional_alpns(vec![ALPN_VIEJO.to_vec()]);
+        let llamada = async {
+            let llamando = self.punto.connect_with_opts(direccion, ALPN, opciones);
+            llamando.await.ok()?.await.ok()
+        };
+        let conexion = timeout(PLAZO, llamada).await;
+        conexion.ok().flatten().ok_or(ErrorRed::NoResponde)
     }
 }
 
 async fn negociar(
     conexion: &Connection,
-    credencial: Credencial<'_>,
+    version: u8,
+    credencial: &Credencial<'_>,
     quien: &Quien,
-    esperando: impl FnOnce(),
+    esperando: &impl Fn(),
 ) -> Result<SesionVisor, ErrorRed> {
     let (mut control, mut llega) = conexion.open_bi().await.map_err(|_| ErrorRed::Cortada)?;
     let _ = control.set_priority(10);
     let cual = match credencial {
         Credencial::Clave(clave) => {
-            Some(probar_clave(conexion, &mut control, &mut llega, clave, quien).await?)
+            Some(probar_clave(conexion, version, &mut control, &mut llega, clave, quien).await?)
         }
         Credencial::Permiso => {
             enviar(
                 &mut control,
                 &Negociacion::PedirPermiso {
-                    version: VERSION_PROTOCOLO,
+                    version,
                     nombre_equipo: corto(&quien.equipo),
                     usuario: corto(&quien.usuario),
                     para: quien.para,
@@ -224,6 +255,7 @@ async fn negociar(
         Negociacion::Aceptado { ancho, alto } => Ok(SesionVisor {
             cual,
             conexion: conexion.clone(),
+            version,
             control,
             control_llega: llega,
             ancho,
@@ -239,6 +271,7 @@ fn corto(texto: &str) -> String {
 
 async fn probar_clave(
     conexion: &Connection,
+    version: u8,
     control: &mut SendStream,
     llega: &mut RecvStream,
     clave: &str,
@@ -249,7 +282,7 @@ async fn probar_clave(
     enviar(
         control,
         &Negociacion::Saludo {
-            version: VERSION_PROTOCOLO,
+            version,
             nombre_equipo: corto(&quien.equipo),
             usuario: corto(&quien.usuario),
             a_pub: aspirante.a_pub(),
@@ -302,4 +335,153 @@ fn puerto_destino() -> u16 {
         return puerto;
     }
     PUERTO
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AjustesRed, Rele};
+    use iroh::{Endpoint, endpoint::presets};
+    use std::sync::{Arc, Mutex};
+
+    /// Un anfitrión de antes: solo conoce el camino viejo y su propio número.
+    async fn anfitrion_viejo(suya: u8) -> (Endpoint, Arc<Mutex<Vec<u8>>>) {
+        let punto = Endpoint::builder(presets::Minimal)
+            .alpns(vec![ALPN_VIEJO.to_vec()])
+            .bind()
+            .await
+            .unwrap();
+        let vistas: Arc<Mutex<Vec<u8>>> = Arc::default();
+        let (copia, anotar) = (punto.clone(), vistas.clone());
+        tokio::spawn(async move {
+            while let Some(llamada) = copia.accept().await {
+                let conexion = llamada.await.unwrap();
+                let (mut control, mut llega) = conexion.accept_bi().await.unwrap();
+                let saludo = recibir(&mut llega, MAXIMO_NEGOCIACION).await.unwrap();
+                let Negociacion::PedirPermiso { version, .. } = saludo else {
+                    panic!("no saludó");
+                };
+                anotar.lock().unwrap().push(version);
+                // «Ocupado» quiere decir aquí que sí entendió el saludo.
+                let motivo = if version == suya {
+                    Motivo::Ocupado
+                } else {
+                    Motivo::VersionDistinta
+                };
+                let _ = enviar(
+                    &mut control,
+                    &Negociacion::Rechazo(motivo),
+                    MAXIMO_NEGOCIACION,
+                )
+                .await;
+                conexion.closed().await;
+            }
+        });
+        (punto, vistas)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn prueba_las_versiones_viejas_de_una_en_una() {
+        let ajustes = AjustesRed {
+            llave: [77; 32],
+            numero: 200_000_077.try_into().unwrap(),
+            red_local: Some(0),
+            rele: Rele::Ninguno,
+            nombre: "Prueba".into(),
+        };
+        let red = Red::iniciar(ajustes).await.unwrap();
+        let llamar = async |suya, para| {
+            let (punto, vistas) = anfitrion_viejo(suya).await;
+            let mut lugar = punto.bound_sockets()[0];
+            lugar.set_ip([127, 0, 0, 1].into());
+            let direccion = EndpointAddr::from_parts(punto.id(), [TransportAddr::Ip(lugar)]);
+            let quien = Quien {
+                equipo: "Nuevo".into(),
+                usuario: "alguien".into(),
+                para,
+            };
+            let fin = red
+                .abrir(direccion, Credencial::Permiso, &quien, || {})
+                .await;
+            let vistas = vistas.lock().unwrap().clone();
+            (fin.err().unwrap(), vistas)
+        };
+        let entendio = ErrorRed::Rechazo(Motivo::Ocupado);
+        assert_eq!(
+            llamar(11, Para::Pantalla).await,
+            (entendio.clone(), vec![11])
+        );
+        assert_eq!(llamar(10, Para::Pantalla).await, (entendio, vec![11, 10]));
+        // La 0.6 no conoce la ficha: ni se le pregunta.
+        assert_eq!(
+            llamar(10, Para::Ficha).await,
+            (ErrorRed::NoLoTrae, vec![11])
+        );
+        assert_eq!(
+            llamar(9, Para::Pantalla).await,
+            (ErrorRed::Rechazo(Motivo::VersionDistinta), vec![11, 10])
+        );
+    }
+
+    /// Un visor de antes llama a un anfitrión de ahora.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn atiende_a_los_visores_viejos() {
+        use crate::{Decision, Entrada, Portero, SesionAnfitrion, Suceso, Visitante};
+        use nucleo::acceso::Verificador;
+
+        struct Rechaza;
+        impl Portero for Rechaza {
+            fn verificadores(&self, _: &Visitante) -> [Verificador; 3] {
+                [(); 3].map(|()| Verificador::imposible().unwrap())
+            }
+            fn cambiar_clave(&self) {}
+            fn registrar(&self, _: &Visitante, _: Suceso) {}
+            async fn decidir(&self, _: &Visitante, _: Entrada) -> Decision {
+                Decision::Rechazar(Motivo::Rechazada)
+            }
+            async fn sesion(&self, _: SesionAnfitrion) -> Motivo {
+                Motivo::Normal
+            }
+        }
+        let ajustes = AjustesRed {
+            llave: [78; 32],
+            numero: 200_000_078.try_into().unwrap(),
+            red_local: Some(0),
+            rele: Rele::Ninguno,
+            nombre: "Prueba".into(),
+        };
+        let red = Arc::new(Red::iniciar(ajustes).await.unwrap());
+        let copia = red.clone();
+        tokio::spawn(async move { copia.atender(Arc::new(Rechaza)).await });
+        let visor = Endpoint::bind(presets::Minimal).await.unwrap();
+        let lugar = std::net::SocketAddr::from(([127, 0, 0, 1], red.puerto()));
+        let saludar = async |alpn: &[u8], version| {
+            let direccion = EndpointAddr::from_parts(red.punto.id(), [TransportAddr::Ip(lugar)]);
+            let conexion = visor.connect(direccion, alpn).await.unwrap();
+            let (mut control, mut llega) = conexion.open_bi().await.unwrap();
+            let saludo = Negociacion::PedirPermiso {
+                version,
+                nombre_equipo: "Viejo".into(),
+                usuario: "alguien".into(),
+                para: Para::Pantalla,
+            };
+            enviar(&mut control, &saludo, MAXIMO_NEGOCIACION)
+                .await
+                .unwrap();
+            let respuesta: Negociacion = recibir(&mut llega, MAXIMO_NEGOCIACION).await.unwrap();
+            conexion.close(0u32.into(), b"");
+            // El turno se suelta cuando el anfitrión nota el cierre.
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            respuesta
+        };
+        let distinta = Negociacion::Rechazo(Motivo::VersionDistinta);
+        assert_eq!(saludar(ALPN_VIEJO, 11).await, Negociacion::Esperando);
+        assert_eq!(saludar(ALPN_VIEJO, 10).await, Negociacion::Esperando);
+        assert_eq!(saludar(ALPN, 12).await, Negociacion::Esperando);
+        // Una futura, que solo añade cosas.
+        assert_eq!(saludar(ALPN, 40).await, Negociacion::Esperando);
+        assert_eq!(saludar(ALPN_VIEJO, 9).await, distinta);
+        assert_eq!(saludar(ALPN_VIEJO, 12).await, distinta);
+        assert_eq!(saludar(ALPN, 11).await, distinta);
+    }
 }

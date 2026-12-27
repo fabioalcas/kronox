@@ -56,8 +56,8 @@ mod ventana {
 }
 use ventana::{
     AvisoEntrada, BarraControl, BarraSesion, Dato, Equipo, EquipoEmparejado, GrupoEquipos,
-    VentanaAdmin, VentanaArchivos, VentanaClave, VentanaEquipo, VentanaFicha, VentanaPrincipal,
-    VentanaTeclado, VentanaTerminal,
+    VentanaActualizar, VentanaAdmin, VentanaArchivos, VentanaClave, VentanaEquipo, VentanaFicha,
+    VentanaPrincipal, VentanaTeclado, VentanaTerminal,
 };
 
 static SOPORTE: OnceLock<bool> = OnceLock::new();
@@ -397,7 +397,19 @@ fn mostrar_fallo(texto: &str) -> Result<(), slint::PlatformError> {
 }
 
 fn abrir_app() -> Result<(), Fallo> {
+    // La dibuja el procesador: con la tarjeta gráfica tarda el triple en abrir
+    // y ocupa diez veces más memoria, y aquí solo hay textos y botones.
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name("software".into())
+        .select()?;
+    equipo::tema::menus();
     let al_inicio = std::env::args().any(|a| a == "--inicio");
+    if es_soporte()
+        && let Some((programa, puesta)) = administrador::puesta()
+    {
+        return ofrecer_actualizar(&programa, &puesta);
+    }
     let _unica = match datos::unica() {
         Ok(unica) => unica,
         // Ya está abierta, quizá solo junto al reloj: se muestra esa.
@@ -406,6 +418,8 @@ fn abrir_app() -> Result<(), Fallo> {
         }
         Err(error) => return Err(error),
     };
+    // Las cuentas de las claves tardan: se hacen mientras se arma la ventana.
+    let cuentas = std::thread::spawn(preparar);
     let ventana = VentanaPrincipal::new()?;
     let aviso = AvisoEntrada::new()?;
     let barra = BarraSesion::new()?;
@@ -417,16 +431,11 @@ fn abrir_app() -> Result<(), Fallo> {
     let consola = VentanaTerminal::new()?;
     let datos_equipo = VentanaFicha::new()?;
     let teclado = VentanaTeclado::new()?;
-    let mut datos = Datos::cargar()?;
-    if es_soporte() {
-        // Aquí solo vale la temporal, y por tanto nunca se entra sin aviso.
-        datos.permanente = Verificador::imposible()?;
-        datos.hay_permanente = false;
-        datos.emparejados.clear();
-    }
-    let temporal = Temporal::cargar(&mut datos)?;
+    let (datos, temporal, nadie) = cuentas
+        .join()
+        .map_err(|_| "No se pudieron preparar las claves.")??;
     let compartido = Arc::new(Compartido {
-        nadie: Verificador::imposible()?,
+        nadie,
         datos: datos.into(),
         temporal: temporal.into(),
         vecinos: Mutex::default(),
@@ -478,6 +487,16 @@ fn abrir_app() -> Result<(), Fallo> {
     let desconectar = recepcion.desconectar.clone();
     // `notify_waiters` no deja avisos guardados para la próxima sesión.
     barra.on_desconectar(move || desconectar.notify_waiters());
+    let b = barra.as_weak();
+    barra.on_acomodar(move || {
+        // Fuera de la función que cambió el tamaño, que aún está a medias.
+        let b = b.clone();
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            if let Some(barra) = b.upgrade() {
+                centrar_arriba(&barra);
+            }
+        });
+    });
 
     let icono = poner_icono(&compartido, &botonera, &panel, &terminal);
     motor.spawn(vivir(compartido, recepcion, red.clone()));
@@ -502,6 +521,52 @@ fn abrir_app() -> Result<(), Fallo> {
             let _ = tokio::time::timeout(std::time::Duration::from_secs(2), red.cerrar()).await;
         });
     }
+    Ok(())
+}
+
+/// Datos guardados, clave temporal y el verificador que nadie puede pasar.
+fn preparar() -> Result<(Datos, Temporal, Verificador), Fallo> {
+    let nadie = std::thread::spawn(Verificador::imposible);
+    let mut datos = Datos::cargar()?;
+    if es_soporte() {
+        // Aquí solo vale la temporal, y por tanto nunca se entra sin aviso.
+        datos.permanente = Verificador::imposible()?;
+        datos.hay_permanente = false;
+        datos.emparejados.clear();
+    }
+    let temporal = Temporal::cargar(&mut datos)?;
+    let nadie = nadie
+        .join()
+        .map_err(|_| "No se pudieron preparar las claves.")??;
+    Ok((datos, temporal, nadie))
+}
+
+/// Se abrió el programa recién bajado donde ya hay uno instalado.
+fn ofrecer_actualizar(programa: &std::path::Path, puesta: &str) -> Result<(), Fallo> {
+    let ventana = VentanaActualizar::new()?;
+    ventana.set_puesta(puesta.into());
+    ventana.set_nueva(nucleo::VERSION.into());
+    ventana.set_mejora(nucleo::comparar(puesta, nucleo::VERSION) == Some(std::cmp::Ordering::Less));
+    let v = ventana.as_weak();
+    ventana.on_actualizar(move || match instalar::actualizar() {
+        // El instalador sigue solo y al final abre la app.
+        Ok(()) => {
+            let _ = slint::quit_event_loop();
+        }
+        Err(_) => {
+            if let Some(v) = v.upgrade() {
+                v.set_mensaje("No se actualizó. Hace falta el permiso de administrador.".into());
+            }
+        }
+    });
+    let programa = programa.to_owned();
+    ventana.on_abrir(move || {
+        let _ = equipo::abrir(&programa);
+        let _ = slint::quit_event_loop();
+    });
+    ventana.show()?;
+    ventana.invoke_enfocar();
+    slint::run_event_loop()?;
     Ok(())
 }
 
@@ -777,6 +842,7 @@ fn mostrar_estado(ventana: &VentanaPrincipal, compartido: &Compartido) -> Result
     ventana.set_hay_permanente(datos.hay_permanente);
     ventana.set_preguntar_siempre(datos.preguntar_siempre);
     ventana.set_dejar_archivos(!datos.sin_archivos);
+    ventana.set_desatendido(administrador::desatendido_activo());
     ventana.set_rele(datos.rele.as_str().into());
     ventana.set_directorio(datos.directorio.as_str().into());
     Ok(())
@@ -890,6 +956,13 @@ fn unir_ajustes(ventana: &VentanaPrincipal, compartido: &Arc<Compartido>) {
         c.refrescar();
     });
 
+    let v = ventana.as_weak();
+    ventana.on_mirar_estado(move || {
+        if let Some(v) = v.upgrade() {
+            v.set_desatendido(administrador::desatendido_activo());
+            v.set_mensaje_admin(Default::default());
+        }
+    });
     let c = compartido.clone();
     ventana.on_administrar(move |que| {
         let tarea = match que.as_str() {
@@ -900,6 +973,7 @@ fn unir_ajustes(ventana: &VentanaPrincipal, compartido: &Arc<Compartido>) {
             _ => Tarea::DesactivarDesatendido,
         };
         responder_admin(&c, "Windows te pide permiso de administrador…");
+        let _ = c.ventana.upgrade_in_event_loop(|v| v.set_cambiando(true));
         let c = c.clone();
         std::thread::spawn(move || {
             let texto = if administrador::pedir(tarea).is_ok() {
@@ -908,6 +982,11 @@ fn unir_ajustes(ventana: &VentanaPrincipal, compartido: &Arc<Compartido>) {
                 "No se hizo ningún cambio. Hace falta un administrador."
             };
             responder_admin(&c, texto);
+            // Se lee de Windows, no se supone.
+            let _ = c.ventana.upgrade_in_event_loop(|v| {
+                v.set_cambiando(false);
+                v.set_desatendido(administrador::desatendido_activo());
+            });
         });
     });
 }
@@ -1297,11 +1376,17 @@ impl Conector {
         }
         let conexion = sesion.conexion.clone();
         let barra = self.barra.clone();
-        let compartir = Compartir::nuevo(conexion.clone(), Lado::Visor, move |texto| {
-            let _ = barra.upgrade_in_event_loop(move |b| b.set_aviso(texto.into()));
-        });
+        let compartir = Compartir::nuevo(
+            conexion.clone(),
+            sesion.version,
+            Lado::Visor,
+            move |texto| {
+                let _ = barra.upgrade_in_event_loop(move |b| b.set_aviso(texto.into()));
+            },
+        );
         let solo = para == Para::Archivos;
-        self.panel.conectar(&conexion, texto, &nombre, solo);
+        self.panel
+            .conectar(&conexion, sesion.version, texto, &nombre, solo);
         if solo {
             self.panel.mostrar();
             let copiar =
@@ -1637,7 +1722,39 @@ fn unir_barra(
             "plegar" => Boton::Plegar,
             "desconectar" => Boton::Desconectar,
             "archivos" => return p.mostrar(),
+            "actualizar" => {
+                if let Some(v) = v.upgrade() {
+                    actualizar(&v, &p);
+                }
+                return;
+            }
             _ => Boton::Volver,
+        });
+    });
+}
+
+/// Donde se baja la última versión.
+const DESCARGAS: &str = "https://github.com/fabioalcas/mi-remoto/releases/latest";
+
+/// Pone al día el equipo que tenga la versión más vieja.
+fn actualizar(barra: &BarraControl, panel: &Arc<Panel>) {
+    if barra.get_actualizar() == entrar::ACTUALIZAR_ESTE {
+        barra.set_aviso(match equipo::abrir_pagina(DESCARGAS) {
+            Ok(()) => "Baja MiRemoto.exe de la página que se abrió y pulsa Actualizar.".into(),
+            Err(_) => "No se pudo abrir el navegador.".into(),
+        });
+        return;
+    }
+    barra.set_enviando(true);
+    let (b, p) = (barra.as_weak(), panel.clone());
+    panel.lanzar(async move {
+        let decir = |texto: String| {
+            let _ = b.upgrade_in_event_loop(move |b| b.set_aviso(texto.into()));
+        };
+        let fin = p.llevar_programa(decir).await;
+        let _ = b.upgrade_in_event_loop(move |b| {
+            b.set_enviando(false);
+            b.set_aviso(fin.into());
         });
     });
 }
@@ -1671,12 +1788,14 @@ fn centrar_bajo(barra: &slint::Window, propia: &slint::Window) {
 
 /// Pone un aviso arriba, en el centro de la pantalla.
 fn centrar_arriba(barra: &BarraSesion) {
+    let ventana = barra.window();
+    let quiere = slint::LogicalSize::new(barra.get_ancho(), barra.get_alto())
+        .to_physical(ventana.scale_factor());
+    ventana.set_size(quiere);
     let (ancho, _) = equipo::pantalla();
-    let propio = barra.window().size().width;
-    let x = i32::from(ancho).saturating_sub(propio as i32) / 2;
-    barra
-        .window()
-        .set_position(slint::PhysicalPosition::new(x, 0));
+    let x = i32::from(ancho).saturating_sub(quiere.width as i32) / 2;
+    let y = (8.0 * ventana.scale_factor()) as i32;
+    ventana.set_position(slint::PhysicalPosition::new(x, y));
 }
 
 /// Copia al portapapeles. Lo secreto no se guarda en el historial de Windows (Win + V).

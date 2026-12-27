@@ -1,0 +1,5 @@
+[advisories]
+# zbus solo lo usa Slint en Linux: `cargo tree --target x86_64-pc-windows-msvc -i zbus`
+# no encuentra nada, así que no va en el programa de Windows. El arreglo (6.9.0)
+# depende de que Slint cambie de versión. Quitar esta línea cuando lo haga.
+ignore = ["RUSTSEC-2026-0724"]

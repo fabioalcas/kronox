@@ -38,14 +38,31 @@ fn de_sistema(programa: &str) -> String {
 /// Abre un programa como si se pulsara dos veces. Si pide administrador,
 /// Windows pregunta.
 pub fn abrir(programa: &Path) -> Resultado<()> {
-    let programa = HSTRING::from(programa.as_os_str());
+    abrir_con(programa, "")
+}
+
+/// Abre una página en el navegador de la persona. Solo direcciones `https`.
+pub fn abrir_pagina(direccion: &'static str) -> Resultado<()> {
+    if direccion.starts_with("https://") {
+        abrir(Path::new(direccion))
+    } else {
+        Err(E_FAIL.into())
+    }
+}
+
+/// Lo mismo, con parámetros.
+pub fn abrir_con(programa: &Path, parametros: &str) -> Resultado<()> {
+    let (programa, parametros) = (
+        HSTRING::from(programa.as_os_str()),
+        HSTRING::from(parametros),
+    );
     // SAFETY: los textos viven toda la llamada.
     let resultado = unsafe {
         ShellExecuteW(
             None,
             w!("open"),
             &programa,
-            PCWSTR::null(),
+            &parametros,
             PCWSTR::null(),
             SW_SHOWNORMAL,
         )

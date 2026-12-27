@@ -55,6 +55,8 @@ struct Oferta {
 
 pub struct Compartir {
     conexion: Connection,
+    /// Del protocolo del otro equipo.
+    version: u8,
     lado: Lado,
     motor: Handle,
     /// Hubo alguna copia por la ventana de archivos.
@@ -110,11 +112,13 @@ pub fn medir(bytes: u64) -> String {
 impl Compartir {
     pub fn nuevo(
         conexion: Connection,
+        version: u8,
         lado: Lado,
         decir: impl Fn(&'static str) + Send + Sync + 'static,
     ) -> Arc<Self> {
         Arc::new(Self {
             conexion,
+            version,
             lado,
             motor: Handle::current(),
             hubo_copias: AtomicBool::default(),
@@ -256,7 +260,7 @@ impl Compartir {
             _ => self.impedimento(),
         };
         if let Some(falla) = falla {
-            return negar(&mut salida, falla).await;
+            return self.negar(&mut salida, falla).await;
         }
         let deja = || self.permitido();
         match pedido {
@@ -275,13 +279,13 @@ impl Compartir {
                         }
                     }
                 }
-                Err(falla) => return negar(&mut salida, falla).await,
+                Err(falla) => return self.negar(&mut salida, falla).await,
             },
             Pedido::Traer { rutas } => {
                 let que = nombrar(rutas.iter().map(String::as_str));
                 let texto = format!("Empieza una copia: de este equipo al otro.{que}");
                 if let Err(falla) = self.anotar(texto) {
-                    return negar(&mut salida, falla).await;
+                    return self.negar(&mut salida, falla).await;
                 }
                 self.hubo_copias.store(true, Relaxed);
                 mandar(&mut salida, &Contesta::Bien).await?;
@@ -301,7 +305,7 @@ impl Compartir {
                     self.anotar(texto).err()
                 };
                 if let Some(falla) = falla {
-                    return negar(&mut salida, falla).await;
+                    return self.negar(&mut salida, falla).await;
                 }
                 self.hubo_copias.store(true, Relaxed);
                 mandar(&mut salida, &Contesta::Bien).await?;
@@ -313,6 +317,7 @@ impl Compartir {
             Pedido::Copiados { id, cuantos } => {
                 let remoto = Lejano {
                     conexion: self.conexion.clone(),
+                    version: self.version,
                     motor: self.motor.clone(),
                     id,
                     lugares: Mutex::default(),
@@ -353,6 +358,12 @@ impl Compartir {
         Ok(())
     }
 
+    async fn negar(&self, salida: &mut SendStream, falla: Falla) -> io::Result<()> {
+        let falla = falla.para(self.version);
+        mandar(salida, &Contesta::Negado(falla)).await?;
+        terminar(salida).await
+    }
+
     /// Cuenta qué se copió aquí, ahora que alguien lo pega allí.
     async fn detallar(&self, salida: &mut SendStream, id: u32) -> io::Result<()> {
         let oferta = {
@@ -361,7 +372,7 @@ impl Compartir {
             suya.map(|o| (o.rutas.clone(), o.cuantos))
         };
         let Some((rutas, cuantos)) = oferta else {
-            return negar(salida, Falla::NoExiste).await;
+            return self.negar(salida, Falla::NoExiste).await;
         };
         let que = nombrar(
             rutas
@@ -373,7 +384,7 @@ impl Compartir {
         if let Err(falla) = self.anotar(format!(
             "Se pegan en el otro equipo archivos copiados en este.{que}"
         )) {
-            return negar(salida, falla).await;
+            return self.negar(salida, falla).await;
         }
         // Otra vez: pudieron cambiar desde que se copiaron.
         let fichas = spawn_blocking(move || recorrer(&rutas, cuantos).fichas).await?;
@@ -404,12 +415,12 @@ impl Compartir {
             oferta.and_then(|o| o.fichas.get(cual as usize).cloned())
         };
         let Some((lugar, ficha)) = suya.filter(|(_, f)| !f.carpeta && desde <= f.tamano) else {
-            return negar(salida, Falla::NoExiste).await;
+            return self.negar(salida, Falla::NoExiste).await;
         };
         let falta = ficha.tamano - desde;
         let archivo = match spawn_blocking(move || abrir_para_leer(&lugar, &ficha)).await? {
             Ok(archivo) => archivo,
-            Err(falla) => return negar(salida, falla).await,
+            Err(falla) => return self.negar(salida, falla).await,
         };
         mandar(salida, &Contesta::Bien).await?;
         let mut archivo = tokio::fs::File::from_std(archivo);
@@ -496,11 +507,6 @@ impl Drop for Encendido<'_> {
     }
 }
 
-async fn negar(salida: &mut SendStream, falla: Falla) -> io::Result<()> {
-    mandar(salida, &Contesta::Negado(falla)).await?;
-    terminar(salida).await
-}
-
 /// Cierra bien y espera a que el otro lado lo haya leído todo.
 async fn terminar(salida: &mut SendStream) -> io::Result<()> {
     let _ = salida.finish();
@@ -525,11 +531,11 @@ pub fn mirar(ruta: &str) -> Result<Vec<Entrada>, Falla> {
     Ok(lugares.collect())
 }
 
-/// Lee la respuesta a un pedido.
-pub async fn contestacion(llega: &mut RecvStream) -> io::Result<Result<(), Falla>> {
+/// Lee la respuesta a un pedido, de un equipo con esa versión del protocolo.
+pub async fn contestacion(llega: &mut RecvStream, version: u8) -> io::Result<Result<(), Falla>> {
     Ok(match leer::<Contesta>(llega).await? {
         Contesta::Bien => Ok(()),
-        Contesta::Negado(falla) => Err(falla),
+        Contesta::Negado(falla) => Err(falla.de(version)),
     })
 }
 
@@ -543,6 +549,7 @@ struct Abierto {
 /// Archivos copiados en el otro equipo, para pegarlos en este.
 struct Lejano {
     conexion: Connection,
+    version: u8,
     motor: Handle,
     id: u32,
     /// Lugar en la lista del otro equipo de cada archivo que se ofrece aquí.
@@ -558,7 +565,7 @@ impl Lejano {
         let (mut salida, mut llega) = red::pedir(&self.conexion).await.map_err(cortada)?;
         mandar(&mut salida, &Pedido::Detalle { id: self.id }).await?;
         let _ = salida.finish();
-        if contestacion(&mut llega).await?.is_err() {
+        if contestacion(&mut llega, self.version).await?.is_err() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let mut fichas = vec![];
@@ -582,7 +589,7 @@ impl Lejano {
         };
         mandar(&mut salida, &pedido).await.ok()?;
         let _ = salida.finish();
-        contestacion(&mut llega).await.ok()?.ok()?;
+        contestacion(&mut llega, self.version).await.ok()?.ok()?;
         Some(Abierto {
             cual,
             lugar: desde,

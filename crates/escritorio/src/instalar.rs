@@ -9,7 +9,7 @@
 use std::{
     error::Error,
     fs::{self, File},
-    io::{Read, Seek, SeekFrom},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 
@@ -74,6 +74,44 @@ pub fn lanzar() -> Resultado<()> {
     Ok(equipo::abrir(&sacar()?)?)
 }
 
+/// Pone esta versión encima de la instalada, sin preguntas, y la abre.
+pub fn actualizar() -> Resultado<()> {
+    let parametros = "/SILENT /SUPPRESSMSGBOXES /NORESTART /ABRIR=1";
+    Ok(equipo::abrir_con(&sacar()?, parametros)?)
+}
+
+/// Nombre con que el instalador se deja al lado del programa instalado.
+const AL_LADO: &str = "MiRemoto-Instalador.exe";
+
+/// Vuelve a armar `MiRemoto.exe`, el que se baja, para llevarlo a otro equipo:
+/// el programa instalado con su instalador pegado.
+pub fn completo() -> Resultado<PathBuf> {
+    let propio = std::env::current_exe()?;
+    let carpeta = std::env::temp_dir().join("MiRemoto-actualizar");
+    fs::create_dir_all(&carpeta)?;
+    let ruta = carpeta.join(format!("MiRemoto-{}.exe", nucleo::VERSION));
+    if disponible() {
+        fs::copy(&propio, &ruta)?;
+        return Ok(ruta);
+    }
+    let mut programa = File::open(&propio)?;
+    let mut instalador = File::open(propio.with_file_name(AL_LADO))?;
+    juntar(&mut programa, &mut instalador, &mut File::create(&ruta)?)?;
+    Ok(ruta)
+}
+
+fn juntar(
+    programa: &mut impl Read,
+    instalador: &mut impl Read,
+    todo: &mut impl Write,
+) -> Resultado<()> {
+    std::io::copy(programa, todo)?;
+    let largo = std::io::copy(instalador, todo)?;
+    todo.write_all(&largo.to_le_bytes())?;
+    todo.write_all(MARCA)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,9 +121,8 @@ mod tests {
     fn encuentra_el_instalador_pegado() {
         let mut bytes = b"programa".to_vec();
         assert_eq!(buscar(&mut Cursor::new(&bytes)).unwrap(), None);
-        bytes.extend(b"instalador");
-        bytes.extend(10u64.to_le_bytes());
-        bytes.extend(MARCA);
+        bytes.clear();
+        juntar(&mut &b"programa"[..], &mut &b"instalador"[..], &mut bytes).unwrap();
         let mut archivo = Cursor::new(&bytes);
         assert_eq!(buscar(&mut archivo).unwrap(), Some(10));
         let mut leido = String::new();
