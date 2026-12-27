@@ -94,3 +94,33 @@
 
 ### Cambió respecto a la fase 1
 - Sin instalar ya no se entra escribiendo la dirección de Tailscale o de la red local: se usa el número. Un programa que ya se «preparó» con la versión 0.1 conserva esa entrada.
+
+## Fase 3: interfaz, barra, túnel e instalador
+**Estado:** en curso.
+
+### Hecho
+- Pantalla de dos columnas, en claro y oscuro.
+- Barra de la sesión: latencia, FPS, pantalla, calidad, resolución, pantalla completa y acciones. Se puede ocultar.
+- Túnel TCP desde el menú «…» y desde Ajustes. Usa la misma contraseña o autorización, avisa en el otro equipo y queda en el registro con su destino.
+- Soporte rápido: un segundo programa, solo con contraseña temporal, que se cierra al terminar. Nunca entra sin aviso.
+- La contraseña temporal ya no cambia al abrir la app, sino al reiniciar Windows o al pulsar Regenerar.
+- Instalador escrito en `instalador/`.
+
+### Comprobado (2026-12-26, dos copias en el mismo PC)
+- Barra: ocultar, mostrar, pantalla completa, cambiar de pantalla, calidad, resolución y Desconectar.
+- Túnel a un servicio del propio PC: pasa datos, sale el aviso y al cerrarlo deja de responder.
+- Se corrigió un error por el que la sesión del túnel se cortaba sola al abrirse. Tiene su prueba automática.
+- Soporte rápido: entra con la temporal, rechaza la permanente y se cierra al terminar.
+- `cargo audit`: sin fallos conocidos; 7 avisos de librerías sin mantenimiento.
+
+### Pendiente
+- Armar y probar el instalador: necesita Inno Setup.
+- Probar «Teclado en pantalla» y «Bloquear».
+- Que Fabio instale en `pc-pruebas`, compruebe el arranque con Windows y abra un túnel real.
+- GitHub Actions sigue sin arrancar: los trabajos quedan en cola.
+
+### Límites
+- Los dos equipos necesitan la versión 0.3: el protocolo cambió.
+- La resolución elegida cambia el tamaño de la imagen, no la pantalla del otro equipo.
+- No se puede usar Ctrl + Alt + Supr, ni manejar la pantalla de bloqueo o las ventanas de administrador. En una cuenta de administrador, el Administrador de tareas se ve pero no se puede manejar. Haría falta un servicio de Windows, que no está en la lista de la fase 3.
+- «Archivos» llega en la fase 6.

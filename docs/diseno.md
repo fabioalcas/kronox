@@ -3,15 +3,15 @@
 Fácil, rápida, bonita y sobria. Los valores viven en `crates/escritorio/ui/tema.slint`.
 
 ## Pantalla principal
-De arriba abajo:
-1. **Tu equipo:** número y clave temporal, cada uno con su botón Copiar.
-2. **Conectar a:** campo grande y botón Conectar, el único botón de color.
-3. **Mis equipos:** tarjetas con nombre, estado y última conexión. Agrupadas en Casa, Oficina, Usuarios y Sin grupo. Un clic en la tarjeta conecta: pide la clave o usa la guardada. El botón de tres puntos abre la edición: nombre, grupo y borrar, que pide confirmación.
-4. **En esta red:** solo si un administrador permitió recibir de la red local.
+Dos columnas. La descripción completa está en `CLAUDE.md`, en «Interfaz».
+- Izquierda, «Tu equipo»: nombre, estado, número, contraseña temporal, dirección y Ajustes.
+- Derecha: conectar a otro equipo, tus equipos y los de la red.
+- Soporte rápido usa solo la columna izquierda, sin Ajustes ni dirección.
 
-«Acerca de» muestra la versión y el crédito a Slint, que su licencia exige.
-
-Bajo «Tu equipo», una línea dice si te pueden llamar por internet o qué falta.
+## Barra de la sesión
+- Va pegada arriba de la pantalla remota y le reserva su sitio: no tapa nada.
+- Oculta, queda una pestaña con la latencia y los FPS. En pantalla completa se oculta sola.
+- Ctrl + Alt + Inicio lleva el teclado a la barra; Esc lo devuelve.
 
 ## Ajustes
 Acceso a este equipo (claves, aprobación, desatendido) y **Por internet**: directorio y relé, cada uno con su botón Guardar.
