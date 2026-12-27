@@ -96,10 +96,10 @@ test("frena a quien recorre números, sin dar pistas", async () => {
 
 test("limita los números nuevos y rechaza mensajes raros", async () => {
   const { pedir } = nuevo();
-  for (let i = 0; i <= 10; i++) {
+  for (let i = 0; i <= 100; i++) {
     const pc = await equipo();
     const { estado } = await pedir("registrar", await pc.mensaje("registrar", NUMERO + i, AHORA));
-    assert.equal(estado, i < 10 ? 200 : 429);
+    assert.equal(estado, i < 100 ? 200 : 429);
   }
   const pc = await equipo();
   const bueno = await pc.mensaje("registrar", NUMERO, AHORA);

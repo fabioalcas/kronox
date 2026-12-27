@@ -40,7 +40,7 @@ Quien quiera descubrir números tendría que probarlos uno a uno, y casi ninguno
 - Con **20 números inexistentes en un minuto**, esa conexión a internet queda en espera hasta que el minuto termina.
 - Mientras espera, recibe la misma respuesta exista o no el número: no saca ninguna pista.
 - A ese ritmo, recorrer los 900 millones de números desde una conexión llevaría décadas.
-- También hay tope de búsquedas (200 por minuto), de avisos de los equipos (120 por minuto) y de números nuevos (10 por hora).
+- También hay tope de búsquedas (1000 por minuto), de avisos de los equipos (600 por minuto) y de números nuevos (100 por hora). Son altos porque una empresa entera sale a internet por la misma dirección.
 
 Quien use muchas conexiones a la vez irá más rápido. Aun así, saber un número no deja entrar: falta la clave, o que la otra persona acepte.
 

@@ -13,6 +13,8 @@ export interface Almacen {
   leer(numero: number): Ficha | undefined;
   /** Guarda la ficha y suelta cualquier otro número de la misma llave. */
   guardar(numero: number, ficha: Ficha): void;
+  /** Cambia solo la hora: gasta una sola escritura de las del día. */
+  latir(numero: number, visto: number): void;
   borrar(numero: number): void;
 }
 
@@ -133,6 +135,7 @@ export class Reglas {
       this.#limites.sumar("nuevos", fuente, ahora);
     }
     if (operacion === "borrar") this.#almacen.borrar(numero);
+    else if (ficha) this.#almacen.latir(numero, cuando);
     else this.#almacen.guardar(numero, { llave, visto: cuando });
     return respuesta(200);
   }

@@ -8,9 +8,10 @@ export type Clase = "vacias" | "busquedas" | "firmadas" | "nuevos";
 const TOPES: Record<Clase, { tope: number; plazo: number }> = {
   // Lo que de verdad frena a quien recorre números: casi todos no existen.
   vacias: { tope: 20, plazo: MINUTO },
-  busquedas: { tope: 200, plazo: MINUTO },
-  firmadas: { tope: 120, plazo: MINUTO },
-  nuevos: { tope: 10, plazo: HORA },
+  // Una empresa entera sale a internet por la misma dirección.
+  busquedas: { tope: 1000, plazo: MINUTO },
+  firmadas: { tope: 600, plazo: MINUTO },
+  nuevos: { tope: 100, plazo: HORA },
 };
 
 /** Agrupa las IPv6 de una misma casa u oficina (primeros 48 bits). */

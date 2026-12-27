@@ -13,6 +13,10 @@ export class Memoria implements Almacen {
     for (const [otro, { llave }] of this.fichas) if (llave === ficha.llave) this.fichas.delete(otro);
     this.fichas.set(numero, ficha);
   }
+  latir(numero: number, visto: number) {
+    const ficha = this.fichas.get(numero);
+    if (ficha) ficha.visto = visto;
+  }
   borrar(numero: number) {
     this.fichas.delete(numero);
   }

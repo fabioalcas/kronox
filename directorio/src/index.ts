@@ -29,6 +29,7 @@ export class Directorio extends DurableObject<Env> {
       // Si la llave tenía otro número, `REPLACE` quita esa fila.
       guardar: (numero, { llave, visto }) =>
         void sql.exec("INSERT OR REPLACE INTO equipos (numero, llave, visto) VALUES (?, ?, ?)", numero, llave, visto),
+      latir: (numero, visto) => void sql.exec("UPDATE equipos SET visto = ? WHERE numero = ?", visto, numero),
       borrar: (numero) => void sql.exec("DELETE FROM equipos WHERE numero = ?", numero),
     };
     this.#reglas = new Reglas(almacen);
