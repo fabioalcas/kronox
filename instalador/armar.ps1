@@ -3,13 +3,16 @@
 #   MiRemoto.exe             sin instalar, con el instalador pegado al final
 #   MiRemoto-Soporte.exe     Soporte rápido
 # Antes hay que compilar: cargo build --locked --release
-param([string]$Compilado = "$PSScriptRoot\..\target\release")
+# Con -Salida los deja en otra carpeta, por si los de antes están abiertos.
+param(
+    [string]$Compilado = "$PSScriptRoot\..\target\release",
+    [string]$Salida = "$PSScriptRoot\..\target\entregables"
+)
 $ErrorActionPreference = 'Stop'
 
 $raiz = (Resolve-Path "$PSScriptRoot\..").Path
 $compilado = (Resolve-Path $Compilado).Path
-$salida = "$raiz\target\entregables"
-New-Item -ItemType Directory -Force $salida | Out-Null
+$salida = (New-Item -ItemType Directory -Force $Salida).FullName
 
 $cargo = [IO.File]::ReadAllText("$raiz\Cargo.toml")
 if ($cargo -notmatch '(?m)^version = "([0-9.]+)"') { throw 'No encuentro la versión en Cargo.toml' }

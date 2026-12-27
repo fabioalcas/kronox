@@ -52,12 +52,23 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "MiRemoto"; Flags: deletevalue; Tasks: not arranque
 
 [Run]
-; Registro propio en el Visor de eventos y, si se eligió, la regla del firewall.
+; Registro propio en el Visor de eventos, servicio del modo administrador y, si se eligió, la regla del firewall.
 Filename: "{app}\MiRemoto.exe"; Parameters: "--administrador instalar"; StatusMsg: "Preparando el registro de conexiones..."; Flags: runhidden; Tasks: not red
 Filename: "{app}\MiRemoto.exe"; Parameters: "--administrador instalar-con-red"; StatusMsg: "Preparando el registro y el firewall..."; Flags: runhidden; Tasks: red
 ; La app se abre con los permisos normales de la persona, no como administrador.
 Filename: "{app}\MiRemoto.exe"; Description: "Abrir Mi Remoto"; Flags: postinstall nowait skipifsilent runasoriginaluser
 
+[Code]
+{ Antes de cambiar el programa se cierran la app y su servicio. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Codigo: Integer;
+begin
+  if FileExists(ExpandConstant('{app}\MiRemoto.exe')) then
+    Exec(ExpandConstant('{app}\MiRemoto.exe'), '--administrador parar-servicio', '', SW_HIDE, ewWaitUntilTerminated, Codigo);
+  Result := '';
+end;
+
 [UninstallRun]
-; Quita la regla del firewall y el acceso desatendido. El registro de conexiones se conserva.
+; Cierra la app y quita su servicio, la regla del firewall y el acceso desatendido. El registro de conexiones se conserva.
 Filename: "{app}\MiRemoto.exe"; Parameters: "--administrador desinstalar"; Flags: runhidden; RunOnceId: "Desinstalar"
