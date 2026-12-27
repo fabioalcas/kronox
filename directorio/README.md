@@ -25,7 +25,7 @@ Se hace una sola vez. Necesitas un correo; no hace falta tarjeta de crédito.
    La primera vez te pide elegir un nombre para tu dirección `workers.dev`. Escribe uno corto, sin datos personales.
 6. **Copia la dirección** que sale al final. Se parece a `https://mi-remoto-directorio.TU-NOMBRE.workers.dev`.
 7. **Compruébala** en el navegador. Debe decir «Directorio de KRONOX: funcionando». El que está publicado aún dice el nombre de antes; cambia solo con el próximo despliegue.
-8. La app ya trae la dirección del directorio de Fabio. **Si publicas otro, ponla en la app,** en cada equipo: **Ajustes → Por internet → Directorio → Guardar**. Debajo de «Tu equipo» debe salir «Listo: te pueden llamar por internet con tu número».
+8. La app ya trae un directorio predeterminado y no enseña su dirección: el campo sale vacío. **Si publicas otro, ponla en la app,** en cada equipo: **Ajustes → Por internet → Directorio → Guardar**. Debajo de «Tu equipo» debe salir «Listo para recibir conexiones». Para volver al predeterminado, deja el campo vacío y guarda.
 
 Para publicar un cambio más adelante, repite solo el paso 5. **Tarda hasta 5 minutos en notarse:** Cloudflare espera a que el directorio descanse para cambiarle el código. Mientras, la línea abierta puede dar error y la app reintenta sola.
 

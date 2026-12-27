@@ -1,6 +1,6 @@
 # Manual de KRONOX
 
-Para la versión 0.9.8. KRONOX sirve para ver y manejar otro PC con Windows desde el tuyo, y para que alguien te ayude en el tuyo.
+Para la versión 0.9.9. KRONOX sirve para ver y manejar otro PC con Windows desde el tuyo, y para que alguien te ayude en el tuyo.
 
 **Palabras que verás**
 - **Tu equipo:** el PC en el que estás sentado.
@@ -471,13 +471,29 @@ Al copiar solo archivos o usar la terminal, la barra sale siempre.
 `[CAPTURA: 39 acceso desatendido activado]`
 
 ### 12.8 Por internet
-Son las direcciones de los servidores. **No las cambies si no te lo pide el personal técnico.**
+Aquí se eligen los servidores que ayudan a KRONOX. **Los dos campos vacíos es lo normal:** se usan los predeterminados. No los cambies si no te lo pide el personal técnico. El botón **ⓘ** de cada uno explica para qué sirve.
 
-- **Directorio:** traduce los números de 9 cifras.
-- **Relé:** ayuda a unir dos equipos. Vacío usa los públicos.
+- **Directorio:** es como una guía telefónica. Dice a qué equipo corresponde cada número de 9 cifras. Guarda el número, la llave pública del equipo y cuándo se vio por última vez. Por él no pasan ni tu pantalla, ni tus archivos, ni tus contraseñas.
+- **Relé:** KRONOX intenta unir los dos equipos directo. Cuando sus redes no lo permiten, el relé pasa los datos de uno a otro. Van cifrados: no puede leerlos.
 - **Conexión directa:** dice si el internet de este equipo permite unirse sin rodeos.
 
-Usa las mismas en todos los equipos, y pulsa **Guardar** en cada una.
+**Recomendación para empresas**
+
+Los servidores predeterminados van bien para empezar y para pocos equipos. Monta los tuyos si tienes muchos, si KRONOX es importante para tu trabajo o si no quieres depender de nadie. Lo hace el personal técnico:
+
+| Servidor | Dónde se monta | Qué ganas |
+| --- | --- | --- |
+| Directorio propio | En una cuenta de Cloudflare de la empresa. El plan gratuito da para unos 400 equipos encendidos siempre (es un cálculo) | La lista de números es solo tuya |
+| Relé propio | En un servidor pequeño con Docker, cerca de los equipos | Más rápido cuando no hay conexión directa, y no dependes de los públicos, que no garantizan el servicio |
+
+Las guías son [el directorio](../directorio/README.md) y [el relé](rele-propio.md). La del relé aún no se ha probado con un servidor de verdad.
+
+**Para poner uno propio**
+1. Escribe su dirección, que empieza por `https://`, y pulsa **Guardar**.
+2. Haz lo mismo **en todos los equipos, el mismo día**. Con directorios distintos no se encuentran por el número.
+3. En la pantalla principal debe salir **Listo para recibir conexiones**.
+
+**Para volver al predeterminado:** borra el campo y pulsa **Guardar**.
 
 `[CAPTURA: 40 Ajustes, Por internet]`
 

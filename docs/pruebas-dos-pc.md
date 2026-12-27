@@ -1,6 +1,6 @@
 # Pruebas entre dos PC
 
-Para la versión 0.9.8 de KRONOX. Son las que faltan antes de la 1.0. Se tarda alrededor de una hora.
+Para la versión 0.9.9 de KRONOX. Son las que faltan antes de la 1.0. Se tarda alrededor de una hora.
 
 **Los dos equipos**
 - **PC 1:** el tuyo. Desde aquí te conectas.
@@ -53,7 +53,7 @@ El orden está pensado para no instalar y desinstalar de más: primero sin insta
 4. Conéctate desde el PC 1 con la permanente y marca **Recordar este equipo**. Desconecta.
 5. En el PC 2 abre `KRONOX.exe` y pulsa **Actualizar**. No desinstales nada.
 
-- [ ] Se abre sola al terminar y **Ajustes → Acerca de** dice 0.9.8.
+- [ ] Se abre sola al terminar y **Ajustes → Acerca de** dice 0.9.9.
 - [ ] El número es el mismo.
 - [ ] El acceso desatendido sigue **Activado**.
 - [ ] Desde el PC 1 entras sin escribir la contraseña, y en el PC 2 no sale aviso ni barra.
@@ -61,7 +61,7 @@ El orden está pensado para no instalar y desinstalar de más: primero sin insta
 - [ ] En **Aplicaciones instaladas** sale una sola vez, como **KRONOX**.
 - [ ] Reinicia el PC 2 e inicia sesión: el icono está junto al reloj y puedes entrar.
 
-## C. PC 2 con la 0.9.8 instalada
+## C. PC 2 con la 0.9.9 instalada
 
 ### Prueba 2. Contestar un aviso de permiso desde lejos
 1. Conéctate. En el PC 2, desde lejos, haz clic derecho en **Inicio → Terminal (Administrador)**.

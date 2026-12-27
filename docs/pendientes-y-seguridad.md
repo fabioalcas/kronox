@@ -1,6 +1,6 @@
 # Pendientes y seguridad
 
-Revisión completa del 2026-12-27, sobre la versión 0.9.3, y puesta al día con la 0.9.8, ya con el nombre KRONOX. Está escrita para leerla sin saber programar.
+Revisión completa del 2026-12-27, sobre la versión 0.9.3, y puesta al día con la 0.9.9, ya con el nombre KRONOX. Está escrita para leerla sin saber programar.
 
 **Cómo leer la gravedad**
 - **Alto:** hay que cerrarlo antes de repartir la app.
@@ -76,6 +76,7 @@ Cuatro (el freno, el segundo usuario, los topes y el número anunciado) se proba
 | Un número registrado no se borra nunca del directorio, aunque el PC ya no exista | Limpiar los que lleven más de un año sin usarse |
 | ✅ Quedaban archivos sobrantes al actualizarse sola (unos 32 MB) | Resuelto en la 0.9.8: el servicio los borra al terminar. Deja solo el informe, de unos 35 KB |
 | ✅ La barra de tareas podía enseñar el icono viejo | Corregido en la 0.9.8. Falta que Fabio lo vea en su PC |
+| La dirección del directorio lleva el nombre de Fabio y el de antes de la app. Desde la 0.9.9 no sale en ninguna pantalla, pero un técnico puede verla dentro del programa o mirando el tráfico. La página de descargas, en GitHub, también lleva su nombre de usuario | Si importa, usar un dominio propio para KRONOX. La dirección vieja tendría que seguir funcionando para los equipos ya instalados |
 | La página pública de descargas aún dice «Mi Remoto» | La nueva está lista en `descargas-publicas/`. Ponerla junto con la primera versión que se publique: habla de `KRONOX.exe`, que allí todavía no está |
 | No se midió cuánto tarda el `.msi` con doble clic | Medirlo al instalar la próxima versión |
 | Win + L puede bloquear también el PC propio, aun en pantalla completa | No tiene arreglo: usar Acciones → Bloquear |

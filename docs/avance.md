@@ -406,3 +406,8 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 - **Sobrantes:** el servicio vacía `Actualizar` cuando el vigilante termina. Deja `registro.txt`.
 - **Página pública:** preparada en `descargas-publicas/`, **sin publicar**.
 - **Sin probar:** los instaladores nuevos no se ejecutaron aquí.
+
+### 0.9.9: directorio sin dirección a la vista (2026-12-27)
+- Ajustes → Por internet: el campo Directorio sale vacío con «Servidor predeterminado de KRONOX». Solo enseña una dirección propia. Guardar vacío vuelve al predeterminado; antes dejaba al equipo sin directorio.
+- Botón ⓘ en Directorio y Relé, con la explicación y el consejo para empresas. Sirve con ratón, teclado y lector de pantalla.
+- Arreglado de paso: tras guardar, Ajustes enseñaba la dirección anterior hasta reiniciar la app.

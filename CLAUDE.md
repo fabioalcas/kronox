@@ -73,6 +73,7 @@ La versión sin instalar no debe pedir permiso de administrador para el uso norm
 - **Expiración (TTL):** cada PC manda un latido; si no llega en 2 o 3 minutos, el número aparece como desconectado.
 - **Límite de peticiones (rate limiting)** en el Worker, para que nadie recorra los 900 millones de números probando cuáles existen.
 - **Mis equipos en la app:** cada equipo guardado se puede renombrar, agrupar (Casa, Oficina, Usuarios) y borrar desde su propia tarjeta. La tarjeta muestra el nombre, el grupo, el punto verde si está en línea y la última conexión.
+- **La dirección del directorio predeterminado no se enseña** (lo pidió Fabio el 2026-12-27): en Ajustes el campo sale vacío, y solo muestra una dirección si alguien puso la suya. Vacío es el predeterminado. Por dentro no se cambia: de ella dependen los equipos ya instalados.
 - **Relé configurable:** la URL del relé de iroh se puede cambiar en Ajustes, para pasar de los relés públicos a uno propio sin recompilar la app.
 
 ## Interfaz: fácil, rápida, bonita y sobria
