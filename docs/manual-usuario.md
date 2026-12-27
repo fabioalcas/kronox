@@ -1,6 +1,6 @@
 # Manual de KRONOX
 
-Para la versión 0.9.9. KRONOX sirve para ver y manejar otro PC con Windows desde el tuyo, y para que alguien te ayude en el tuyo.
+Para la versión 1.0.0. KRONOX sirve para ver y manejar otro PC con Windows desde el tuyo, y para que alguien te ayude en el tuyo.
 
 **Palabras que verás**
 - **Tu equipo:** el PC en el que estás sentado.

@@ -411,3 +411,7 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 - Ajustes → Por internet: el campo Directorio sale vacío con «Servidor predeterminado de KRONOX». Solo enseña una dirección propia. Guardar vacío vuelve al predeterminado; antes dejaba al equipo sin directorio.
 - Botón ⓘ en Directorio y Relé, con la explicación y el consejo para empresas. Sirve con ratón, teclado y lector de pantalla.
 - Arreglado de paso: tras guardar, Ajustes enseñaba la dirección anterior hasta reiniciar la app.
+
+### 1.0.0 (2026-12-27)
+- Aprobada por Fabio. Mismo programa que la 0.9.9. Está en el repositorio privado, con su Release.
+- **No está en `kronox-descargas`:** los equipos instalados no se actualizan todavía. Falta el certificado de firma y la orden de Fabio.
