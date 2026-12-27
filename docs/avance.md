@@ -355,7 +355,7 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 - La lista de pruebas entre dos PC, las capturas del manual y el certificado de firma.
 
 ## Directorio para 300 equipos
-**Estado:** programado y probado el 2026-12-27, versión 0.9.4. **Sin desplegar en Cloudflare y sin publicar.**
+**Estado:** programado y probado el 2026-12-27, versión 0.9.4. Desplegado en Cloudflare ese mismo día. **La app, sin publicar.**
 
 ### Hecho
 - Cada PC deja una línea abierta (WebSocket) en vez de avisar cada minuto, y el directorio duerme mientras no pasa nada.
@@ -372,6 +372,20 @@ La primera vez que se abre un programa recién bajado tarda varios segundos: Win
 - Dos copias de la app: al matar una, la otra lo vio en menos de una décima. También 0.9.4 con 0.9.3, en los dos sentidos.
 
 ### Pendiente
-- Desplegar en Cloudflare, cuando Fabio lo apruebe, y mirar el gasto real unos días.
+- Mirar el gasto real en Cloudflare unos días.
 - Un equipo con la 0.9.3 que se apaga puede tardar hasta 8 minutos en salir «Desconectado» en uno con la 0.9.4.
 - Probar el relé propio, cuando haya servidor.
+
+## KRONOX, camino a la 1.0
+**Estado:** 0.9.5, del 2026-12-27. Compilada en el PC de Fabio, **sin publicar**.
+
+### Hecho
+- Nombre y logo nuevos en la app, el icono, los instaladores y los documentos. Los nombres internos no cambian: la lista está en CLAUDE.md.
+- Repositorios renombrados a `kronox` y `kronox-descargas`. La dirección vieja de descargas sigue funcionando.
+- Copia de la llave de firma con contraseña: `instalador/llave.ps1`. Probada con una llave inventada.
+- Lista de [pruebas entre dos PC](pruebas-dos-pc.md).
+
+### Pendiente
+- Que Fabio haga las siete pruebas, la copia de la llave, la verificación en dos pasos y las capturas del manual.
+- Instalar la 0.9.5 encima de otra versión: es la prueba 6. Los instaladores se armaron, pero no se ejecutaron.
+- El certificado de firma y el visto bueno para la 1.0.

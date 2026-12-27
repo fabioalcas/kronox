@@ -1,6 +1,6 @@
 # Relé propio
 
-Para cuando Mi Remoto se use en serio, con 300 equipos o más. **Está sin probar:** hace falta un servidor. Los nombres de los ajustes salen del código del relé 1.7.0, el mismo que usa la app.
+Para cuando KRONOX se use en serio, con 300 equipos o más. **Está sin probar:** hace falta un servidor. Los nombres de los ajustes salen del código del relé 1.7.0, el mismo que usa la app.
 
 ## Qué es y cuándo hace falta
 Dos equipos intentan unirse directo. Cuando sus redes no los dejan, el tráfico pasa por un relé, que lo reenvía cifrado y no puede leerlo. También lo usan para encontrarse al empezar.

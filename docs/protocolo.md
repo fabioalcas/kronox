@@ -1,4 +1,4 @@
-# Protocolo de Mi Remoto
+# Protocolo de KRONOX
 
 Aquí se describe todo mensaje que viaja entre equipos **antes** de programarlo.
 
@@ -104,12 +104,12 @@ Dos equipos se conectan aunque no tengan la misma versión de la app.
 - **Con la 10** cambian dos listas. `Hacer` era `AdministradorTareas, Bloquear, TecladoPantalla, Consola, Escritorio`, y `Falla` tenía `SinAviso` en segundo lugar. Quien es más nuevo traduce al enviar y al recibir. El motivo de un archivo suelto dentro de una copia no se traduce: con la 0.6 puede salir otro.
 - **La clave, el permiso y el registro no cambian** con la versión. Ninguna versión vieja se salta un paso.
 
-**Actualizar al otro.** Si el anfitrión es más viejo, la barra del visor muestra «Actualizar». Si es 13 o más y está instalado, se manda `Hacer(Actualizar)` y su servicio se actualiza solo (4.2). `Hecho { accion: Actualizar, bien }` dice si el servicio recibió el pedido. Con los demás, copia su propio `MiRemoto.exe` a la carpeta Descargas del anfitrión como cualquier archivo (7.4): con el permiso del dueño y anotado. No se abre solo: alguien lo abre allí y Windows pide el permiso de administrador. Si el más viejo es el visor, el botón abre en el navegador la página de descargas. **Nunca** se acepta un programa que venga del equipo controlado.
+**Actualizar al otro.** Si el anfitrión es más viejo, la barra del visor muestra «Actualizar». Si es 13 o más y está instalado, se manda `Hacer(Actualizar)` y su servicio se actualiza solo (4.2). `Hecho { accion: Actualizar, bien }` dice si el servicio recibió el pedido. Con los demás, copia su propio programa (`KRONOX-versión.exe`) a la carpeta Descargas del anfitrión como cualquier archivo (7.4): con el permiso del dueño y anotado. No se abre solo: alguien lo abre allí y Windows pide el permiso de administrador. Si el más viejo es el visor, el botón abre en el navegador la página de descargas. **Nunca** se acepta un programa que venga del equipo controlado.
 
 ### 4.2 Actualización automática
 Solo con la app instalada. La hace su servicio, sin preguntar a nadie. Nada de esto viaja entre los dos equipos de una sesión.
 
-- **De dónde:** el repositorio público `mi-remoto-descargas` de GitHub, siempre por HTTPS. Solo se baja; no se manda ningún dato del equipo.
+- **De dónde:** el repositorio público `kronox-descargas` de GitHub, siempre por HTTPS. Solo se baja; no se manda ningún dato del equipo.
 - **`novedad.bin`:** 64 bytes de firma Ed25519 y detrás, en postcard, `Novedad { version: texto, exe: Archivo, msi: Archivo }`, con `Archivo { largo: u64, huella: [u8; 32] }` (SHA-256). La firma cubre el texto `miremoto-novedad-1\n` seguido de esos bytes.
 - **La llave que firma** no está en el repositorio ni en GitHub: vive cifrada en el PC de Fabio. La pública va dentro del programa. Quien entre a la cuenta de GitHub no puede instalar nada en los equipos.
 - **Se acepta solo si** la firma es buena, la versión es **mayor** que la puesta y el archivo tiene el largo y la huella que dice la novedad. Nunca se vuelve a una versión anterior.
@@ -191,7 +191,7 @@ Mensajes de control que usa la barra del visor.
 - `ElegirPantalla { cual: u8 }` del visor. Si no existe, se queda la que está. El ratón se aplica siempre sobre la pantalla elegida.
 - `ElegirAltura { maximo: u16 }` del visor: altura máxima de la **imagen**; 0 es la original. No cambia la resolución del otro PC.
 - `Calidad(Automatica | Nitida | Fluida)`. Nítida: de 8 a 40 Mbit/s. Fluida: de 0,5 a 5 Mbit/s y altura máxima de 1080. Automática: de 0,5 a 40, según la red.
-- `Tapado(Some(programa) | None)` del anfitrión, solo al cambiar: delante hay una ventana de un programa con más permisos. Sin instalar y fuera del modo administrador, Windows no deja usar ahí el ratón ni el teclado; el visor lo explica en la barra. Si lo que tapa no se reconoce a simple vista, o quedó delante al minimizar Mi Remoto, el anfitrión muestra el escritorio solo.
+- `Tapado(Some(programa) | None)` del anfitrión, solo al cambiar: delante hay una ventana de un programa con más permisos. Sin instalar y fuera del modo administrador, Windows no deja usar ahí el ratón ni el teclado; el visor lo explica en la barra. Si lo que tapa no se reconoce a simple vista, o quedó delante al minimizar KRONOX, el anfitrión muestra el escritorio solo.
 - `Protegida(Some(Bloqueo | Permiso) | None)` del anfitrión, solo al cambiar: Windows muestra la pantalla de bloqueo o un aviso de permiso (UAC), que un programa normal no puede ver. El visor lo explica y, con `Bloqueo`, ofrece entrar como administrador. No se manda si el anfitrión ve todo (`VeTodo`) o está en modo administrador.
 - `VeTodo(sí | no)` del anfitrión, solo al cambiar: la app está instalada y su servicio ya deja ver y manejar todo, sin pedir una cuenta. El visor quita entonces «Entrar como administrador».
 - `Hacer(AdministradorTareas | Bloquear | Consola | Escritorio | CtrlAltSupr | Actualizar)`. `Escritorio` equivale al botón «Mostrar escritorio» de Windows y sirve para salir de una ventana de administrador. Se abren con los permisos del usuario. En modo administrador (7.2), `AdministradorTareas` y `Consola` se abren con la cuenta que se dio; con `VeTodo` y sin cuenta, se abren desde la app de la persona y Windows pide su permiso, que ya se puede contestar desde lejos; en los demás casos, `Consola` no hace nada.

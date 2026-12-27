@@ -1,4 +1,4 @@
-# Guía visual de Mi Remoto
+# Guía visual de KRONOX
 
 Fácil, rápida, bonita y sobria. Los valores viven en `crates/escritorio/ui/tema.slint`.
 
@@ -24,7 +24,7 @@ Dos columnas. La descripción completa está en `CLAUDE.md`, en «Interfaz».
 - Se abre desde la barra de la sesión, desde «Archivos» junto a Conectar o desde la carpeta de cada tarjeta.
 
 ## Icono junto al reloj
-- Al pasar el ratón: «Mi Remoto» y el número. Un clic abre la app; clic derecho: «Abrir Mi Remoto» y «Salir».
+- Al pasar el ratón: «KRONOX» y el número. Un clic abre la app; clic derecho: «Abrir KRONOX» y «Salir».
 - Instalada, la X deja la app junto al reloj. Sin instalar, la cierra.
 
 ## Ajustes

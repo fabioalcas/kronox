@@ -1,6 +1,6 @@
 # Pendientes y seguridad
 
-Revisión completa del 2026-12-27, sobre la versión 0.9.3, y puesta al día con la 0.9.4. Está escrita para leerla sin saber programar.
+Revisión completa del 2026-12-27, sobre la versión 0.9.3, y puesta al día con la 0.9.5, ya con el nombre KRONOX. Está escrita para leerla sin saber programar.
 
 **Cómo leer la gravedad**
 - **Alto:** hay que cerrarlo antes de repartir la app.
@@ -14,7 +14,7 @@ Revisión completa del 2026-12-27, sobre la versión 0.9.3, y puesta al día con
 | Un desconocido podía fallar la contraseña a propósito y dejar fuera hasta 5 minutos también a los equipos emparejados | Medio | Los emparejados tienen su propio freno |
 | Si dos personas usaban el mismo PC con sesiones de Windows distintas, la segunda podía quedarse sin conexión | Medio | La segunda sigue en línea por su número, y la app lo explica |
 | Un corte de luz en mal momento podía borrar el número y las contraseñas guardadas | Medio | Primero se asegura en el disco y luego se cambia |
-| Desde una misma oficina solo se podían estrenar 10 equipos por hora, y con más de 120 encendidos algunos salían desconectados | Alto para una empresa | Topes nuevos: 100 por hora y 600 encendidos. **Falta ponerlo en Cloudflare** (punto 4) |
+| Desde una misma oficina solo se podían estrenar 10 equipos por hora, y con más de 120 encendidos algunos salían desconectados | Alto para una empresa | Topes nuevos: 500 por hora, y sitio de sobra para 300 encendidos en una misma oficina |
 | Alguien en la misma red podía anunciar el número de otro equipo | Medio | La primera vez, la app lo confirma con el directorio |
 | Si los datos guardados no se podían leer, salía un error técnico | Bajo | Mensaje claro, con lo que hay que hacer |
 
@@ -30,30 +30,24 @@ Cuatro (el freno, el segundo usuario, los topes y el número anunciado) se proba
 
 **2. Falta probar esta versión entre dos PC de verdad**
 - **Qué es:** casi todo se probó con dos copias en un mismo PC. Eso no enseña todo.
-- **Qué haría yo:** hacer esta lista antes de la 1.0:
-  - [ ] Entrar a un PC que está en otra casa, por el número.
-  - [ ] Contestar un aviso de permiso de Windows desde lejos.
-  - [ ] Bloquear el otro PC, enviar Ctrl + Alt + Supr y volver a entrar.
-  - [ ] Abrir la terminal con una cuenta de administrador real.
-  - [ ] Pantalla completa: la tecla Windows y Alt + Tab, y que la resolución vuelva al salir.
-  - [ ] Instalar encima de una versión anterior con el acceso desatendido activado.
-  - [ ] En un PC sin instalar, «Entrar como administrador».
+- **Qué haría yo:** hacer las siete pruebas de [pruebas-dos-pc.md](pruebas-dos-pc.md) antes de la 1.0.
 
 **3. La llave que firma las actualizaciones está en un solo PC**
-- **Qué es:** sin ella, los equipos instalados no aceptan más versiones. Si ese disco se daña, habría que reinstalar a mano en todos.
-- **Qué haría yo:** guardar una copia cifrada en una memoria USB, fuera de la oficina, el día que se apruebe la 1.0.
+- **Qué es:** sin ella, los equipos instalados no aceptan más versiones. Si ese disco se daña, habría que reinstalar a mano en todos. Copiar el archivo no sirve: Windows lo cifró solo para el usuario de ese PC.
+- **Qué haría yo:** hacer la copia con contraseña en una memoria USB. La orden ya está: [cómo se hace](../instalador/README.md#copia-de-la-llave).
 
 ### Medio
 
-**4. El directorio nuevo no está publicado en Cloudflare**
-- **Qué es:** los topes nuevos y la línea abierta (punto 5) están hechos y probados aquí, pero el servicio en internet sigue con lo de antes. La 0.9.4 funciona con los dos.
-- **Qué haría yo:** publicarlo antes de instalar en muchos PC. Es una sola orden y no toca los equipos.
+**4. El directorio nuevo ya está en Cloudflare** ✅
+- Desplegado el 2026-12-27, con los topes nuevos y la línea abierta. Comprobado desde internet: un equipo entra en 0,7 segundos y su cierre se ve en 0,2. Las versiones anteriores siguen funcionando.
 
 **5. Cuántos PC aguanta el plan gratuito de Cloudflare**
-- **Qué es:** hasta la 0.9.3, cada PC avisa una vez por minuto y caben unos 69 encendidos siempre. Desde la 0.9.4 deja una línea abierta y caben **unos 400**. Al pasarse, no se puede entrar por el número hasta el día siguiente.
-- **Lo que no se sabe:** Cloudflare no aclara cómo cuenta las señales en el plan gratuito. Los 400 son con la cuenta peor.
+- **Qué es:** el límite de 69 PC era de las versiones hasta la 0.9.3, que avisan una vez por minuto. Desde la 0.9.4 cada PC deja una sola conexión abierta (WebSocket) y el directorio duerme mientras no pasa nada (hibernación). Caben **unos 400 PC encendidos siempre**.
+- **De dónde sale el 400:** es un cálculo, no una medida. Cada PC da señal cada 6 minutos: 240 al día, sobre un tope de 100 000. Cuenta cada señal como una petición entera, que es lo peor: Cloudflare no aclara cómo las cuenta en el plan gratuito.
+- **Lo medido:** 300 PC simulados en un solo PC, con el motor de Cloudflare. Entran a la vez en 0,6 segundos, en un minuto quietos el directorio no trabajó nada, y tras un corte vuelven todos en 25 segundos.
+- **Ojo:** los PC con la 0.9.3 o anterior siguen gastando como 6 de los nuevos. Al pasarse del tope, no se puede entrar por el número hasta el día siguiente.
 - **Precio de la mejora:** un PC al que se le va la luz puede salir «En línea» hasta 13 minutos. Fabio lo aceptó el 2026-12-27.
-- **Qué haría yo:** poner la 0.9.4 o más en todos y mirar el gasto en el panel de Cloudflare la primera semana. El plan de pago son 5 dólares al mes. Límites vistos el 2026-12-27 en la [página de Cloudflare](https://developers.cloudflare.com/durable-objects/platform/pricing).
+- **Qué haría yo:** mirar el gasto en el panel de Cloudflare la primera semana. El plan de pago son 5 dólares al mes. Límites vistos el 2026-12-27 en la [página de Cloudflare](https://developers.cloudflare.com/durable-objects/platform/pricing).
 
 **6. Se usan los relés públicos de iroh**
 - **Qué es:** cuando dos equipos no logran unirse directo, el tráfico pasa por servidores de otra empresa. Va cifrado y no pueden leerlo, pero pueden ir lentos o fallar, y nadie garantiza el servicio.
@@ -65,10 +59,6 @@ Cuatro (el freno, el segundo usuario, los topes y el número anunciado) se proba
 
 **8. La guía de GLPI no se ha probado en el GLPI real**
 - **Qué haría yo:** probarla con un solo PC antes de activarla en todos.
-
-**9. El código más reciente está solo en este PC**
-- **Qué es:** los últimos cambios no se han subido ni al repositorio privado.
-- **Qué haría yo:** subirlos al privado como respaldo. No publica nada ni actualiza equipos.
 
 ### Bajo
 
@@ -101,7 +91,7 @@ Cuatro (el freno, el segundo usuario, los topes y el número anunciado) se proba
 
 | Tema | Riesgo | Severidad | Recomendación |
 | --- | --- | --- | --- |
-| Actualización | Quien tenga la llave de firma **y** el acceso al GitHub público podría instalar lo que quiera en todos los PC | **Alta** si ocurre, poco probable | Verificación en dos pasos en GitHub. No copiar la llave a ningún otro sitio que la memoria USB cifrada |
+| Actualización | Quien tenga la llave de firma **y** el acceso al GitHub público podría instalar lo que quiera en todos los PC | **Alta** si ocurre, poco probable | Verificación en dos pasos en GitHub. No guardar la llave en ningún otro sitio que la memoria USB, con contraseña |
 | Contraseña permanente | Con la app instalada, quien la sepa maneja el PC como si estuviera delante, también los avisos de permiso | **Media** | Usar 14 letras o más, distinta en cada PC. Activar «Preguntarme siempre» en los equipos delicados |
 | Modo sin aviso | Un administrador puede mirar un PC sin que la persona lo note. Queda en el registro, pero alguien tiene que leerlo | **Media** | Avisar por escrito a los empleados y consultar la ley laboral de tu país. Revisar el registro cada cierto tiempo |
 | Servicio de Windows | Un programa malicioso que ya esté dentro del PC, con la misma cuenta, podría intentar usar el servicio para contestar avisos de permiso | **Media** | Reforzarlo en una versión posterior: que el servicio compruebe la contraseña él mismo |
@@ -124,7 +114,6 @@ Cuatro (el freno, el segundo usuario, los topes y el número anunciado) se proba
 **Antes de repartirla en la empresa:**
 1. El certificado de firma (punto 1).
 2. La copia de la llave (punto 3).
-3. Publicar el directorio nuevo (punto 4) y mirar su gasto (punto 5).
-4. Verificación en dos pasos en GitHub y en Cloudflare.
+3. Verificación en dos pasos en GitHub y en Cloudflare.
 
 Lo demás puede esperar a una versión posterior.

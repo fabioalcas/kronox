@@ -1,6 +1,6 @@
-# Manual de Mi Remoto
+# Manual de KRONOX
 
-Para la versión 0.9.4. Mi Remoto sirve para ver y manejar otro PC con Windows desde el tuyo, y para que alguien te ayude en el tuyo.
+Para la versión 0.9.5. KRONOX sirve para ver y manejar otro PC con Windows desde el tuyo, y para que alguien te ayude en el tuyo.
 
 **Palabras que verás**
 - **Tu equipo:** el PC en el que estás sentado.
@@ -31,7 +31,7 @@ Los textos entre corchetes, como `[CAPTURA: …]`, marcan dónde va cada imagen.
 
 ## 1. Empezar
 
-Hay dos formas de usar Mi Remoto:
+Hay dos formas de usar KRONOX:
 
 | | Sin instalar | Instalado |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ Hay dos formas de usar Mi Remoto:
 | Pide permiso de administrador | No | Una vez, al instalar |
 
 ### 1.1 Recibir ayuda sin instalar nada
-1. Abre `MiRemoto.exe`.
+1. Abre `KRONOX.exe`.
 2. Espera a que diga **Listo para recibir conexiones**, con un punto verde.
 3. Dile a quien te ayuda tu **número** y tu **contraseña temporal**.
 4. Cuando termine la ayuda, el programa se cierra solo.
@@ -57,12 +57,12 @@ Hay dos formas de usar Mi Remoto:
 `[CAPTURA: 02 aviso azul de Windows al abrir]`
 
 ### 1.2 Instalarlo
-1. Abre `MiRemoto.exe`.
+1. Abre `KRONOX.exe`.
 2. Pulsa **Instalar en este equipo**.
 3. Windows pide permiso. Pulsa **Sí**.
 4. Pulsa **Siguiente** hasta llegar a las casillas. Marca lo que quieras:
    - **Poner un acceso directo en el escritorio.**
-   - **Abrir Mi Remoto al iniciar sesión en Windows.** Déjala marcada si quieren entrar a este PC a menudo.
+   - **Abrir KRONOX al iniciar sesión en Windows.** Déjala marcada si quieren entrar a este PC a menudo.
    - **Permitir entrar por la dirección de este equipo, desde su red local o Tailscale.** Solo si la necesitas: con el número se entra igual.
 5. Pulsa **Instalar** y luego **Finalizar**.
 
@@ -72,18 +72,18 @@ Conservas el mismo número que tenías sin instalar.
 `[CAPTURA: 04 casillas del instalador]`
 
 ### 1.3 El icono junto al reloj
-Instalado, Mi Remoto queda junto al reloj de Windows aunque cierres su ventana.
+Instalado, KRONOX queda junto al reloj de Windows aunque cierres su ventana.
 
 - **Pasa el ratón** por encima: muestra tu número.
 - **Un clic:** abre la ventana.
-- **Clic derecho → Abrir Mi Remoto:** lo mismo.
+- **Clic derecho → Abrir KRONOX:** lo mismo.
 - **Clic derecho → Salir:** lo cierra del todo. Desde ese momento nadie puede entrar.
 
 `[CAPTURA: 05 icono junto al reloj con su menú]`
 
 ### 1.4 Quitarlo
 1. Abre **Configuración de Windows → Aplicaciones → Aplicaciones instaladas**.
-2. Busca **Mi Remoto** y pulsa **Desinstalar**.
+2. Busca **KRONOX** y pulsa **Desinstalar**.
 
 El registro de conexiones se conserva.
 
@@ -119,7 +119,7 @@ Sirve para entrar desde la misma red o por Tailscale, sin usar el número. Pulsa
 
 ## 3. Conectarte a otro equipo
 
-Necesitas tener Mi Remoto instalado, y que en el otro equipo esté abierto.
+Necesitas tener KRONOX instalado, y que en el otro equipo esté abierto.
 
 ### 3.1 Entrar con contraseña
 1. Escribe el **número**, el nombre o la dirección en **Conectar a otro equipo**.
@@ -148,7 +148,7 @@ Sirve para no escribir la contraseña la próxima vez.
 Desde entonces su tarjeta dice **Emparejado**. Si el otro equipo pregunta siempre, te seguirá preguntando.
 
 ### 3.4 En esta red y en Tailscale
-Abajo a la derecha salen los equipos cercanos que tienen Mi Remoto abierto y permiten entrar por la red local.
+Abajo a la derecha salen los equipos cercanos que tienen KRONOX abierto y permiten entrar por la red local.
 
 1. Pulsa la flecha circular para buscar otra vez.
 2. Pulsa un equipo para conectarte.
@@ -406,7 +406,7 @@ Si no contestas en 30 segundos, se rechaza sola.
 `[CAPTURA: 33 aviso Aceptar o Rechazar]`
 
 ### 11.2 Mientras está conectado
-- Mi Remoto se minimiza solo.
+- KRONOX se minimiza solo.
 - Arriba sale una barra: «Fulano **está conectado**». A los pocos segundos se recoge en una marca pequeña con el nombre.
 - Pulsa la marca para ver la barra otra vez.
 - **Para cortar en cualquier momento, pulsa Desconectar.**
@@ -491,13 +491,13 @@ Nunca hay que desinstalar. Se conservan el número, las contraseñas y los ajust
 - **Sola:** instalada, busca la versión nueva cada 6 horas y la pone cuando no hay ninguna sesión. No pide permiso.
 - **Ahora mismo:** si sale **Hay una versión nueva**, pulsa **Actualizar**. La app se cierra y se vuelve a abrir.
 - **Sin instalar:** pulsa **Descargar** y abre el archivo nuevo.
-- **A mano:** abre el `MiRemoto.exe` nuevo y pulsa **Actualizar**. Windows pide permiso.
+- **A mano:** abre el `KRONOX.exe` nuevo y pulsa **Actualizar**. Windows pide permiso.
 - **El otro equipo, desde lejos:** si tiene una versión más vieja, en la cinta sale **Actualizar**. Si puede, se actualiza solo; la sesión se corta un momento. Si no, la app le deja el programa en su carpeta Descargas, y allí hay que abrirlo.
 
 Dos equipos con versiones distintas también se pueden conectar.
 
 `[CAPTURA: 42 aviso de versión nueva]`
-`[CAPTURA: 43 ventana Actualizar Mi Remoto]`
+`[CAPTURA: 43 ventana Actualizar KRONOX]`
 `[CAPTURA: 44 botón Actualizar en la cinta]`
 
 ---
@@ -505,10 +505,12 @@ Dos equipos con versiones distintas también se pueden conectar.
 ## 14. Para administradores
 
 ### 14.1 Instalar en muchos PC
-Usa `MiRemoto.msi` con una directiva de grupo, o en silencio:
+La app se llamaba «Mi Remoto». En algunos sitios de Windows queda ese nombre a propósito, para que los equipos se actualicen sin perder nada: la carpeta `C:\Program Files\Mi Remoto`, el programa `MiRemoto.exe` de dentro y el registro `MiRemoto`.
+
+Usa `KRONOX.msi` con una directiva de grupo, o en silencio:
 
 ```powershell
-msiexec /i MiRemoto.msi /qn /norestart
+msiexec /i KRONOX.msi /qn /norestart
 ```
 
 Las opciones y los pasos están en [la guía de instaladores](../instalador/README.md). El `.msi` no pone contraseñas ni activa el acceso desatendido.
@@ -544,8 +546,8 @@ Pon el valor DWORD `Actualizar` en `0`, en `HKLM\SOFTWARE\MiRemoto`.
 
 | Lo que ves | Qué hacer |
 | --- | --- |
-| **No encontramos ese equipo** | Revisa el número y que Mi Remoto esté abierto allí |
-| **Ese equipo no está en línea** | Pide que abran Mi Remoto. Tras reiniciar, alguien debe iniciar sesión en Windows |
+| **No encontramos ese equipo** | Revisa el número y que KRONOX esté abierto allí |
+| **Ese equipo no está en línea** | Pide que abran KRONOX. Tras reiniciar, alguien debe iniciar sesión en Windows |
 | **La contraseña no es correcta** | La temporal cambia al reiniciar: pide la nueva |
 | **Demasiados intentos. Espera…** | Espera ese tiempo. Es una protección |
 | **Ese equipo ya tiene una conexión en curso** | Solo entra una persona a la vez. Si se acaba de cortar, espera 10 segundos |
@@ -554,7 +556,7 @@ Pon el valor DWORD `Actualizar` en `0`, en `HKLM\SOFTWARE\MiRemoto`.
 | **En esa dirección hay otro equipo** | Si es correcto, borra la tarjeta y conéctate de nuevo |
 | **El dueño de ese equipo no permite copiar archivos** | Se cambia allí, en Ajustes → Archivos |
 | **No se pudo llegar al directorio** | Revisa tu internet |
-| **Otra persona tiene Mi Remoto abierto en este PC** | No es un fallo: usa el número, no la dirección |
+| **Otra persona tiene KRONOX abierto en este PC** | No es un fallo: usa el número, no la dirección |
 | **Windows bloquea el ratón por…** | Prueba Acciones → Mostrar escritorio |
 | **La conexión va lenta** | Prueba Calidad → Fluidez |
 | **No sé salir de pantalla completa** | Ctrl + Alt + Enter, o el ratón arriba del todo |
@@ -570,7 +572,7 @@ Antes de empezar:
 - Las marcadas con (2) necesitan dos equipos, y se toman en el que controla. La 33, la 34 y la 35 se toman en el controlado.
 - La 03 no se puede capturar con el teclado, porque Windows lo impide: hazle una foto.
 - La 02 no saldrá cuando el programa tenga firma digital: entonces quítala del manual.
-- La 42 solo sale cuando hay publicada una versión más nueva que la instalada. La 43 sale al abrir un `MiRemoto.exe` más nuevo que el instalado. La 44, cuando el otro equipo tiene una versión más vieja.
+- La 42 solo sale cuando hay publicada una versión más nueva que la instalada. La 43 sale al abrir un `KRONOX.exe` más nuevo que el instalado. La 44, cuando el otro equipo tiene una versión más vieja.
 
 1. `01 pantalla de soporte sin instalar`
 2. `02 aviso azul de Windows al abrir`
@@ -614,6 +616,6 @@ Antes de empezar:
 40. `40 Ajustes, Por internet`
 41. `41 Acerca de`
 42. `42 aviso de versión nueva`
-43. `43 ventana Actualizar Mi Remoto`
+43. `43 ventana Actualizar KRONOX`
 44. `44 botón Actualizar en la cinta` (2)
 45. `45 Visor de eventos con una conexión` (2)

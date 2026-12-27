@@ -1,6 +1,12 @@
-# Mi Remoto: reglas del proyecto
+# KRONOX: reglas del proyecto
 
 App propia de escritorio remoto de Fabio. Un solo programa para Windows que sirve para controlar otro PC y para ser controlado; después, una app para Android. Fabio no programa: explícale todo en español simple, sin tecnicismos, en frases cortas.
+
+## Nombre
+
+La app se llama **KRONOX** desde la 0.9.5 (lo pidió Fabio el 2026-12-27). Antes, «Mi Remoto». Los repositorios son `kronox` (privado) y `kronox-descargas` (público).
+
+**Conservan el nombre de antes, y no se cambian:** el servicio, las claves del registro, el origen del Visor de eventos, la carpeta `Archivos de programa\Mi Remoto`, el `MiRemoto.exe` instalado, los datos en `%LOCALAPPDATA%\MiRemoto`, el Worker de Cloudflare, los textos que se firman y los archivos `MiRemoto.exe` y `MiRemoto.msi` de cada publicación. De ellos dependen las actualizaciones. No crees nunca otro repositorio llamado `mi-remoto-descargas`: rompería el camino de los equipos viejos.
 
 ## Decisiones tomadas (no cambiarlas sin preguntar a Fabio)
 
@@ -21,7 +27,7 @@ App propia de escritorio remoto de Fabio. Un solo programa para Windows que sirv
 6. No instales nada en la PC de Fabio sin decirle antes qué es, para qué sirve y el comando, y esperar su sí.
 7. La app no abre puertos de entrada en internet: solo hace conexiones de salida.
 8. Para entrar hace falta la clave correcta o que la persona frente al PC acepte. Nunca se entra sin una de las dos. Entrar sin barra visible solo es posible con el acceso desatendido que un administrador active a propósito (ver «Acceso desatendido»).
-9. Commits pequeños con mensajes en español que digan qué cambió. Sube los cambios al repositorio `mi-remoto` de Fabio.
+9. Commits pequeños con mensajes en español que digan qué cambió. Sube los cambios al repositorio `kronox` de Fabio.
 10. Usa solo dependencias con licencia compatible (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, BSL-1.0, CDLA-Permissive-2.0) y la licencia gratuita de Slint. Nada de código AGPL o GPL, como el de RustDesk, salvo que Fabio lo apruebe.
 
 ## Contraseñas y acceso (fase 1)
@@ -71,9 +77,9 @@ La versión sin instalar no debe pedir permiso de administrador para el uso norm
 
 ## Interfaz: fácil, rápida, bonita y sobria
 
-- **Dos columnas** (es nuestra app «Mi Remoto», no una copia de otra):
+- **Dos columnas** (es nuestra app «KRONOX», no una copia de otra):
   - **Columna izquierda, «Tu equipo»:** el nombre del equipo y un punto verde con «Listo para recibir conexiones». «Número de este equipo» en grande (formato 359 345 555) con botón Copiar y la línea «Funciona en esta red y desde Internet». «Contraseña temporal» en grande con botón Copiar y botón Regenerar, y la línea «Cambia al reiniciar el equipo. También vale la permanente». «Dirección en esta red» con su botón Copiar. Abajo del todo, el botón Ajustes con su engranaje.
-  - **Columna derecha, «Conectar a otro equipo»:** un campo grande «Número, nombre o dirección del equipo» con los botones Conectar y Archivos. Debajo, «Tus equipos» con las tarjetas (nombre, punto verde y número, un icono de carpeta y un menú «…» con Renombrar, Grupo, Borrar). Más abajo, «En esta red y en Tailscale» con un botón de refrescar y, si no hay, el texto «No hay más equipos con Mi Remoto abierto».
+  - **Columna derecha, «Conectar a otro equipo»:** un campo grande «Número, nombre o dirección del equipo» con los botones Conectar y Archivos. Debajo, «Tus equipos» con las tarjetas (nombre, punto verde y número, un icono de carpeta y un menú «…» con Renombrar, Grupo, Borrar). Más abajo, «En esta red y en Tailscale» con un botón de refrescar y, si no hay, el texto «No hay más equipos con KRONOX abierto».
 - **Estilo:** sigue el tema claro u oscuro de Windows. Un solo color de acento, un azul sobrio. Fuente Segoe UI Variable. Espaciado en múltiplos de 8 px, esquinas redondeadas de 8 px. Sin sombras fuertes, sin degradados, sin animaciones exageradas.
 - **Uso:** textos en español, cortos y claros. Cualquier acción en dos clics o menos. Se puede usar entera con el teclado. Contraste suficiente para leer bien (nivel AA).
 - **Rendimiento:** la ventana abre en menos de 1 segundo y en reposo usa menos del 1 % del procesador.
@@ -114,7 +120,7 @@ Fabio lo pidió el 2026-12-26, junto con quitar el túnel TCP. No hay túneles n
 Lo pidió Fabio el 2026-12-26: se baja un único `MiRemoto.exe`, y sirve para todo.
 
 - **Sin instalar:** la pantalla de soporte. Muestra el número y la contraseña temporal, solo deja entrar, nunca entra sin aviso y se cierra al terminar. Trae el botón «Instalar en este equipo».
-- **Durante una sesión** (lo pidió Fabio el 2026-12-27): en el PC controlado, Mi Remoto se minimiza solo al conectarse alguien, instalado o no. Queda la barra «Fulano está conectado». Desde la fase 8 sale entera unos segundos y luego se recoge en una marca pequeña con el nombre, que no se puede quitar mientras dure la sesión.
+- **Durante una sesión** (lo pidió Fabio el 2026-12-27): en el PC controlado, KRONOX se minimiza solo al conectarse alguien, instalado o no. Queda la barra «Fulano está conectado». Desde la fase 8 sale entera unos segundos y luego se recoge en una marca pequeña con el nombre, que no se puede quitar mientras dure la sesión.
 - **Instalado:** la app completa, con conectar a otros, «Tus equipos» y Ajustes. Conserva el número que tenía sin instalar.
 
 ## Versiones y actualizar (fase 8)
@@ -124,7 +130,7 @@ Lo pidió Fabio el 2026-12-27. El detalle está en `docs/protocolo.md`, 4.1, y e
 - **Nunca hay que desinstalar para actualizar.** El `.exe` y el `.msi` se ponen encima de lo que haya, también el uno sobre el otro, y conservan número, contraseñas, ajustes y acceso desatendido.
 - **Dos equipos con versiones distintas se conectan.** Desde la 12 el protocolo solo crece por el final. No se quita ni se mueve nada.
 - **Se actualiza sola** (lo pidió Fabio el 2026-12-27): instalada, su servicio mira cada 6 horas y pone la versión nueva sin preguntar ni pedir administrador, cuando no hay ninguna sesión. Queda en el registro (Id 9). Un administrador puede apagarlo.
-- **De dónde:** el repositorio público `mi-remoto-descargas`, que Fabio aprobó. Solo lleva programas hechos, nunca código. El código sigue privado.
+- **De dónde:** el repositorio público `kronox-descargas`, que Fabio aprobó. Solo lleva programas hechos, nunca código. El código sigue privado.
 - **La firma:** solo se instala lo firmado con la llave de Fabio, que está cifrada en su PC (`%LOCALAPPDATA%\MiRemoto-firma`). No se sube, no se cambia y no se borra: sin ella, los equipos no aceptan más versiones.
 - **Botón «Actualizar» en la cinta:** si el otro equipo está instalado y tiene la 0.9 o más, le pide que se actualice solo. Si no, lleva este `MiRemoto.exe` a las Descargas del otro equipo, con su permiso y anotado. No se abre solo. Si el viejo es este, abre la página de descargas. Nunca se acepta un programa que venga del equipo controlado.
 - **Las ventanas las dibuja el procesador**, no la tarjeta gráfica: abren antes y usan mucha menos memoria. El video de la sesión sí usa la tarjeta.
