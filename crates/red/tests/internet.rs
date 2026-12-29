@@ -3,6 +3,7 @@
 //! 2. `cargo test -p red --test internet -- --ignored --nocapture`
 //!
 //! Con `MIREMOTO_DIRECTORIO=https://…` usa ese directorio en vez del local.
+//! Con `MIREMOTO_RELE=http://127.0.0.1:3340` usa ese relé (`iroh-relay --dev`).
 
 use nucleo::{NumeroEquipo, acceso::Verificador, mensajes::Motivo};
 use red::{
@@ -51,7 +52,8 @@ async fn equipo(numero: NumeroEquipo) -> Arc<Red> {
         numero,
         nombre: "Equipo de prueba".into(),
         red_local: None,
-        rele: Rele::Publicos,
+        rele: std::env::var("MIREMOTO_RELE")
+            .map_or(Rele::Publicos, |url| Rele::Propio(leer_url(&url).unwrap())),
     })
     .await
     .unwrap();

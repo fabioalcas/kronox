@@ -143,6 +143,8 @@ pub struct Compartido {
     mirar: Notify,
     /// Los cambios de estado llegan solos por la línea del directorio.
     por_linea: AtomicBool,
+    /// ¿Conoce el directorio este número ahora?
+    en_directorio: AtomicBool,
     /// Cambió la dirección del directorio.
     registrar: Notify,
     /// Cambió algo de lo que se deja al inventario de la empresa.
@@ -490,6 +492,7 @@ fn abrir_app() -> Result<(), Fallo> {
         preguntar: Notify::new(),
         mirar: Notify::new(),
         por_linea: AtomicBool::new(false),
+        en_directorio: AtomicBool::new(false),
         registrar: Notify::new(),
         publicar: Notify::new(),
         ventana: ventana.as_weak(),
@@ -721,6 +724,7 @@ async fn vivir(compartido: Arc<Compartido>, recepcion: Arc<Recepcion>, red: Arc<
         () = mirar => {}
         () = explorar(&compartido, red) => {}
         () = anunciar(&compartido, red) => {}
+        () = contar_rele(&compartido, red) => {}
         () = vigilar(&compartido, red) => {}
         () = publicar(&compartido) => {}
         () = dejarse_actualizar(&compartido) => {}
@@ -933,6 +937,30 @@ fn poner_direccion(compartido: &Compartido) {
         .upgrade_in_event_loop(move |v| v.set_direccion(texto.into()));
 }
 
+/// Cada cuánto se mira si sigue habiendo relé.
+const MIRAR_RELE: Duration = Duration::from_secs(2);
+const LISTO: &str = "Listo para recibir conexiones";
+const SIN_RELE: &str =
+    "Buscando el relé… Si no cambia en un minuto, esta red no deja recibir por internet.";
+
+/// El número solo sirve si, además del directorio, hay un relé por donde llamar.
+async fn contar_rele(compartido: &Compartido, red: &Red) {
+    let mut anterior = None;
+    loop {
+        let ahora = compartido
+            .en_directorio
+            .load(Relaxed)
+            .then(|| red.con_rele());
+        if ahora != anterior {
+            anterior = ahora;
+            if let Some(con_rele) = ahora {
+                compartido.estado_red(con_rele, if con_rele { LISTO } else { SIN_RELE });
+            }
+        }
+        tokio::time::sleep(MIRAR_RELE).await;
+    }
+}
+
 /// Registra el número en el directorio y lo mantiene en línea.
 async fn anunciar(compartido: &Compartido, red: &Red) {
     let mut presencia = Presencia::default();
@@ -952,6 +980,7 @@ async fn anunciar(compartido: &Compartido, red: &Red) {
             () = compartido.registrar.notified() => {
                 compartido.por_linea.store(false, Relaxed);
                 presencia.reiniciar();
+                compartido.en_directorio.store(false, Relaxed);
                 cambios = 0;
                 continue;
             }
@@ -963,7 +992,7 @@ async fn anunciar(compartido: &Compartido, red: &Red) {
         compartido.por_linea.store(presencia.abierta(), Relaxed);
         match novedad {
             Novedad::Lista => {
-                compartido.estado_red(true, "Listo para recibir conexiones");
+                compartido.en_directorio.store(true, Relaxed);
                 cambios = 0;
             }
             Novedad::Estados(estados) => {
@@ -987,7 +1016,10 @@ async fn anunciar(compartido: &Compartido, red: &Red) {
                 }
                 presencia.reiniciar();
             }
-            Novedad::Fallo(error) => compartido.estado_red(false, error.to_string()),
+            Novedad::Fallo(error) => {
+                compartido.en_directorio.store(false, Relaxed);
+                compartido.estado_red(false, error.to_string());
+            }
         }
     }
 }

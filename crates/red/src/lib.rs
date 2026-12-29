@@ -375,6 +375,12 @@ impl Red {
         self.punto.online().await;
     }
 
+    /// ¿Hay ahora un relé por el que puedan llamar a este equipo?
+    pub fn con_rele(&self) -> bool {
+        let mut estados = self.punto.home_relay_status();
+        estados.get().into_iter().any(|e| e.is_connected())
+    }
+
     /// Direcciones que se ofrecen al otro equipo para unirse sin relé. Sin una
     /// pública solo hay camino directo dentro de la misma red.
     pub fn direcciones(&self) -> Vec<SocketAddr> {
