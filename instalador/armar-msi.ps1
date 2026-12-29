@@ -136,7 +136,7 @@ $versionExe = '{0}.{1}.{2}.{3}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBu
 Add-Tabla 'File' @("File $llave", "Component_ $llave", 'FileName CHAR(255) NOT NULL LOCALIZABLE', 'FileSize LONG NOT NULL', 'Version CHAR(72)', 'Language CHAR(20)', 'Attributes SHORT', 'Sequence SHORT NOT NULL') 1 @(
     , @('Programa', 'Programa', 'MiRemoto.exe', [int]$exe.Length, $versionExe, '0', 512, 1)
     # Para poder llevar esta versión a otro equipo desde una sesión.
-    , @('Instalador', 'Programa', 'MIREMO~1.EXE|MiRemoto-Instalador.exe', [int](Get-Item $Asistente).Length, $null, $null, 512, 2)
+    , @('Instalador', 'Programa', 'KRONOX~1.EXE|KRONOX-Instalador.exe', [int](Get-Item $Asistente).Length, $null, $null, 512, 2)
 )
 Add-Tabla 'Media' @('DiskId SHORT NOT NULL', 'LastSequence SHORT NOT NULL', 'DiskPrompt CHAR(64) LOCALIZABLE', 'Cabinet CHAR(255)', 'VolumeLabel CHAR(32)', 'Source CHAR(72)') 1 @(
     , @(1, 2, $null, '#programa.cab', $null, $null)

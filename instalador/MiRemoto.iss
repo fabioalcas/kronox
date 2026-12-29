@@ -24,7 +24,7 @@ MinVersion=10.0
 SetupIconFile=..\crates\escritorio\recursos\icono.ico
 UninstallDisplayIcon={app}\MiRemoto.exe
 UninstallDisplayName=KRONOX
-OutputBaseFilename=MiRemoto-Instalador
+OutputBaseFilename=KRONOX-Instalador
 OutputDir={#Salida}
 Compression=lzma2
 SolidCompression=yes
@@ -48,7 +48,7 @@ Name: "redsigue"; Description: "Permitir entrar por la dirección de este equipo
 ; Al copiarlo se comprueba su huella; si no es exactamente ese, no se instala.
 Source: "{src}\MiRemoto-Programa.exe"; DestDir: "{app}"; DestName: "MiRemoto.exe"; ExternalSize: {#Tamano}; Hash: "{#Huella}"; Flags: external ignoreversion
 ; El propio asistente, para poder llevar esta versión a otro equipo desde una sesión.
-Source: "{srcexe}"; DestDir: "{app}"; DestName: "MiRemoto-Instalador.exe"; Flags: external ignoreversion
+Source: "{srcexe}"; DestDir: "{app}"; DestName: "KRONOX-Instalador.exe"; Flags: external ignoreversion
 
 [InstallDelete]
 ; Los accesos directos con el nombre de antes de la 0.9.5.

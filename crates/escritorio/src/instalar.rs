@@ -43,7 +43,7 @@ pub fn disponible() -> bool {
 }
 
 /// Nombre del instalador en una carpeta temporal y junto al programa instalado.
-pub const ASISTENTE: &str = "MiRemoto-Instalador.exe";
+pub const ASISTENTE: &str = "KRONOX-Instalador.exe";
 
 /// Separa un `MiRemoto.exe` bajado, ya comprobado.
 pub fn separar(bajado: &Path, carpeta: &Path) -> Resultado<()> {

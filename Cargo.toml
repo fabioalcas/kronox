@@ -6,6 +6,7 @@ members = ["crates/nucleo", "crates/archivos", "crates/red", "crates/equipo", "c
 version = "1.0.0"
 edition = "2024"
 rust-version = "1.95"
+license = "Apache-2.0"
 publish = false
 
 # Las cuentas de la clave son muy lentas sin optimizar, también en las pruebas.

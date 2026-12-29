@@ -21,3 +21,6 @@ $RECYCLE.BIN/
 *.pem
 *.key
 *.local.json
+
+# Notas personales
+*.local.md

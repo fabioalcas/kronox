@@ -30,7 +30,7 @@ if ($LASTEXITCODE) { throw 'Inno Setup no pudo armar el asistente' }
 
 # El final que lee crates\escritorio\src\instalar.rs: instalador, largo y marca.
 $programa = [IO.File]::ReadAllBytes("$compilado\MiRemoto.exe")
-$asistente = [IO.File]::ReadAllBytes("$medio\MiRemoto-Instalador.exe")
+$asistente = [IO.File]::ReadAllBytes("$medio\KRONOX-Instalador.exe")
 $archivo = [IO.File]::Create("$salida\KRONOX.exe")
 try {
     $marca = [Text.Encoding]::ASCII.GetBytes("MIREMOTO-INST-1`0")
@@ -39,7 +39,7 @@ try {
     }
 } finally { $archivo.Dispose() }
 
-& "$PSScriptRoot\armar-msi.ps1" -Programa "$compilado\MiRemoto.exe" -Asistente "$medio\MiRemoto-Instalador.exe" -Version $version -Destino "$salida\KRONOX.msi"
+& "$PSScriptRoot\armar-msi.ps1" -Programa "$compilado\MiRemoto.exe" -Asistente "$medio\KRONOX-Instalador.exe" -Version $version -Destino "$salida\KRONOX.msi"
 
 Get-Item "$salida\KRONOX.exe", "$salida\KRONOX.msi" | ForEach-Object {
     '{0}  {1:N1} MB  {2}' -f $_.Name, ($_.Length / 1MB), (Get-FileHash $_.FullName).Hash
