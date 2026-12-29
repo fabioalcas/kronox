@@ -4,6 +4,7 @@
 
 mod anfitrion;
 mod canal;
+mod confianza;
 mod direcciones;
 mod directorio;
 mod grifo;
@@ -244,6 +245,7 @@ impl Red {
         // `Minimal` no trae los directorios de iroh: usamos el nuestro.
         let mut constructor = Endpoint::builder(presets::Minimal)
             .relay_mode(RelayMode::custom(reles.iter().cloned()))
+            .ca_tls_config(confianza::del_rele())
             .secret_key(llave.clone())
             .alpns(vec![ALPN.to_vec(), ALPN_VIEJO.to_vec()])
             .transport_config(transporte)
@@ -337,7 +339,7 @@ impl Red {
             Some(url) => Some(Arc::new(Directorio::nuevo(
                 url,
                 self.llave.clone(),
-                self.punto.tls_config().clone(),
+                confianza::del_directorio()?,
             )?)),
             None => None,
         };

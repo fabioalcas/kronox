@@ -81,6 +81,8 @@ La presentación no va firmada. Si alguien la falsifica, la prueba del punto 5 f
 ## 4. Conexión y canales
 QUIC con TLS 1.3 por iroh, ALPN `miremoto/2` (o `miremoto/1` con versiones viejas, 4.1). Todo va cifrado de punta a punta.
 
+**Certificados de los servidores de ayuda:** para el relé valen los públicos y también los que acepta Windows, por si el firewall de la empresa revisa el tráfico. No afecta a la sesión: el relé nunca puede leerla. El directorio y las actualizaciones solo aceptan los públicos.
+
 | Canal | Dirección | Prioridad | Contenido |
 | --- | --- | --- | --- |
 | Control (bidireccional) | los dos | 10 | saludo, clave o permiso, aprobación, ratón, teclado, avisos |
