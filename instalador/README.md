@@ -24,9 +24,9 @@ cargo build --locked --release
 cargo run -p escritorio --example firmar -- target\entregables
 ```
 
-Después, crea en `kronox-descargas` un Release `vX.Y.Z` con los cinco archivos: `KRONOX.exe` y `KRONOX.msi`, para las personas; `MiRemoto.exe`, `MiRemoto.msi` y `novedad.bin`, para los equipos que se actualizan solos. Los hace todos la última orden. La primera vez, pon también allí el `README.md` y el `logo.png` de `descargas-publicas/`. Los nombres no se cambian: los equipos ya instalados los buscan así. En cuanto sale, los equipos empiezan a instalarlo: pruébalo antes.
+Después, crea en `kronox` un Release `vX.Y.Z` con los cinco archivos: `KRONOX.exe` y `KRONOX.msi`, para las personas; `MiRemoto.exe`, `MiRemoto.msi` y `novedad.bin`, para los equipos que se actualizan solos. Los hace todos la última orden. Si falta `novedad.bin`, los equipos no ven la versión nueva. Los nombres no se cambian: los equipos ya instalados los buscan así. En cuanto sale, los equipos empiezan a instalarlo: pruébalo antes.
 
-La firma usa una llave que solo está en el PC de Fabio. Sin ella no se puede publicar para los equipos ya instalados.
+La firma usa una llave que solo tiene quien publica. Sin ella no se puede publicar para los equipos ya instalados.
 
 ### Copia de la llave
 El archivo `%LOCALAPPDATA%\MiRemoto-firma\llave.dat` está cifrado por Windows para un solo usuario de un solo PC. **Copiarlo tal cual no sirve.** Esta orden hace una copia que se abre con contraseña en cualquier PC. Cambia `E:\` por la letra de tu memoria:
@@ -52,7 +52,7 @@ Los dos los arma `armar.ps1`. El `.msi` lo hace `armar-msi.ps1` solo con lo que 
 Hace falta un dominio de Active Directory. Pruébalo primero en un PC.
 
 **1. Pon el archivo en una carpeta compartida**
-- Por ejemplo `\\servidor\programas\KRONOX-0.8.0.msi`.
+- Por ejemplo `\\servidor\programas\KRONOX-1.0.0.msi`.
 - El grupo «Equipos del dominio» debe poder **leer** la carpeta. Se instala con la cuenta del PC, no con la de la persona.
 - Que nadie más pueda escribir en ella: lo que haya ahí se instala como administrador.
 
@@ -81,7 +81,7 @@ Clic derecho en el paquete → «Todas las tareas» → «Quitar» → «Desinst
 Como administrador:
 
 ```powershell
-msiexec /i \\servidor\programas\KRONOX-0.8.0.msi /qn /norestart
+msiexec /i \\servidor\programas\KRONOX-1.0.0.msi /qn /norestart
 ```
 
 | Opción | Normal | Qué hace |
@@ -92,9 +92,9 @@ msiexec /i \\servidor\programas\KRONOX-0.8.0.msi /qn /norestart
 
 Siempre crea otra regla, «KRONOX (directa)»: entrada UDP solo para este programa, para que dos equipos se unan sin relé. Se quita al desinstalar.
 
-Ejemplo: `msiexec /i KRONOX-0.8.0.msi /qn RED=1`. Al actualizar, `RED` queda como estaba; las otras dos hay que repetirlas. Con `RED=0` se quita. En una directiva no se pueden escribir: usa un script de inicio del equipo con esa orden, o un archivo de transformación (`.mst`).
+Ejemplo: `msiexec /i KRONOX-1.0.0.msi /qn RED=1`. Al actualizar, `RED` queda como estaba; las otras dos hay que repetirlas. Con `RED=0` se quita. En una directiva no se pueden escribir: usa un script de inicio del equipo con esa orden, o un archivo de transformación (`.mst`).
 
-- Quitar: `msiexec /x KRONOX-0.8.0.msi /qn`
+- Quitar: `msiexec /x KRONOX-1.0.0.msi /qn`
 - Guardar un informe si falla: añade `/l*v C:\informe.txt`
 
 ## Si algo no se deja reemplazar

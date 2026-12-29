@@ -115,9 +115,9 @@ Dos equipos se conectan aunque no tengan la misma versión de la app.
 ### 4.2 Actualización automática
 Solo con la app instalada. La hace su servicio, sin preguntar a nadie. Nada de esto viaja entre los dos equipos de una sesión.
 
-- **De dónde:** el repositorio público `kronox-descargas` de GitHub, siempre por HTTPS. Solo se baja; no se manda ningún dato del equipo.
+- **De dónde:** las publicaciones (Releases) del repositorio `kronox` de GitHub, siempre por HTTPS. Solo se baja; no se manda ningún dato del equipo.
 - **`novedad.bin`:** 64 bytes de firma Ed25519 y detrás, en postcard, `Novedad { version: texto, exe: Archivo, msi: Archivo }`, con `Archivo { largo: u64, huella: [u8; 32] }` (SHA-256). La firma cubre el texto `miremoto-novedad-1\n` seguido de esos bytes.
-- **La llave que firma** no está en el repositorio ni en GitHub: vive cifrada en el PC de Fabio. La pública va dentro del programa. Quien entre a la cuenta de GitHub no puede instalar nada en los equipos.
+- **La llave que firma** no está en el repositorio ni en GitHub: la guarda solo quien publica. La pública va dentro del programa. Quien entre a la cuenta de GitHub no puede instalar nada en los equipos.
 - **Se acepta solo si** la firma es buena, la versión es **mayor** que la puesta y el archivo tiene el largo y la huella que dice la novedad. Nunca se vuelve a una versión anterior.
 - **Cuándo mira:** a los pocos minutos de encender, y luego cada 6 horas. También con `Hacer(Actualizar)` y con el botón «Actualizar» del propio equipo.
 - **Aviso:** la app mira lo mismo al abrir y cada 6 horas, y lo dice en su ventana. Instalada, su botón «Actualizar» manda `Actualizar { ya: true }` al servicio, sin pedir administrador; durante una sesión está apagado. Sin instalar, abre la página de descargas.
